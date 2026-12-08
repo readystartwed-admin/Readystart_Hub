@@ -21,7 +21,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
       - name: Build exe (PyInstaller)
-        run: python -m PyInstaller --noconfirm --clean WorkManager.spec
+        run: python -m PyInstaller --noconfirm --clean Nexus.spec
       - name: Read version
         id: ver
         shell: pwsh
@@ -35,14 +35,14 @@ jobs:
       - name: Build Setup.exe (Inno Setup)
         shell: pwsh
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.version }}" installer\WorkManager.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.version }}" installer\Nexus.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: WorkManager_Setup_v${{ steps.ver.outputs.version }}
-          path: dist/WorkManager_Setup_v${{ steps.ver.outputs.version }}.exe
+          name: Nexus_Setup_v${{ steps.ver.outputs.version }}
+          path: dist/Nexus_Setup_v${{ steps.ver.outputs.version }}.exe
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: 업무 통합 관리 v${{ steps.ver.outputs.version }}
-          files: dist/WorkManager_Setup_v${{ steps.ver.outputs.version }}.exe
+          name: Nexus v${{ steps.ver.outputs.version }}
+          files: dist/Nexus_Setup_v${{ steps.ver.outputs.version }}.exe

@@ -9,7 +9,7 @@ if not exist "%~dp0requirements.txt" (
   exit /b 1
 )
 echo ============================================
-echo  WorkManager build -> Setup.exe
+echo  Nexus build -> Setup.exe
 echo ============================================
 
 set "PY="
@@ -38,7 +38,7 @@ if not exist .venv\Scripts\python.exe (
 set "VPY=.venv\Scripts\python.exe"
 %VPY% -m pip install --upgrade pip >nul
 %VPY% -m pip install -r requirements.txt || goto :fail
-%VPY% -m PyInstaller --noconfirm --clean WorkManager.spec || goto :fail
+%VPY% -m PyInstaller --noconfirm --clean Nexus.spec || goto :fail
 
 rem ---------- Make installer (Setup.exe) with Inno Setup ----------
 for /f "usebackq delims=" %%v in (`%VPY% -c "from app.version import VERSION; print(VERSION)"`) do set "APPVER=%%v"
@@ -56,16 +56,16 @@ if not defined ISCC (
   echo.
   echo [!] Inno Setup could not be installed automatically.
   echo     Download: https://jrsoftware.org/isdl.php  then run build.bat again.
-  echo     The program itself was built: %cd%\dist\WorkManager.exe
+  echo     The program itself was built: %cd%\dist\Nexus.exe
   explorer dist
   pause
   exit /b 1
 )
-"%ISCC%" /Q /DAppVersion=%APPVER% installer\WorkManager.iss || goto :fail
+"%ISCC%" /Q /DAppVersion=%APPVER% installer\Nexus.iss || goto :fail
 
 echo.
 echo ============================================
-echo  Done:  %cd%\dist\WorkManager_Setup_v%APPVER%.exe
+echo  Done:  %cd%\dist\Nexus_Setup_v%APPVER%.exe
 echo  Double-click the Setup file to install.
 echo ============================================
 explorer dist

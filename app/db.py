@@ -148,6 +148,21 @@ MIGRATIONS: list[str] = [
     """,
     # v5 : FINISH 목록(적용 부품) 테이블, 환율 보관값 초기화(고시회차 '최종' 기준으로 다시 조회)
     lambda conn: _migrate_v5(conn),
+    # v6 : 회원(로그인) 계정
+    """
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL DEFAULT '',
+        pw_hash TEXT NOT NULL,
+        salt TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'member',
+        status TEXT NOT NULL DEFAULT 'pending',
+        note TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now','localtime')),
+        last_login TEXT
+    );
+    """,
 ]
 
 

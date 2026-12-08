@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller 빌드 설정:  pyinstaller --noconfirm WorkManager.spec
+# PyInstaller 빌드 설정:  pyinstaller --noconfirm Nexus.spec
 a = Analysis(
     ['main.py'],
     pathex=[],
@@ -13,7 +13,7 @@ a = Analysis(
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [],
-    name='WorkManager',
+    name='Nexus',
     icon='assets/app.ico',
     console=False,
     upx=False,
