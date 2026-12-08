@@ -1,0 +1,6 @@
+PySide6-Essentials>=6.7
+openpyxl>=3.1
+pillow>=10
+pypdfium2>=4.30
+pyinstaller>=6.10
+truststore>=0.10

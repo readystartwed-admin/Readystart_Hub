@@ -1,0 +1,48 @@
+# Windows 에서 exe + Setup.exe 를 만들어 Release 에 올린다.
+name: Build Setup.exe
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Build exe (PyInstaller)
+        run: python -m PyInstaller --noconfirm --clean WorkManager.spec
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = python -c "from app.version import VERSION; print(VERSION)"
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Install Inno Setup (if missing)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build Setup.exe (Inno Setup)
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.version }}" installer\WorkManager.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WorkManager_Setup_v${{ steps.ver.outputs.version }}
+          path: dist/WorkManager_Setup_v${{ steps.ver.outputs.version }}.exe
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: 업무 통합 관리 v${{ steps.ver.outputs.version }}
+          files: dist/WorkManager_Setup_v${{ steps.ver.outputs.version }}.exe
