@@ -10,9 +10,9 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QSettings, Qt, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QStackedWidget,
+                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMenuBar, QMessageBox, QStackedWidget,
                                QTextBrowser, QVBoxLayout, QWidget, QWidgetAction)
 
 from . import db, theme
@@ -46,39 +46,31 @@ def read_theme(settings: QSettings) -> bool:
 
 
 class TopBar(QFrame):
-    """Creative Cloud 머리글."""
+    """포토샵 맨 위 줄: 앱 타일 + 메뉴(파일·편집·…) / 오른쪽 검색·테마·도움말·알림·사용자."""
     theme_toggle = Signal()
-    search_changed = Signal(str)
 
-    def __init__(self, user: User, menu: QMenu):
+    def __init__(self, user: User, menu: QMenu, menubar: QMenuBar):
         super().__init__()
         self.setObjectName("top")
-        self.setFixedHeight(54)
+        self.setFixedHeight(40)
         h = QHBoxLayout(self)
-        h.setContentsMargins(16, 0, 14, 0)
-        h.setSpacing(6)
-        h.addWidget(AppTile(NEXUS, 28))
+        h.setContentsMargins(10, 0, 10, 0)
+        h.setSpacing(4)
+        h.addWidget(AppTile(NEXUS, 24))
         h.addSpacing(6)
-        self.name = QLabel(APP_NAME, objectName="appname")
-        h.addWidget(self.name)
+        self.menubar = menubar
+        menubar.setNativeMenuBar(False)
+        h.addWidget(menubar, 0, Qt.AlignVCenter)
         h.addStretch(1)
-        self.search = QLineEdit(objectName="search")
-        self.search.setPlaceholderText("Nexus 검색  (BOM 품명 · 코드 · 재질 · 업체)")
-        self.search.setClearButtonEnabled(True)
-        self.search.setFixedWidth(460)
-        self.search.setFocusPolicy(Qt.ClickFocus)      # 처음 열 때 검색칸에 커서가 가지 않게
-        self.search_act = self.search.addAction(QIcon(), QLineEdit.LeadingPosition)
-        self.search.textChanged.connect(self.search_changed.emit)
-        h.addWidget(self.search)
-        h.addStretch(1)
+        self.b_search = IconButton("search", "검색 (Ctrl+F)")
         self.b_theme = IconButton("sun", "라이트 / 다크 모드")
         self.b_theme.clicked.connect(self.theme_toggle.emit)
         self.b_help = IconButton("help", "도움말 · 단축키")
         self.b_bell = IconButton("bell", "알림")
-        for b in (self.b_theme, self.b_help, self.b_bell):
+        for b in (self.b_search, self.b_theme, self.b_help, self.b_bell):
             h.addWidget(b)
         h.addSpacing(6)
-        self.avatar = Avatar(user.display or user.username, 32)
+        self.avatar = Avatar(user.display or user.username, 28)
         self.avatar.setToolTip(f"{user.display} ({'관리자' if user.role == 'admin' else '회원'})")
         self.avatar.setMenu(menu)
         self.avatar.setPopupMode(Avatar.InstantPopup)
@@ -94,19 +86,16 @@ class TopBar(QFrame):
         k = theme.tokens
         self.setStyleSheet(f"""
         QFrame#top {{ background:{k['base']}; border:none; border-bottom:1px solid {k['line']}; }}
-        QLabel#appname {{ color:{k['ink']}; font-size:12pt; font-weight:bold; }}
-        QLineEdit#search {{ background:{k['raised']}; border:1px solid {k['line']}; border-radius:16px;
-                            padding:6px 12px; color:{k['ink']}; }}
-        QLineEdit#search:focus {{ border:2px solid {k['acc']}; padding:5px 11px; }}
+        QMenuBar {{ background:transparent; color:{k['mut']}; border:none; font-size:9.5pt; }}
+        QMenuBar::item {{ background:transparent; padding:5px 9px; border-radius:6px; }}
+        QMenuBar::item:selected {{ background:{k['hover']}; color:{k['ink']}; }}
+        QMenuBar::item:pressed {{ background:{k['tagbg']}; color:{k['ink']}; }}
         """)
-        self.search_act.setIcon(icons.icon("search", k["sub"], 16))
         self.b_theme.icon_name = "sun" if theme.dark_mode else "moon"
-        for b in (self.b_theme, self.b_help, self.b_bell):
+        for b in (self.b_search, self.b_theme, self.b_help, self.b_bell):
             b.restyle()
         if self.badge:
             self.b_bell.setIcon(_badge_icon(k["mut"]))
-
-
 
 
 class PasswordDialog(QDialog):
@@ -173,16 +162,17 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(central)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        self.top = TopBar(user, menu)
+        self.menubar = QMenuBar()
+        self.top = TopBar(user, menu, self.menubar)
         self.top.theme_toggle.connect(lambda: self.set_dark(not theme.dark_mode))
         self.top.b_help.clicked.connect(self.show_help)
         self.top.b_bell.clicked.connect(self.show_notifications)
-        self.top.search_changed.connect(self._search)
+        self.top.b_search.clicked.connect(self.focus_search)
         v.addWidget(self.top)
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
-        self.rail = NavRail()
+        self.rail = NavRail(width=46, compact=True)     # 포토샵 도구 막대처럼 아이콘만
         body.addWidget(self.rail)
         self.stack = QStackedWidget(objectName="stage")
         body.addWidget(self.stack, 1)
@@ -190,9 +180,10 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
 
         self.pages: list[QWidget] = []
+        self.page_names: list[str] = []
         self.bom_tab.status.connect(lambda m: self.statusBar().showMessage(m, 8000))
-        self.bom_tab.search.textChanged.connect(self._search_back)
         self._add_page("bom", "BOM", self.bom_tab)
+        self.rail.add_separator()
         self.placeholders = []
         for short, title, ic, plan in PLANNED_TABS:
             w = PlaceholderTab(title, plan, ic)
@@ -208,7 +199,10 @@ class MainWindow(QMainWindow):
             self._pending_badge(accounts.pending_count())
         self.rail.changed.connect(self._on_rail)
         self.rail.select(0)
+        self._build_menus()
         self._apply_stage()
+        self.statusBar().addPermanentWidget(self.bom_tab.totals)
+        self.bom_tab.totals.setStyleSheet("QLabel{padding:0 10px;font-size:9pt;background:transparent;}")
 
         offline = getattr(accounts, "offline_user", None) is not None
         self.statusBar().showMessage(f"{user.display} 님, 환영합니다." +
@@ -225,7 +219,102 @@ class MainWindow(QMainWindow):
     def _add_page(self, icon_name: str, label: str, widget: QWidget, bottom=False):
         self.stack.addWidget(widget)
         self.pages.append(widget)
+        self.page_names.append(label)
         return self.rail.add(icon_name, label, bottom)
+
+    # 메뉴 막대 (포토샵: 파일 · 편집 · 이미지 · 보기 · 창 · 도움말) --------------------------
+    def _build_menus(self):
+        bt, mb = self.bom_tab, self.menubar
+
+        def add(menu, text, fn, sc=None, checkable=False):
+            a = QAction(text, self)
+            if sc:
+                a.setShortcut(QKeySequence(sc))
+            a.setCheckable(checkable)
+            a.triggered.connect(fn)
+            menu.addAction(a)
+            return a
+
+        m = mb.addMenu("파일")
+        add(m, "새 BOM…", lambda: (self.go(bt), bt.new_bom()), "Ctrl+Alt+N")
+        add(m, "BOM 복제…", bt.duplicate_bom)
+        add(m, "문서 닫기", bt.close_current_doc, "Ctrl+W")
+        m.addSeparator()
+        add(m, "엑셀 가져오기…", bt.import_excel)
+        add(m, "엑셀 내보내기…\tCtrl+E", bt.export_excel)
+        m.addSeparator()
+        add(m, "휴지통 열기…", bt.open_trash)
+        add(m, "데이터 백업…", self.backup)
+        add(m, "데이터 폴더 열기", self.open_data_dir)
+        m.addSeparator()
+        add(m, "로그아웃", self.request_logout)
+        add(m, "종료", self.close, "Ctrl+Q")
+
+        m = mb.addMenu("편집")
+        for name in ("되돌리기", "다시 실행", None, "행 추가", "하위 추가", "행 복사", "삭제", None, "위로", "아래로"):
+            if name is None:
+                m.addSeparator()
+            else:
+                m.addAction(bt.acts[name])
+        m.addSeparator()
+        add(m, "찾기", self.focus_search, "Ctrl+F")
+
+        m = mb.addMenu("BOM")
+        add(m, "File name 변경…", bt._rename_bom)
+        add(m, "잠금 / 잠금 해제", bt.toggle_lock)
+        m.addSeparator()
+        add(m, "환율 직접 입력…", bt.edit_rates)
+        add(m, "하나은행 환율 적용", bt.fetch_fx)
+        m.addSeparator()
+        m.addAction(bt.acts["FINISH"])
+        m.addAction(bt.acts["열"])
+        m.addAction(bt.acts["사진"])
+        m.addAction(bt.acts["도면"])
+
+        m = mb.addMenu("보기")
+        add(m, "라이트 / 다크 모드", lambda: self.set_dark(not theme.dark_mode))
+        m.addSeparator()
+        m.addAction(bt.acts["모두 펼치기"])
+        m.addAction(bt.acts["모두 접기"])
+        m.addSeparator()
+        self.view_acts = {}
+        for name, w in (("속성 · 요약 패널", bt.panel_groups["속성"]), ("BOM · 작업 기록 패널", bt.panel_groups["BOM"]),
+                        ("작업 표시줄", bt.tb)):
+            a = add(m, name, lambda on, w=w: w.setVisible(on), checkable=True)
+            a.setChecked(True)
+            self.view_acts[name] = a
+        m.addSeparator()
+        add(m, "작업 영역 초기화", self.reset_workspace)
+
+        m = mb.addMenu("창")
+        self.win_acts = []
+        for i, name in enumerate(self.page_names):
+            a = add(m, name, lambda _=False, i=i: self.go(self.pages[i]), checkable=True)
+            self.win_acts.append(a)
+            if name == "캘린더":
+                m.addSeparator()
+        self.win_acts[0].setChecked(True)
+
+        m = mb.addMenu("도움말")
+        add(m, "단축키", self.show_help, "F1")
+        add(m, "새 기능", lambda: self.go(self.updates_tab))
+        m.addSeparator()
+        add(m, "업데이트 확인…", self.check_update)
+        add(m, f"{APP_NAME} 정보", self.show_about)
+
+    def focus_search(self):
+        self.go(self.bom_tab)
+        self.bom_tab.search.setFocus()
+        self.bom_tab.search.selectAll()
+
+    def reset_workspace(self):
+        bt = self.bom_tab
+        for a in self.view_acts.values():
+            a.setChecked(True)
+        for w in (bt.panel_groups["속성"], bt.panel_groups["BOM"], bt.tb):
+            w.setVisible(True)
+        bt.split.setSizes([max(600, self.width() - 360), 300])
+        bt.dock.setSizes([380, 420])
 
     def _on_rail(self, i: int):
         self._show(self.pages[i])
@@ -242,26 +331,18 @@ class MainWindow(QMainWindow):
                 return
             self.members_tab.refresh()
         self.stack.setCurrentWidget(w)
+        self.bom_tab.totals.setVisible(w is self.bom_tab)
+        for i, a in enumerate(getattr(self, "win_acts", [])):
+            a.setChecked(self.pages[i] is w)
 
     def go(self, w):
         i = self.pages.index(w)
         self.rail.select(i)
         self._show(w)
 
-    def _search(self, text):
-        if self.bom_tab.search.text() != text:
-            self.bom_tab.search.setText(text)
-        if text and self.stack.currentWidget() is not self.bom_tab:
-            self.go(self.bom_tab)
-
-    def _search_back(self, text):
-        if self.top.search.text() != text:
-            self.top.search.blockSignals(True)
-            self.top.search.setText(text)
-            self.top.search.blockSignals(False)
-
     def _pending_badge(self, n: int):
-        self.members_btn.setText(f"회원 관리\n● {n}" if n else "회원 관리")
+        self.members_btn.setToolTip(f"회원 관리 (승인 대기 {n}명)" if n else "회원 관리")
+        self.rail.set_badge(self.members_btn, bool(n))
 
     def _apply_stage(self):
         k = theme.tokens
@@ -399,6 +480,10 @@ class MainWindow(QMainWindow):
 
     def show_help(self):
         QMessageBox.information(self, "단축키", (
+            "화면\n"
+            "  Ctrl+F : 찾기   Ctrl+W : 문서(탭) 닫기   Ctrl+Alt+N : 새 BOM   F1 : 단축키\n"
+            "  오른쪽 'BOM' 패널에서 BOM 을 누르면 위쪽 탭으로 열립니다 (여러 개 열어 두고 오가기)\n"
+            "  '작업 기록' 패널에서 항목을 누르면 그 단계로 되돌아갑니다\n\n"
             "BOM 표\n"
             "  한 번 클릭 / F2 / 글자 입력 : 셀 편집 (Enter 확정, Shift+Enter 줄바꿈)\n"
             "  Tab / Shift+Tab : 다음 / 이전 칸\n"

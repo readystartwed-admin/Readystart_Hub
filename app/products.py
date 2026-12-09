@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-REPO = "readystartwed-admin/WorkManager"
+REPO = "readystartwed-admin/Readystart_Hub"   # 예전 이름 WorkManager 도 GitHub 가 자동 연결
 
 
 @dataclass(frozen=True)
@@ -32,9 +32,9 @@ class Product:
 
 
 NEXUS = Product(
-    id="nexus", name="Nexus", code="Nx", tile_bg="#00202c", tile_fg="#5fd4ff",
+    id="nexus", name="Nexus", code="Nx", tile_bg="#001f33", tile_fg="#33b5ff",
     summary="모든 업무 데이터의 중심지",
-    desc="BOM 구성, 단가·물성 관리, 계산 양식과 일정까지 업무 데이터를 한곳에서 관리합니다.",
+    desc="모든 업무 데이터를 하나의 공간에서 관리하세요.",
     tag="v", asset="Nexus_Setup_v", appid="{7C6B9E21-4F3A-4B8E-9D5C-2A1E6F0B3D47}", exe="Nexus.exe",
     art="art_nexus.jpg",
     credits=["BOM 구성", "원자재 단가", "물성표", "KS / ISO 규격", "업체 리스트", "전자 문서", "계산 양식",

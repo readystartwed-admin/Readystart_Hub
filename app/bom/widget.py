@@ -12,7 +12,7 @@ from PySide6.QtCore import (QByteArray, QBuffer, QDate, QEvent, QIODevice, QPoin
                             QThread, QTimer, Signal)
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,
                            QPainterPath, QPen, QPixmap)
-from PySide6.QtWidgets import (QGridLayout, 
+from PySide6.QtWidgets import (QGridLayout, QGraphicsDropShadowEffect, QScrollArea, QTabBar, QTabWidget,
     QAbstractItemView, QApplication, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QSplitter, QStyle, QStyledItemDelegate,
@@ -1747,6 +1747,67 @@ class ActionBar(QFrame):
             b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if show else Qt.ToolButtonIconOnly)
 
 
+_CLOSE_CACHE: dict[str, str] = {}
+
+
+def _close_png(col: str, tag="n") -> str:
+    """문서 탭 닫기(×) 그림 파일 경로 (스타일시트 url() 용)."""
+    key = col + tag
+    if key not in _CLOSE_CACHE:
+        from ..ui import icons as sp_icons
+        d = Path(tempfile.gettempdir()) / "WorkManager"
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"tabx_{col.strip('#')}_{tag}.png"
+        sp_icons.pixmap("x", col, 14, dpr=2.0).save(str(f))
+        _CLOSE_CACHE[key] = f.as_posix()
+    return _CLOSE_CACHE[key]
+
+
+class Canvas(QWidget):
+    """포토샵 작업 영역(대지 바깥 회색 바탕). floating 위젯을 아래 가운데에 띄운다."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.floating: QWidget | None = None
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.place_floating()
+
+    def place_floating(self):
+        f = self.floating
+        if f is None:
+            return
+        if not hasattr(f, "_full_w"):
+            f.set_compact(False)
+            f._full_w = f.lay.sizeHint().width()
+        w = max(160, min(f._full_w, self.width() - 40))
+        h = 46
+        f.setGeometry((self.width() - w) // 2, self.height() - h - 12, w, h)
+        f.raise_()
+
+
+class PanelGroup(QTabWidget):
+    """포토샵 패널 묶음: 작은 탭 이름 + 오른쪽 위 메뉴(≡) 버튼."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("pgroup")
+        self.setDocumentMode(True)
+        self.tabBar().setDrawBase(False)
+        self.tabBar().setExpanding(False)
+        self.menu = QMenu(self)
+        b = QToolButton(objectName="pmenu")
+        b.setFixedSize(28, 24)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setPopupMode(QToolButton.InstantPopup)
+        b.setMenu(self.menu)
+        b.setToolTip("패널 메뉴")
+        self.menu_btn = b
+        self.setCornerWidget(b, Qt.TopRightCorner)
+
+
 # ---------------------------------------------------------------------- BOM 탭
 class BomTab(QWidget):
     status = Signal(str)
@@ -1771,78 +1832,140 @@ class BomTab(QWidget):
         self._edit_snap = None
         self.finish_parts: dict[str, str] = {}
 
-        root = QHBoxLayout(self)
+        root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        self._tb_icons = []
+        self.acts: dict[str, QAction] = {}
+
+        # ── 옵션 막대 (포토샵 위쪽 Options bar: 현재 도구의 설정) ─────────────────────
+        opt = QFrame(objectName="optbar")
+        opt.setFixedHeight(44)
+        oh = QHBoxLayout(opt)
+        oh.setContentsMargins(10, 0, 12, 0)
+        oh.setSpacing(6)
+        self.tool_badge = QToolButton(objectName="quiet")
+        self.tool_badge.setIconSize(QSize(20, 20))
+        self.tool_badge.setFixedSize(34, 30)
+        self.tool_badge.setToolTip("BOM 도구")
+        oh.addWidget(self.tool_badge)
+        oh.addWidget(self._vsep())
+        self.search = QLineEdit(objectName="bomsearch")
+        self.search.setPlaceholderText("품명 · 코드 · 재질 · 업체 검색")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(170)
+        self.search.setMaximumWidth(260)
+        self._search_icon = self.search.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self.search.textChanged.connect(self.apply_filter)
+        oh.addWidget(self.search)
+        self.cat_filter = QComboBox(objectName="spcombo")
+        self.cat_filter.addItems(["ALL CATEGORY"] + CATEGORIES)
+        self.cat_filter.currentIndexChanged.connect(self.apply_filter)
+        oh.addWidget(self.cat_filter)
+        oh.addWidget(self._vsep())
+        for a, text in ((self._act(None, "모두 펼치기", lambda: self.tree.expandAll(), None, "모두 펼치기",
+                                   icon="expand"), False),
+                        (self._act(None, "모두 접기", lambda: self.tree.collapseAll(), None, "모두 접기",
+                                   icon="collapse"), False),
+                        (self._act(None, "열", self.choose_columns, None,
+                                   "열 숨기기/표시 (숨긴 열은 엑셀 내보내기에서도 제외)", icon="columns"), True),
+                        (self._act(None, "FINISH", self.edit_finishes, None, "FINISH 선택 목록과 적용 부품 편집",
+                                   icon="brush"), True)):
+            oh.addWidget(self._opt_button(a, text))
+        oh.addStretch(1)
+        self.rate_chip = QLabel(objectName="ratechip")
+        self.rate_chip.setTextFormat(Qt.RichText)
+        self.rate_chip.setToolTip("현재 BOM 의 환율 (속성 패널에서 바꿀 수 있어요)")
+        oh.addWidget(self.rate_chip)
+        oh.addSpacing(8)
+        self.export_btn = QPushButton("  내보내기")
+        self.export_btn.setProperty("primary", True)
+        self.export_btn.setToolTip("엑셀 내보내기 (Ctrl+E, 숨긴 열 제외)")
+        self.export_btn.setCursor(Qt.PointingHandCursor)
+        self.export_btn.clicked.connect(self.export_excel)
+        sc = QAction(self)
+        sc.setShortcut(QKeySequence("Ctrl+E"))
+        sc.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+        sc.triggered.connect(self.export_excel)
+        self.addAction(sc)
+        oh.addWidget(self.export_btn)
+        root.addWidget(opt)
+
         split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(1)
         split.setChildrenCollapsible(False)
-        root.addWidget(split)
+        root.addWidget(split, 1)
         self.split = split
 
-        # 왼쪽: BOM 라이브러리 패널 (Lightroom / Bridge 패널 구성) ----------------------
-        left = QFrame(objectName="bomside")
-        left.setMinimumWidth(200)
-        ll = QVBoxLayout(left)
-        ll.setContentsMargins(14, 16, 12, 12)
-        ll.setSpacing(10)
-        head = QHBoxLayout()
-        self.side_title = QLabel("BOM", objectName="sidetitle")
-        head.addWidget(self.side_title)
-        self.side_count = QLabel(objectName="sidecount")
-        head.addWidget(self.side_count)
-        head.addStretch(1)
-        ll.addLayout(head)
-        self.new_btn = QPushButton("  새 BOM")
-        self.new_btn.setProperty("primary", True)
-        self.new_btn.setCursor(Qt.PointingHandCursor)
-        self.new_btn.clicked.connect(self.new_bom)
-        ll.addWidget(self.new_btn)
-        # 아이콘 버튼 (마우스를 올리면 기능 이름 표시)
-        icons_row = QHBoxLayout()
-        icons_row.setSpacing(2)
-        self.list_buttons = []
-        for kind, tip, fn in [("import", "엑셀 가져오기", self.import_excel),
-                              ("export", "엑셀 내보내기 (Ctrl+E)", self.export_excel),
-                              ("duplicate", "복제", self.duplicate_bom),
-                              ("trash", "삭제 (휴지통으로)", self.delete_bom),
-                              ("restore", "휴지통 열기 (복구)", self.open_trash)]:
-            b = QToolButton(objectName="quiet")
-            b.setIconSize(QSize(20, 20))
-            b.setFixedSize(36, 32)
-            b.setToolTip(tip)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setProperty("icon_kind", kind)
-            b.clicked.connect(fn)
-            icons_row.addWidget(b)
-            self.list_buttons.append(b)
-        icons_row.addStretch(1)
-        ll.addLayout(icons_row)
-        sep = QFrame(objectName="hsep")
-        sep.setFixedHeight(1)
-        ll.addWidget(sep)
-        self.bom_list = BomList()
-        self.bom_list.setObjectName("bomlist")
-        self.bom_list.setFrameShape(QFrame.NoFrame)
-        self.bom_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.bom_list.currentItemChanged.connect(self._on_bom_selected)
-        self.bom_list.lock_clicked.connect(self.toggle_lock)
-        self.bom_list.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.bom_list.customContextMenuRequested.connect(self._bom_list_menu)
-        ll.addWidget(self.bom_list, 1)
-        split.addWidget(left)
+        # ── 작업 영역: 문서 탭 + 캔버스 + 상태 줄 ─────────────────────────────
+        work = QWidget(objectName="workspace")
+        wl = QVBoxLayout(work)
+        wl.setContentsMargins(0, 0, 0, 0)
+        wl.setSpacing(0)
+        self.doc_tabs = QTabBar(objectName="doctabs")
+        self.doc_tabs.setDocumentMode(True)
+        self.doc_tabs.setTabsClosable(True)
+        self.doc_tabs.setMovable(True)
+        self.doc_tabs.setExpanding(False)
+        self.doc_tabs.setDrawBase(False)
+        self.doc_tabs.setElideMode(Qt.ElideRight)
+        self.doc_tabs.setUsesScrollButtons(True)
+        self.doc_tabs.currentChanged.connect(self._on_doc_tab)
+        self.doc_tabs.tabCloseRequested.connect(self._close_doc_tab)
+        tabrow = QFrame(objectName="tabrow")
+        trl = QHBoxLayout(tabrow)
+        trl.setContentsMargins(0, 0, 0, 0)
+        trl.addWidget(self.doc_tabs)
+        trl.addStretch(1)
+        wl.addWidget(tabrow)
+        self.canvas = Canvas(objectName="canvas")
+        cl = QVBoxLayout(self.canvas)
+        cl.setContentsMargins(16, 14, 16, 66)       # 아래 여백 = 떠 있는 작업 표시줄 자리
+        wl.addWidget(self.canvas, 1)
 
-        right = QWidget(objectName="bommain")
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(18, 14, 18, 12)
-        rl.setSpacing(10)
+        # 떠 있는 작업 표시줄 (포토샵 Contextual Task Bar) ---------------------------------
+        tb = ActionBar(self.canvas)
+        tb.setObjectName("taskbar")
+        tb.setMinimumWidth(0)
+        self.tb = tb
+        grip = QLabel(objectName="grip")
+        grip.setFixedSize(14, 26)
+        tb.lay.addWidget(grip)
+        self._grip = grip
+        self._act(tb, "되돌리기", self.undo, "Ctrl+Z", "이전 작업으로 되돌리기", icon="undo", text=False)
+        self._act(tb, "다시 실행", self.redo, "Ctrl+Y", "되돌린 작업 다시 실행", icon="redo", text=False)
+        tb.addSeparator()
+        self._act(tb, "행 추가", self.add_row, "Ctrl+N", "선택 행 아래에 같은 단계로 추가", icon="row_add")
+        self._act(tb, "하위 추가", self.add_child, "Ctrl+Shift+N", "선택한 조립(STEP) 행의 하위 부품으로 추가",
+                  icon="child_add")
+        self._act(tb, "행 복사", self.copy_rows, "Ctrl+D", "선택 행 복제", icon="duplicate")
+        self._act(tb, "삭제", self.delete_rows, "Delete", "선택 행(하위 포함) 삭제", icon="row_remove")
+        tb.addSeparator()
+        self._act(tb, "위로", lambda: self.move_rows(-1), "Alt+Up", "선택 행을 위로", icon="up", text=False)
+        self._act(tb, "아래로", lambda: self.move_rows(1), "Alt+Down", "선택 행을 아래로", icon="down", text=False)
+        tb.addSeparator()
+        self._act(tb, "사진", self.open_images, "Ctrl+I", "선택 품목 사진 첨부/보기", icon="image")
+        self._act(tb, "도면", self.open_drawings, "Ctrl+Shift+I", "선택 품목 도면(DWG/PDF) 삽입/열기", icon="drawing")
+        tb.finish()
+        shadow = QGraphicsDropShadowEffect(tb)
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(0, 0, 0, 110))
+        tb.setGraphicsEffect(shadow)
+        self.canvas.floating = tb
 
-        # 문서 정보 카드: 라벨은 입력칸 위 (Spectrum 필드 라벨) ------------------------
-        hdr = QFrame(objectName="propcard")
-        g = QGridLayout(hdr)
-        g.setContentsMargins(16, 12, 16, 14)
-        g.setHorizontalSpacing(14)
-        g.setVerticalSpacing(3)
+        self.totals = QLabel(objectName="totals")     # 메인 창 아래 상태 줄 오른쪽에 붙는다 (포토샵 문서 정보)
+        self.totals.setTextFormat(Qt.RichText)
+        split.addWidget(work)
+
+        # ── 오른쪽 패널 (포토샵 패널 그룹: 탭 + 메뉴) ─────────────────────────────
+        dock = QSplitter(Qt.Vertical, objectName="dock")
+        dock.setHandleWidth(1)
+        dock.setChildrenCollapsible(False)
+        dock.setMinimumWidth(270)
+        self.dock = dock
+
+        # 속성 패널 (문서 정보 + 환율) — 라벨은 입력칸 위 (Spectrum 필드 라벨)
         self.f_title = QLineEdit()
         self.f_model = QLineEdit()
         self.f_code = QLineEdit()
@@ -1855,46 +1978,58 @@ class BomTab(QWidget):
         self.f_code.setPlaceholderText("고객사 코드")
         self.f_note.setPlaceholderText("메모")
         self._field_labels = []
+        prop = QWidget(objectName="ppage")
+        pv = QVBoxLayout(prop)
+        pv.setContentsMargins(14, 10, 14, 12)
+        pv.setSpacing(3)
 
-        def field(label, w, row, col, span=1):
+        def section(text):
+            l = QLabel(text, objectName="psection")
+            pv.addWidget(l)
+
+        def field(label, w):
             l = QLabel(label, objectName="flabel")
             self._field_labels.append(l)
-            g.addWidget(l, row * 2, col, 1, span)
-            g.addWidget(w, row * 2 + 1, col, 1, span)
+            pv.addWidget(l)
+            pv.addWidget(w)
 
-        field("File name", self.f_title, 0, 0, 2)
-        field("Model", self.f_model, 0, 2, 2)
-        field("Date", self.f_date, 0, 4)
-        field("Customer Code", self.f_code, 1, 0, 2)
-        field("Note", self.f_note, 1, 2, 3)
-        for c, st in enumerate((3, 2, 3, 2, 2)):
-            g.setColumnStretch(c, st)
+        section("문서")
+        field("File name", self.f_title)
+        field("Model", self.f_model)
+        two = QHBoxLayout()
+        two.setSpacing(10)
+        for label, w in (("Date", self.f_date), ("Customer Code", self.f_code)):
+            col = QVBoxLayout()
+            col.setSpacing(3)
+            l = QLabel(label, objectName="flabel")
+            self._field_labels.append(l)
+            col.addWidget(l)
+            col.addWidget(w)
+            two.addLayout(col, 1)
+        pv.addLayout(two)
+        field("Note", self.f_note)
+        self.f_date.setFixedHeight(self.f_title.sizeHint().height())
+        self.f_code.setFixedHeight(self.f_title.sizeHint().height())
         for w, key in [(self.f_title, "title"), (self.f_model, "model"), (self.f_code, "sec_code"),
                        (self.f_note, "note")]:
             w.editingFinished.connect(lambda w=w, key=key: self._save_header(key, w.text()))
         self.f_date.dateChanged.connect(lambda d: self._save_header("bom_date", d.toString("yyyy.MM.dd")))
-        # 환율 (오른쪽 구역)
-        vsep = QFrame(objectName="vsep")
-        vsep.setFixedWidth(1)
-        g.addWidget(vsep, 0, 5, 4, 1)
-        rate_l = QLabel("환율", objectName="flabel")
-        self._field_labels.append(rate_l)
-        g.addWidget(rate_l, 0, 6, 1, 2)
+        pv.addSpacing(10)
+        section("환율")
         self.rate_label = QLabel(objectName="ratevalue")
         self.rate_label.setTextFormat(Qt.RichText)
         self.rate_label.setWordWrap(True)
-        self.rate_label.setMinimumWidth(160)
         rb = QPushButton("설정")
         rb.setToolTip("환율 직접 입력")
         rb.clicked.connect(self.edit_rates)
         rate_line = QHBoxLayout()
         rate_line.setSpacing(8)
         rate_line.addWidget(self.rate_label, 1)
-        rate_line.addWidget(rb)
-        g.addLayout(rate_line, 1, 6, 1, 2)
+        rate_line.addWidget(rb, 0, Qt.AlignTop)
+        pv.addLayout(rate_line)
         basis_l = QLabel("기준 월 (하나은행 월평균 매매기준율)", objectName="flabel")
         self._field_labels.append(basis_l)
-        g.addWidget(basis_l, 2, 6, 1, 2)
+        pv.addWidget(basis_l)
         basis = QHBoxLayout()
         basis.setSpacing(6)
         self.fx_year = QComboBox(objectName="spcombo")
@@ -1906,69 +2041,108 @@ class BomTab(QWidget):
         basis.addWidget(QLabel("년"))
         basis.addWidget(self.fx_month)
         basis.addWidget(QLabel("월"))
+        basis.addStretch()
         self.fx_btn = QPushButton("적용")
-        self.fx_btn.setProperty("primary", True)
         self.fx_btn.setToolTip("하나은행 월평균 환율(매매기준율, 최종 고시)을 가져와 USD / CNY 에 적용")
         self.fx_btn.clicked.connect(self.fetch_fx)
         basis.addWidget(self.fx_btn)
-        basis.addStretch()
-        g.addLayout(basis, 3, 6, 1, 2)
-        g.setColumnStretch(6, 3)
+        pv.addLayout(basis)
+        pv.addStretch(1)
         self.fx_year.activated.connect(lambda *_: self.fetch_fx())
         self.fx_month.activated.connect(lambda *_: self.fetch_fx())
-        rl.addWidget(hdr)
+        prop_scroll = QScrollArea(objectName="pscroll")
+        prop_scroll.setWidgetResizable(True)
+        prop_scroll.setFrameShape(QFrame.NoFrame)
+        prop_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        prop_scroll.setWidget(prop)
 
-        # 액션 바 (Spectrum Action Bar: 아이콘 + 짧은 이름, 묶음 사이 구분선) -------------------
-        tb = ActionBar()
-        self.tb = tb
-        self._tb_icons = []
-        self._act(tb, "되돌리기", self.undo, "Ctrl+Z", "이전 작업으로 되돌리기", icon="undo", text=False)
-        self._act(tb, "다시 실행", self.redo, "Ctrl+Y", "되돌린 작업 다시 실행", icon="redo", text=False)
-        tb.addSeparator()
-        self._act(tb, "행 추가", self.add_row, "Ctrl+N", "선택 행 아래에 같은 단계로 추가", icon="row_add")
-        self._act(tb, "하위 추가", self.add_child, "Ctrl+Shift+N", "선택한 조립(STEP) 행의 하위 부품으로 추가",
-                  icon="child_add")
-        self._act(tb, "행 복사", self.copy_rows, "Ctrl+D", "선택 행 복제", icon="duplicate")
-        self._act(tb, "삭제", self.delete_rows, "Delete", "선택 행(하위 포함) 삭제", icon="row_remove")
-        tb.addSeparator()
-        self._act(tb, "위로", lambda: self.move_rows(-1), "Alt+Up", "선택 행을 위로", icon="up", text=False)
-        self._act(tb, "아래로", lambda: self.move_rows(1), "Alt+Down", "선택 행을 아래로", icon="down", text=False)
-        self._act(tb, "모두 펼치기", lambda: self.tree.expandAll(), None, "모두 펼치기", icon="expand", text=False)
-        self._act(tb, "모두 접기", lambda: self.tree.collapseAll(), None, "모두 접기", icon="collapse", text=False)
-        tb.addSeparator()
-        self._act(tb, "사진", self.open_images, "Ctrl+I", "선택 품목 사진 첨부/보기", icon="image")
-        self._act(tb, "도면", self.open_drawings, "Ctrl+Shift+I", "선택 품목 도면(DWG/PDF) 삽입/열기", icon="drawing")
-        tb.addSeparator()
-        self._act(tb, "FINISH", self.edit_finishes, None, "FINISH 선택 목록과 적용 부품 편집", icon="brush")
-        self._act(tb, "열", self.choose_columns, None, "열 숨기기/표시 (숨긴 열은 엑셀 내보내기에서도 제외)",
-                  icon="columns")
-        tb.finish()
-        bar = QHBoxLayout()
-        bar.setSpacing(8)
-        bar.addWidget(tb, 1)
-        self.search = QLineEdit(objectName="bomsearch")
-        self.search.setPlaceholderText("품명 · 코드 · 재질 · 업체 검색")
-        self.search.setClearButtonEnabled(True)
-        self.search.setMinimumWidth(150)
-        self.search.setMaximumWidth(240)
-        self._search_icon = self.search.addAction(QIcon(), QLineEdit.LeadingPosition)
-        self.search.textChanged.connect(self.apply_filter)
-        bar.addWidget(self.search)
-        self.cat_filter = QComboBox(objectName="spcombo")
-        self.cat_filter.addItems(["ALL CATEGORY"] + CATEGORIES)
-        self.cat_filter.currentIndexChanged.connect(self.apply_filter)
-        bar.addWidget(self.cat_filter)
-        self.export_btn = QPushButton("  내보내기")
-        self.export_btn.setToolTip("엑셀 내보내기 (Ctrl+E, 숨긴 열 제외)")
-        self.export_btn.setCursor(Qt.PointingHandCursor)
-        self.export_btn.clicked.connect(self.export_excel)
-        sc = QAction(self)
-        sc.setShortcut(QKeySequence("Ctrl+E"))
-        sc.setShortcutContext(Qt.WidgetWithChildrenShortcut)
-        sc.triggered.connect(self.export_excel)
-        self.addAction(sc)
-        bar.addWidget(self.export_btn)
-        rl.addLayout(bar)
+        # 요약 패널 (포토샵 정보 패널)
+        self.info = QLabel(objectName="info")
+        self.info.setTextFormat(Qt.RichText)
+        self.info.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.info.setWordWrap(True)
+        self.info.setContentsMargins(16, 12, 16, 12)
+
+        g1 = PanelGroup()
+        g1.addTab(prop_scroll, "속성")
+        g1.addTab(self.info, "요약")
+        m1 = g1.menu
+        m1.addAction("환율 직접 입력…", self.edit_rates)
+        m1.addAction("하나은행 환율 적용", self.fetch_fx)
+        m1.addSeparator()
+        m1.addAction("FINISH 목록 편집…", self.edit_finishes)
+        dock.addWidget(g1)
+
+        # BOM 패널 (포토샵 레이어 패널처럼: 목록 + 아래쪽 작은 아이콘 줄)
+        lib = QWidget(objectName="ppage")
+        ll = QVBoxLayout(lib)
+        ll.setContentsMargins(8, 8, 8, 6)
+        ll.setSpacing(6)
+        head = QHBoxLayout()
+        head.setContentsMargins(6, 0, 4, 0)
+        self.side_title = QLabel("모든 BOM", objectName="sidetitle")
+        head.addWidget(self.side_title)
+        head.addStretch(1)
+        self.side_count = QLabel(objectName="sidecount")
+        head.addWidget(self.side_count)
+        ll.addLayout(head)
+        self.bom_list = BomList()
+        self.bom_list.setObjectName("bomlist")
+        self.bom_list.setFrameShape(QFrame.NoFrame)
+        self.bom_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.bom_list.currentItemChanged.connect(self._on_bom_selected)
+        self.bom_list.lock_clicked.connect(self.toggle_lock)
+        self.bom_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.bom_list.customContextMenuRequested.connect(self._bom_list_menu)
+        ll.addWidget(self.bom_list, 1)
+        sep = QFrame(objectName="hsep")
+        sep.setFixedHeight(1)
+        ll.addWidget(sep)
+        icons_row = QHBoxLayout()
+        icons_row.setSpacing(0)
+        icons_row.addStretch(1)
+        self.list_buttons = []
+        for kind, tip, fn in [("import", "엑셀 가져오기", self.import_excel),
+                              ("export", "엑셀 내보내기 (Ctrl+E)", self.export_excel),
+                              ("duplicate", "복제", self.duplicate_bom),
+                              ("restore", "휴지통 열기 (복구)", self.open_trash),
+                              ("plus", "새 BOM", self.new_bom),
+                              ("trash", "삭제 (휴지통으로)", self.delete_bom)]:
+            b = QToolButton(objectName="quiet")
+            b.setIconSize(QSize(18, 18))
+            b.setFixedSize(30, 28)
+            b.setToolTip(tip)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setProperty("icon_kind", kind)
+            b.clicked.connect(fn)
+            icons_row.addWidget(b)
+            self.list_buttons.append(b)
+            if kind == "plus":
+                self.new_btn = b
+        ll.addLayout(icons_row)
+
+        # 작업 기록 패널 (포토샵 작업 내역: 누르면 그 단계로 되돌아감)
+        self.history = QListWidget(objectName="history")
+        self.history.setFrameShape(QFrame.NoFrame)
+        self.history.itemClicked.connect(lambda it: self._jump_history(self.history.row(it)))
+
+        g2 = PanelGroup()
+        g2.addTab(lib, "BOM")
+        g2.addTab(self.history, "작업 기록")
+        m2 = g2.menu
+        m2.addAction("새 BOM…", self.new_bom)
+        m2.addAction("File name 변경…", self._rename_bom)
+        m2.addAction("복제…", self.duplicate_bom)
+        m2.addAction("잠금 / 잠금 해제", self.toggle_lock)
+        m2.addSeparator()
+        m2.addAction("엑셀 가져오기…", self.import_excel)
+        m2.addAction("엑셀 내보내기…", self.export_excel)
+        m2.addSeparator()
+        m2.addAction("삭제 (휴지통으로)", self.delete_bom)
+        m2.addAction("휴지통 열기", self.open_trash)
+        dock.addWidget(g2)
+        dock.setSizes([380, 420])
+        self.panel_groups = {"속성": g1, "BOM": g2}
 
         self.tree = BomTree()
         self.tree.setHeader(GroupHeader(self.tree))
@@ -2012,23 +2186,34 @@ class BomTab(QWidget):
             self.tree.setColumnWidth(COL_INDEX[k], w)
         for k in HIDDEN_BY_DEFAULT:
             h.setSectionHidden(COL_INDEX[k], True)
-        rl.addWidget(self.tree, 1)
-
-        self.totals = QLabel(objectName="totals")
-        self.totals.setTextFormat(Qt.RichText)
+        cl.addWidget(self.tree, 1)
         self.apply_theme(rebuild=False)
-        rl.addWidget(self.totals)
 
-        split.addWidget(right)
-        split.setStretchFactor(1, 1)
-        split.setSizes([250, 1400])
+        split.addWidget(dock)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 0)
+        split.setSizes([1300, 300])
         self._update_conv_header()
         self.refresh_bom_list()
 
     # ------------------------------------------------------------------ 공통
+    def _vsep(self) -> QFrame:
+        f = QFrame(objectName="vsep")
+        f.setFixedSize(1, 22)
+        return f
+
+    def _opt_button(self, a: QAction, text=False) -> QToolButton:
+        b = QToolButton(objectName="abtn")
+        b.setDefaultAction(a)
+        b.setIconSize(QSize(18, 18))
+        b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if text else Qt.ToolButtonIconOnly)
+        b.setCursor(Qt.PointingHandCursor)
+        return b
+
     def _act(self, tb, label, fn, shortcut=None, tip=None, icon=None, text=True):
-        """액션 바 버튼. text=False 면 아이콘만 (이름은 마우스를 올리면 표시)."""
+        """액션 바 버튼. text=False 면 아이콘만 (이름은 마우스를 올리면 표시). tb=None 이면 액션만."""
         a = QAction(label, self)
+        self.acts[label] = a
         if shortcut:
             a.setShortcut(QKeySequence(shortcut))
             a.setShortcutContext(Qt.WidgetWithChildrenShortcut)
@@ -2040,7 +2225,7 @@ class BomTab(QWidget):
             self._tb_icons.append(a)
         if isinstance(tb, ActionBar):
             tb.add_action(a, text)
-        else:
+        elif tb is not None:
             tb.addAction(a)
         return a
 
@@ -2053,44 +2238,80 @@ class BomTab(QWidget):
             b.setIcon(sp_icons.icon("trash" if kind == "restore" else kind, k["mut"], 20))
             if kind == "restore":
                 b.setIcon(sp_icons.badge_icon(k["mut"], "trash", 20))
-        if hasattr(self, "new_btn"):
-            self.new_btn.setIcon(sp_icons.icon("plus", "#ffffff", 16))
         if hasattr(self, "export_btn"):
-            self.export_btn.setIcon(sp_icons.icon("export", k["ink"], 16))
+            self.export_btn.setIcon(sp_icons.icon("export", "#ffffff", 16))
         for a in getattr(self, "_tb_icons", []):
             a.setIcon(sp_icons.icon(a.property("icon_kind"), k["mut"], 18))
         if hasattr(self, "_search_icon"):
             self._search_icon.setIcon(sp_icons.icon("search", k["sub"], 16))
+        if hasattr(self, "tool_badge"):
+            self.tool_badge.setIcon(sp_icons.icon("bom", k["ink"], 20))
+            self._grip.setPixmap(sp_icons.pixmap("grip", k["sub"], 14))
+            for g in self.panel_groups.values():
+                g.menu_btn.setIcon(sp_icons.icon("menu", k["sub"], 16))
+        close_png = _close_png(k["sub"])
+        close_hover = _close_png(k["ink"], "h")
         self.setStyleSheet(f"""
-        QFrame#bomside {{ background:{k['base']}; border:none; }}
-        QLabel#sidetitle {{ color:{k['ink']}; font-size:13pt; font-weight:bold; }}
-        QLabel#sidecount {{ color:{k['sub']}; font-size:9pt; padding-top:3px; }}
         QFrame#hsep, QFrame#vsep {{ background:{k['line']}; border:none; }}
-        QToolButton#quiet {{ border:none; border-radius:8px; background:transparent; }}
+        QToolButton#quiet {{ border:none; border-radius:6px; background:transparent; }}
         QToolButton#quiet:hover {{ background:{k['hover']}; }}
         QToolButton#quiet:pressed {{ background:{k['tagbg']}; }}
-        QListWidget#bomlist {{ background:transparent; border:none; outline:0; }}
-        QWidget#bommain {{ background:{k['bg']}; }}
-        QFrame#propcard {{ background:{k['panel']}; border:1px solid {k['line']}; border-radius:10px; }}
-        QFrame#propcard QLabel {{ background:transparent; }}
-        QLabel#flabel {{ color:{k['sub']}; font-size:8.5pt; padding-top:4px; }}
-        QLabel#ratevalue {{ color:{k['ink']}; }}
-        QFrame#actionbar {{ background:{k['panel']}; border:1px solid {k['line']}; border-radius:10px; }}
-        QToolButton#abtn {{ border:none; border-radius:8px; padding:5px 8px; color:{k['ink']};
+        QFrame#optbar {{ background:{k['chrome']}; border:none; border-bottom:1px solid {k['line']}; }}
+        QLabel#ratechip {{ color:{k['mut']}; font-size:9pt; }}
+        QFrame#tabrow {{ background:{k['chrome']}; border:none; border-bottom:1px solid {k['line']}; }}
+        QTabBar#doctabs {{ background:transparent; }}
+        QTabBar#doctabs::tab {{ background:transparent; color:{k['sub']}; border:none; border-right:1px solid {k['line']};
+                                padding:7px 8px 7px 14px; min-width:90px; max-width:280px; }}
+        QTabBar#doctabs::tab:selected {{ background:{k['canvas']}; color:{k['ink']}; }}
+        QTabBar#doctabs::tab:hover:!selected {{ background:{k['hover']}; color:{k['mut']}; }}
+        QTabBar#doctabs::close-button {{ image:url({close_png}); subcontrol-position:right; margin:2px; }}
+        QTabBar#doctabs::close-button:hover {{ image:url({close_hover}); background:{k['hover']}; border-radius:4px; }}
+        QWidget#canvas {{ background:{k['canvas']}; }}
+        QFrame#taskbar {{ background:{k['raised']}; border:1px solid {k['line2']}; border-radius:10px; }}
+        QFrame#taskbar QLabel#grip {{ background:transparent; }}
+        QToolButton#abtn {{ border:none; border-radius:6px; padding:5px 8px; color:{k['ink']};
                             background:transparent; }}
         QToolButton#abtn:hover {{ background:{k['hover']}; }}
         QToolButton#abtn:pressed {{ background:{k['tagbg']}; }}
-        QLineEdit#bomsearch {{ border-radius:15px; background:{k['raised']}; border:1px solid {k['line']};
-                               padding:5px 10px; }}
-        QLineEdit#bomsearch:focus {{ border:2px solid {k['acc']}; padding:4px 9px; }}
-        QComboBox#spcombo {{ background:{k['raised']}; color:{k['ink']}; border:1px solid {k['line2']};
-                             border-radius:8px; padding:4px 10px; min-height:20px; }}
+        QLineEdit#bomsearch {{ border-radius:8px; background:{k['input']}; border:1px solid {k['line2']};
+                               padding:4px 8px; }}
+        QLineEdit#bomsearch:focus {{ border:2px solid {k['acc']}; padding:3px 7px; }}
+        QComboBox#spcombo {{ background:{k['input']}; color:{k['ink']}; border:1px solid {k['line2']};
+                             border-radius:8px; padding:3px 10px; min-height:20px; }}
         QComboBox#spcombo:hover {{ border-color:{k['sub']}; }}
         QComboBox#spcombo QAbstractItemView {{ background:{k['panel']}; color:{k['ink']}; border:1px solid {k['line2']};
                                                selection-background-color:{k['tagbg']}; outline:0; }}
-        QLabel#totals {{ background:{k['panel']}; border:1px solid {k['line']}; border-radius:10px;
-                         padding:10px 16px; font-size:10pt; color:{k['mut']}; }}
+        QLabel#totals {{ background:transparent; border:none; padding:0 10px; font-size:9pt; color:{k['mut']}; }}
+        QSplitter#dock {{ background:{k['line']}; }}
+        QSplitter::handle {{ background:{k['line']}; }}
+        QTabWidget#pgroup::pane {{ border:none; background:{k['chrome']}; }}
+        QTabWidget#pgroup {{ background:{k['chrome']}; }}
+        QTabWidget#pgroup QTabBar {{ background:{k['chrome']}; }}
+        QTabWidget#pgroup QTabBar::tab {{ background:{k['chrome']}; color:{k['sub']}; border:none;
+                                          border-bottom:2px solid transparent; padding:8px 4px 6px 4px;
+                                          margin:0 8px 0 10px; font-size:9pt; }}
+        QTabWidget#pgroup QTabBar::tab:selected {{ color:{k['ink']}; font-weight:bold;
+                                                   border-bottom:2px solid {k['ink']}; }}
+        QTabWidget#pgroup QTabBar::tab:hover:!selected {{ color:{k['mut']}; }}
+        QToolButton#pmenu {{ border:none; border-radius:4px; background:transparent; margin-right:4px; }}
+        QToolButton#pmenu:hover {{ background:{k['hover']}; }}
+        QToolButton#pmenu::menu-indicator {{ image:none; width:0; }}
+        QWidget#ppage, QScrollArea#pscroll {{ background:{k['chrome']}; border:none; }}
+        QLabel#psection {{ color:{k['ink']}; font-weight:bold; font-size:9.5pt; padding:6px 0 4px 0; }}
+        QLabel#sidetitle {{ color:{k['mut']}; font-size:9pt; font-weight:bold; }}
+        QLabel#sidecount {{ color:{k['sub']}; font-size:8.5pt; }}
+        QLabel#flabel {{ color:{k['sub']}; font-size:8.5pt; padding-top:5px; }}
+        QLabel#ratevalue {{ color:{k['ink']}; }}
+        QLabel#info {{ background:{k['chrome']}; color:{k['mut']}; }}
+        QListWidget#bomlist {{ background:transparent; border:none; outline:0; }}
+        QListWidget#history {{ background:{k['chrome']}; border:none; outline:0; color:{k['mut']}; padding:6px; }}
+        QListWidget#history::item {{ padding:6px 8px; border-radius:6px; }}
+        QListWidget#history::item:hover {{ background:{k['hover']}; }}
+        QListWidget#history::item:selected {{ background:{k['tagbg']}; color:{k['ink']}; }}
+        QTreeView {{ border:1px solid {k['line']}; }}
         """)
+        if hasattr(self, "history"):
+            self.refresh_history()
         if hasattr(self, "bom_list"):
             for i in range(self.bom_list.count()):
                 it = self.bom_list.item(i)
@@ -2163,6 +2384,7 @@ class BomTab(QWidget):
         self.bom_list.blockSignals(False)
         if hasattr(self, "side_count"):
             self.side_count.setText(f"{self.bom_list.count()}개")
+        self._sync_doc_tabs()
         if self.bom_list.count():
             self.bom_list.setCurrentRow(sel_row)
             self._on_bom_selected(self.bom_list.currentItem(), None)
@@ -2174,7 +2396,83 @@ class BomTab(QWidget):
         if cur is None:
             return
         self.bom_id = cur.data(ROLE_ID)
+        self._open_doc(self.bom_id)
         self.load_bom()
+
+    # ------------------------------------------------------------------ 문서 탭 (포토샵처럼 여러 BOM 열기)
+    def _doc_index(self, bom_id) -> int:
+        for i in range(self.doc_tabs.count()):
+            if self.doc_tabs.tabData(i) == bom_id:
+                return i
+        return -1
+
+    def _add_doc_tab(self, bom_id) -> int:
+        i = self._doc_index(bom_id)
+        if i >= 0:
+            return i
+        bom = self.store.get_bom(bom_id)
+        if not bom:
+            return -1
+        self.doc_tabs.blockSignals(True)
+        i = self.doc_tabs.addTab(bom["title"] or "(no name)")
+        self.doc_tabs.setTabData(i, bom_id)
+        self.doc_tabs.setTabToolTip(i, f"{bom['title']}\n{bom['model'] or ''}")
+        self.doc_tabs.blockSignals(False)
+        return i
+
+    def _open_doc(self, bom_id):
+        i = self._add_doc_tab(bom_id)
+        if i >= 0 and self.doc_tabs.currentIndex() != i:
+            self.doc_tabs.blockSignals(True)
+            self.doc_tabs.setCurrentIndex(i)
+            self.doc_tabs.blockSignals(False)
+
+    def _select_in_list(self, bom_id):
+        for r in range(self.bom_list.count()):
+            if self.bom_list.item(r).data(ROLE_ID) == bom_id:
+                self.bom_list.setCurrentRow(r)
+                return True
+        return False
+
+    def _on_doc_tab(self, i):
+        if i < 0:
+            return
+        bid = self.doc_tabs.tabData(i)
+        if bid != self.bom_id:
+            self._select_in_list(bid)
+
+    def _close_doc_tab(self, i):
+        self.doc_tabs.removeTab(i)          # 지금 탭을 닫으면 옆 탭이 열린다 (currentChanged)
+        if self.doc_tabs.count() == 0:
+            self.bom_list.blockSignals(True)
+            self.bom_list.setCurrentRow(-1)
+            self.bom_list.clearSelection()
+            self.bom_list.blockSignals(False)
+            self.bom_id = None
+            self.load_bom()
+
+    def _sync_doc_tabs(self):
+        """목록이 바뀌면 탭 이름을 맞추고 지워진 BOM 탭은 닫는다."""
+        if not hasattr(self, "doc_tabs"):
+            return
+        names = {self.bom_list.item(r).data(ROLE_ID): self.bom_list.item(r).text()
+                 for r in range(self.bom_list.count())}
+        self.doc_tabs.blockSignals(True)
+        for i in reversed(range(self.doc_tabs.count())):
+            bid = self.doc_tabs.tabData(i)
+            if bid not in names:
+                self.doc_tabs.removeTab(i)
+            else:
+                self.doc_tabs.setTabText(i, names[bid])
+        self.doc_tabs.blockSignals(False)
+
+    def close_current_doc(self):
+        i = self.doc_tabs.currentIndex()
+        if i >= 0:
+            self._close_doc_tab(i)
+
+    def open_doc_ids(self) -> list[int]:
+        return [self.doc_tabs.tabData(i) for i in range(self.doc_tabs.count())]
 
     def _bom_list_menu(self, pos):
         m = QMenu(self)
@@ -2355,6 +2653,9 @@ class BomTab(QWidget):
             cur = self.bom_list.currentItem()
             if cur:
                 cur.setText(value)
+            i = self._doc_index(self.bom_id)
+            if i >= 0:
+                self.doc_tabs.setTabText(i, value)
 
     def edit_rates(self):
         if self.bom_id is None:
@@ -2370,7 +2671,11 @@ class BomTab(QWidget):
         rows = [r for r in rows if r["currency"] in ("USD", "CNY")] + \
             [r for r in rows if r["currency"] not in ("USD", "CNY")]
         txt = " &nbsp; ".join(f"<b>{r['currency']}</b> 1 = {fmt_number(r['krw_per_unit'], 2)} KRW" for r in rows)
-        self.rate_label.setText(txt or "<i>환율 없음 - 기준 월을 고르고 '하나은행 적용'</i>")
+        self.rate_label.setText(txt or "<i>환율 없음 - 기준 월을 고르고 '적용'</i>")
+        k = theme.tokens
+        chip = " &nbsp;·&nbsp; ".join(f"<span style='color:{k['sub']}'>{r['currency']}</span> "
+                                      f"{fmt_number(r['krw_per_unit'], 2)}" for r in rows[:2])
+        self.rate_chip.setText(chip)
         bom = self.store.get_bom(self.bom_id) if self.bom_id else None
         ym = (bom["rate_ym"] if bom else "") or ""
         if len(ym) == 6:
@@ -2400,6 +2705,7 @@ class BomTab(QWidget):
             self._undo.clear()
             self._redo.clear()
             self._undo_bom = self.bom_id
+            self.refresh_history()
         self._loading = False
         self._rebuild_tree(keep_selection_ids, expanded_ids)
 
@@ -2546,6 +2852,12 @@ class BomTab(QWidget):
                 return i, it
         return None, None
 
+    @staticmethod
+    def _edit_label(key, it) -> str:
+        head = next((c[1] for c in COLUMNS if c[0] == key), key)
+        name = (it.get("part_name") or it.get("code") or "").strip()
+        return f"{head} 수정" + (f" · {name[:18]}" if name else "")
+
     def set_value(self, node, key, new):
         """셀 편집기에서 값이 확정될 때 호출"""
         if self._loading:
@@ -2555,9 +2867,9 @@ class BomTab(QWidget):
             return
         snap = self._edit_snap
         if snap is None:
-            self._push_undo()
+            self._push_undo(label=self._edit_label(key, it))
         elif snap is not False:          # 한 번의 편집(통화+금액 등)은 한 번에 되돌림
-            self._push_undo(entry=snap)
+            self._push_undo(entry=snap, label=self._edit_label(key, it))
             self._edit_snap = False
         it.values[key] = new
         self.store.update_item_field(it.id, key, new)
@@ -2697,7 +3009,8 @@ class BomTab(QWidget):
 
     def refresh_totals(self):
         if not self.bom_id:
-            self.totals.setText("왼쪽에서 BOM을 선택하거나 '엑셀 가져오기'로 불러오세요.")
+            self.totals.setText("열린 BOM 이 없습니다. 오른쪽 BOM 패널에서 BOM 을 고르거나 '새 BOM' 을 만드세요.")
+            self.info.setText(f"<span style='color:{theme.t('sub')}'>열린 BOM 이 없습니다.</span>")
             return
         tw = 0.0
         total = 0.0
@@ -2722,15 +3035,37 @@ class BomTab(QWidget):
             if missing else ""
         k = theme.tokens
 
-        def stat(label, value, sub=""):
-            return (f"<span style='color:{k['sub']};font-size:8.5pt'>{label}</span>&nbsp;&nbsp;"
-                    f"<span style='color:{k['ink']};font-size:13pt;font-weight:bold'>{value}</span>"
-                    + (f"&nbsp;<span style='color:{k['sub']}'>{sub}</span>" if sub else ""))
-        gap = "&nbsp;" * 10
+        sep = f"&nbsp;&nbsp;<span style='color:{k['line2']}'>|</span>&nbsp;&nbsp;"
+        money = self._money(self.conv_ccy, total)
         self.totals.setText(
-            stat("품목", f"{len(self.items)}행", f"부품 {n_parts}") + gap +
-            stat("TOTAL WEIGHT", f"{fmt_number(tw, 2)} g", f"{fmt_number(tw / 1000, 3)} kg") + gap +
-            stat("SET 합계", self._money(self.conv_ccy, total)) + warn)
+            f"<b style='color:{k['ink']}'>{len(self.items)}</b> 행 · 부품 {n_parts}" + sep +
+            f"총 중량 <b style='color:{k['ink']}'>{fmt_number(tw, 2)} g</b> ({fmt_number(tw / 1000, 3)} kg)" + sep +
+            f"SET 합계 <b style='color:{k['ink']}'>{money}</b>" + warn)
+        bom = self.store.get_bom(self.bom_id)
+        n_assy = sum(1 for it in self.items if it.get("step"))
+        n_img = sum(1 for it in self.items if self.image_counts.get(it.id))
+        cats: dict[str, int] = {}
+        for it in self.items:
+            c = (it.get("category") or "").strip()
+            if c:
+                cats[c] = cats.get(c, 0) + 1
+
+        def row(label, value):
+            return (f"<tr><td style='color:{k['sub']};padding:3px 14px 3px 0'>{label}</td>"
+                    f"<td style='color:{k['ink']};padding:3px 0'>{value}</td></tr>")
+
+        big = (f"<div style='color:{k['sub']};font-size:8.5pt'>SET 합계 ({self.conv_ccy})</div>"
+               f"<div style='color:{k['ink']};font-size:20pt;font-weight:bold'>{money}</div>"
+               f"<div style='color:{k['sub']};font-size:8.5pt;margin-top:10px'>총 중량</div>"
+               f"<div style='color:{k['ink']};font-size:15pt;font-weight:bold'>{fmt_number(tw, 2)} g</div>")
+        rows = (row("전체 행", f"{len(self.items)}") + row("부품", f"{n_parts}") + row("조립(STEP)", f"{n_assy}") +
+                row("사진 있는 행", f"{n_img}") +
+                "".join(row(c, f"{n}") for c, n in sorted(cats.items(), key=lambda x: -x[1])[:6]) +
+                row("모델", (bom["model"] or "-") if bom else "-") +
+                row("수정", (bom["updated_at"] or "-") if bom else "-"))
+        self.info.setText(big + f"<table style='margin-top:12px'>{rows}</table>" +
+                          (f"<p style='color:{k['neg']}'>환율 필요: {', '.join(sorted(missing))}</p>"
+                           if missing else ""))
 
     # ------------------------------------------------------------------ 필터
     def apply_filter(self):
@@ -2792,7 +3127,7 @@ class BomTab(QWidget):
         _, tgt = self._item_of(target) if target is not None else (None, None)
         if tgt is not None and tgt.id in ids:
             return
-        self._push_undo()
+        self._push_undo(label="행 이동 (끌어놓기)")
         rest = [it for it in self.items if it.id not in ids]
         if tgt is None:                       # 빈 곳 / '＋ 부품 추가' 위 → 맨 끝
             pos = len(rest)
@@ -2830,7 +3165,7 @@ class BomTab(QWidget):
             pos, step = subtree_end(self.items, i), self.items[i].get("step")
         else:
             pos, step = len(self.items), ""
-        self._push_undo()
+        self._push_undo(label="행 추가")
         it = self._new_item(step)
         self.store.insert_item(it)
         self.items.insert(pos, it)
@@ -2848,7 +3183,7 @@ class BomTab(QWidget):
                                     "하위 부품은 STEP 값이 있는 조립 행 아래에만 추가할 수 있습니다.\n"
                                     "먼저 해당 행의 STEP 을 선택해 주세요.")
             return
-        self._push_undo()
+        self._push_undo(label="하위 추가")
         it = self._new_item("")
         self.store.insert_item(it)
         j = i + 1  # 조립 행 바로 아래 부품들 다음(하위 조립 앞)
@@ -2869,7 +3204,7 @@ class BomTab(QWidget):
             if m:
                 no = int(m.group(1)) + 1
                 break
-        self._push_undo()
+        self._push_undo(label="행 추가")
         it = BomItem(bom_id=self.bom_id, values={"item_no": str(no), "qty": "1"})
         self.store.insert_item(it)
         self.items.append(it)
@@ -2910,15 +3245,17 @@ class BomTab(QWidget):
     def _snapshot(self) -> dict:
         return {"bom_id": self.bom_id, "items": [(it.id, dict(it.values)) for it in self.items], "media": {}}
 
-    def _push_undo(self, entry=None, media_ids=()):
+    def _push_undo(self, entry=None, media_ids=(), label="편집"):
         if self.bom_id is None:
             return
         entry = entry or self._snapshot()
+        entry["label"] = label
         for iid in media_ids:
             entry["media"][iid] = self.store.item_media(iid)
         self._undo.append(entry)
         del self._undo[:-50]          # 최대 50단계
         self._redo.clear()
+        self.refresh_history()
 
     def begin_edit(self):
         self._edit_snap = self._snapshot() if self.bom_id else None
@@ -2936,6 +3273,7 @@ class BomTab(QWidget):
         gone = {iid for iid, _ in cur["items"]} - {iid for iid, _ in entry["items"]}
         for iid in gone:
             cur["media"][iid] = self.store.item_media(iid)
+        cur["label"] = entry.get("label", "편집")
         dst.append(cur)
         exp = self._expanded_ids()
         self.store.restore_items(self.bom_id, entry["items"], entry["media"])
@@ -2944,6 +3282,40 @@ class BomTab(QWidget):
         changed = [iid for iid, v in entry["items"] if iid not in dict(cur["items"]) or dict(cur["items"])[iid] != v]
         self._rebuild_tree(changed[:1], exp | set(changed))
         self.status.emit(f"{label} 완료 (남은 단계 {len(src)})")
+        self.refresh_history()
+
+    def refresh_history(self):
+        """작업 기록 패널: 맨 위 'BOM 열기' + 한 작업씩. 되돌린 작업은 흐리게."""
+        if not hasattr(self, "history"):
+            return
+        from ..ui import icons as sp_icons
+        k = theme.tokens
+        h = self.history
+        h.blockSignals(True)
+        h.clear()
+        if self.bom_id is None:
+            h.blockSignals(False)
+            return
+        base = QListWidgetItem(sp_icons.icon("bom", k["mut"], 16), "BOM 열기")
+        h.addItem(base)
+        for e in self._undo:
+            h.addItem(QListWidgetItem(sp_icons.icon("history", k["mut"], 16), e.get("label", "편집")))
+        for e in reversed(self._redo):
+            it = QListWidgetItem(sp_icons.icon("history", k["line2"], 16), e.get("label", "편집"))
+            it.setForeground(QColor(k["sub"]))
+            it.setToolTip("되돌린 작업 - 누르면 다시 실행")
+            h.addItem(it)
+        h.setCurrentRow(len(self._undo))
+        h.blockSignals(False)
+
+    def _jump_history(self, row: int):
+        cur = len(self._undo)
+        if row < cur:
+            for _ in range(cur - row):
+                self.undo()
+        elif row > cur:
+            for _ in range(row - cur):
+                self.redo()
 
     def undo(self):
         self._swap(self._undo, self._redo, "되돌리기")
@@ -2978,7 +3350,7 @@ class BomTab(QWidget):
         if QMessageBox.question(self, "삭제", f"{len(ids)}개 행(하위 포함)을 삭제할까요?\n"
                                               "(Ctrl+Z 로 되돌릴 수 있습니다)") != QMessageBox.Yes:
             return
-        self._push_undo(media_ids=ids)
+        self._push_undo(media_ids=ids, label="행 삭제")
         self.store.delete_items(list(ids))
         self.items = [it for it in self.items if it.id not in ids]
         self._commit_structure([])
@@ -2990,7 +3362,7 @@ class BomTab(QWidget):
         self._close_editor()
         i = sel[0]
         end = subtree_end(self.items, i)
-        self._push_undo()
+        self._push_undo(label="행 복사")
         new_items = []
         for src in self.items[i:end]:
             it = BomItem(bom_id=self.bom_id, values=dict(src.values))
@@ -3019,13 +3391,13 @@ class BomTab(QWidget):
                 j -= 1
             if j < 0 or self.items[j].level < lvl:
                 return
-            self._push_undo()
+            self._push_undo(label="위로 이동")
             del self.items[i:end]
             self.items[j:j] = block
         else:
             if end >= len(self.items) or self.items[end].level < lvl:
                 return
-            self._push_undo()
+            self._push_undo(label="아래로 이동")
             nend = subtree_end(self.items, end)
             self.items[i:nend] = self.items[end:nend] + block
         self._renumber()
@@ -3110,8 +3482,22 @@ class BomTab(QWidget):
 
     def save_state(self, settings):
         settings.setValue(self.STATE_KEY, self.tree.header().saveState())
+        settings.setValue("bom/open_docs", ",".join(str(i) for i in self.open_doc_ids()))
+        settings.setValue("bom/current", self.bom_id or "")
+        settings.setValue("bom/split", self.split.saveState())
+        settings.setValue("bom/dock", self.dock.saveState())
 
     def restore_state(self, settings):
         st = settings.value(self.STATE_KEY)
         if st:
             self.tree.header().restoreState(st)
+        for key, w in (("bom/split", self.split), ("bom/dock", self.dock)):
+            v = settings.value(key)
+            if v:
+                w.restoreState(v)
+        ids = [int(x) for x in str(settings.value("bom/open_docs", "") or "").split(",") if x.strip().isdigit()]
+        for bid in ids:
+            self._add_doc_tab(bid)
+        cur = str(settings.value("bom/current", "") or "")
+        if cur.isdigit() and self._doc_index(int(cur)) >= 0:
+            self._select_in_list(int(cur))

@@ -37,27 +37,33 @@ def paint_cover(p: QPainter, pm: QPixmap, r: QRectF, fx=0.5, fy=0.5):
 
 def tile_path(r: QRectF) -> QPainterPath:
     path = QPainterPath()
-    rad = r.width() * 0.2
+    rad = r.width() * 0.18
     path.addRoundedRect(r, rad, rad)
     return path
 
 
 def paint_tile(p: QPainter, r: QRectF, code: str, bg: str, fg: str, outline=False):
-    """Creative Cloud 앱 아이콘처럼 둥근 사각형 + 두 글자."""
+    """Adobe 앱 아이콘 구성: 짙은 남색 둥근 사각형 + 밝은 두 글자 (Source Sans 3 ExtraBold)."""
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.TextAntialiasing)
     path = tile_path(r)
     p.fillPath(path, QColor(bg))
     if outline:
-        w = max(1.5, r.width() * 0.045)
+        w = max(1.0, r.width() * 0.03)
         p.setPen(QPen(QColor(fg), w))
         p.drawPath(tile_path(r.adjusted(w / 2, w / 2, -w / 2, -w / 2)))
-    f = QFont(theme.LATIN_FONT)
-    f.setPixelSize(max(6, int(r.height() * 0.46)))
-    f.setWeight(QFont.DemiBold)
-    p.setFont(f)
-    p.setPen(QColor(fg))
-    p.drawText(r.adjusted(0, -r.height() * 0.02, 0, 0), Qt.AlignCenter, code)
+    f = QFont(theme.BRAND_FONT)
+    f.setPixelSize(max(6, int(r.height() * 0.66)))
+    f.setWeight(QFont.ExtraBold)
+    f.setLetterSpacing(QFont.PercentageSpacing, 100)
+    f.setHintingPreference(QFont.PreferNoHinting)
+    # 글자를 글리프 외곽선으로 그려서 가운데에 정확히 놓는다
+    tp = QPainterPath()
+    tp.addText(0, 0, f, code)
+    br = tp.boundingRect()
+    tp.translate(r.center().x() - br.center().x(), r.center().y() - br.center().y() + r.height() * 0.005)
+    p.fillPath(tp, QColor(fg))
     p.restore()
 
 
@@ -215,12 +221,13 @@ class NavRail(QFrame):
     """Creative Cloud 왼쪽 메뉴: 아이콘 + 작은 이름, 선택된 항목은 둥근 배경."""
     changed = Signal(int)
 
-    def __init__(self, width=76, parent=None):
+    def __init__(self, width=76, parent=None, compact=False):
         super().__init__(parent)
         self.setObjectName("rail")
+        self.compact = compact       # True: 포토샵 도구 막대처럼 아이콘만
         self.setFixedWidth(width)
         self.lay = QVBoxLayout(self)
-        self.lay.setContentsMargins(6, 10, 6, 10)
+        self.lay.setContentsMargins(5, 8, 5, 8) if compact else self.lay.setContentsMargins(6, 10, 6, 10)
         self.lay.setSpacing(4)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
@@ -234,11 +241,17 @@ class NavRail(QFrame):
         b.setText(text)
         b.setProperty("icon_name", icon_name)
         b.setCheckable(True)
-        b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        b.setIconSize(QSize(22, 22))
         b.setCursor(Qt.PointingHandCursor)
-        b.setFixedWidth(self.width() - 12)
-        b.setMinimumHeight(56)
+        if self.compact:
+            b.setToolButtonStyle(Qt.ToolButtonIconOnly)
+            b.setIconSize(QSize(20, 20))
+            b.setFixedSize(self.width() - 10, 36)
+            b.setToolTip(text)
+        else:
+            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            b.setIconSize(QSize(22, 22))
+            b.setFixedWidth(self.width() - 12)
+            b.setMinimumHeight(56)
         self.group.addButton(b, len(self.items))
         self.items.append(b)
         if bottom:
@@ -252,6 +265,16 @@ class NavRail(QFrame):
     def select(self, i: int):
         self.items[i].setChecked(True)
 
+    def set_badge(self, b: QToolButton, on: bool):
+        b.setProperty("badge", on)
+        self.restyle()
+
+    def add_separator(self):
+        f = QFrame(objectName="railsep")
+        f.setFixedHeight(1)
+        self.lay.insertWidget(self._ntop, f)
+        self._ntop += 1
+
     def restyle(self):
         k = theme.tokens
         self.setStyleSheet(f"""
@@ -260,7 +283,16 @@ class NavRail(QFrame):
                                font-size:8pt; padding:6px 2px 5px 2px; }}
         QToolButton#railbtn:hover {{ background:{k['hover']}; color:{k['ink']}; }}
         QToolButton#railbtn:checked {{ background:{k['tagbg']}; color:{k['ink']}; font-weight:bold; }}
-        """)
+        QFrame#railsep {{ background:{k['line']}; border:none; margin:4px 6px; }}
+        """ + (f"""
+        QFrame#rail {{ background:{k['panel']}; border-right:1px solid {k['line']}; }}
+        QToolButton#railbtn {{ border-radius:6px; padding:0; }}
+        QToolButton#railbtn:checked {{ background:{k['hover']}; }}
+        """ if self.compact else ""))
+        sz = 20 if self.compact else 22
         for b in self.items:
             n = b.property("icon_name")
-            b.setIcon(icons.icon(n, k["mut"], 22, checked_col=k["ink"]))
+            if b.property("badge"):
+                b.setIcon(icons.badge_icon(k["mut"], n, sz))
+            else:
+                b.setIcon(icons.icon(n, k["mut"], sz, checked_col=k["ink"]))

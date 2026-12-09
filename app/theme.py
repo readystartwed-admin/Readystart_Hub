@@ -19,14 +19,14 @@ TOKENS_DARK = {
     "line": "#2f2f2f", "line2": "#4a4a4a", "ink": "#f2f2f2", "mut": "#c8c8c8", "sub": "#8f8f8f",
     "soft": "#2c2c2c", "tagbg": "#393939", "acc": "#4b75ff", "acc_hover": "#5c84ff", "onacc": "#ffffff",
     "brand": "#5fd4ff", "neg": "#ff6a5a", "ok": "#3fbf7f", "warn": "#f0a23b", "input": "#1e1e1e",
-    "outline": "#dbdbdb", "sel": "#26314f",
+    "outline": "#dbdbdb", "sel": "#26314f", "chrome": "#262626", "canvas": "#161616",
 }
 TOKENS_LIGHT = {
     "base": "#f8f8f8", "bg": "#ffffff", "panel": "#ffffff", "raised": "#f3f3f3", "hover": "#e9e9e9",
     "line": "#e6e6e6", "line2": "#c6c6c6", "ink": "#131313", "mut": "#505050", "sub": "#717171",
     "soft": "#f3f3f3", "tagbg": "#e9e9e9", "acc": "#3b63fb", "acc_hover": "#274dea", "onacc": "#ffffff",
     "brand": "#0679b5", "neg": "#d7373f", "ok": "#12805c", "warn": "#cb6f10", "input": "#ffffff",
-    "outline": "#292929", "sel": "#e5ecff",
+    "outline": "#292929", "sel": "#e5ecff", "chrome": "#f5f5f5", "canvas": "#e2e2e2",
 }
 
 # BOM 표 등에서 쓰는 색 -------------------------------------------------------
@@ -47,6 +47,29 @@ dark_mode = True
 IS_WIN = sys.platform.startswith("win")
 UI_FONT = "맑은 고딕" if IS_WIN else "Noto Sans CJK KR"
 LATIN_FONT = "Segoe UI" if IS_WIN else "DejaVu Sans"
+# Adobe 앱 글꼴(Adobe Clean)과 가장 닮은 무료 글꼴 Source Sans 3 (SIL OFL, assets/fonts)
+BRAND_FONT = LATIN_FONT
+_fonts_loaded = False
+
+
+def load_fonts():
+    """assets/fonts 의 Source Sans 3 를 등록하고, 성공하면 영문 글꼴로 쓴다."""
+    global _fonts_loaded, BRAND_FONT, LATIN_FONT
+    if _fonts_loaded:
+        return
+    _fonts_loaded = True
+    import os
+    from PySide6.QtGui import QFontDatabase
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    d = os.path.join(base, "assets", "fonts")
+    fams = set()
+    if os.path.isdir(d):
+        for f in sorted(os.listdir(d)):
+            if f.lower().endswith((".ttf", ".otf")):
+                fid = QFontDatabase.addApplicationFont(os.path.join(d, f))
+                fams.update(QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else [])
+    if "Source Sans 3" in fams:
+        BRAND_FONT = LATIN_FONT = "Source Sans 3"
 
 
 def c(name: str) -> QColor:
@@ -123,6 +146,7 @@ def stylesheet() -> str:
 
 def apply(app: QApplication, dark: bool):
     global _current, dark_mode, tokens
+    load_fonts()
     dark_mode = dark
     _current = DARK if dark else LIGHT
     tokens = TOKENS_DARK if dark else TOKENS_LIGHT
