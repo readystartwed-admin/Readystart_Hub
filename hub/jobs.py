@@ -19,6 +19,7 @@ class Job(QObject):
         self.got = self.total = 0
         self.dl = None
         self.proc = None
+        self.log = None
 
     @property
     def percent(self) -> int | None:
@@ -67,7 +68,9 @@ class Job(QObject):
     def _on_downloaded(self, path):
         self.phase = "install"
         self.changed.emit()
-        self._run([path, *updates.setup_args()])
+        import os
+        self.log = os.path.join(updates.download_dir(), f"setup_{self.product.id}.log")
+        self._run([path, *updates.setup_args(log=self.log)])
 
     def _run(self, cmd):
         self.changed.emit()
@@ -82,7 +85,10 @@ class Job(QObject):
             what = "제거했습니다." if self.uninstall else "설치했습니다."
             self._end(True, f"{self.product.name}을(를) {what}")
         else:
-            self._end(False, f"{'제거' if self.uninstall else '설치'}에 실패했습니다. (코드 {code})")
+            if self.uninstall:
+                self._end(False, f"제거에 실패했습니다. (코드 {code})")
+            else:
+                self._end(False, updates.setup_error(code, self.log))
 
     def _end(self, ok, msg):
         if self.phase in ("done", "failed"):

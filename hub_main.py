@@ -100,7 +100,7 @@ def main():
     qapp.setStyle("Fusion")
     if sys.platform.startswith("win"):
         qapp.setFont(QFont("맑은 고딕", 9))
-    qapp.setWindowIcon(QIcon(resource("assets/hub.ico")))
+    qapp.setWindowIcon(QIcon(resource("assets/hub.png")))
     ctl = HubApp(qapp, auto)  # noqa: F841
     sys.exit(qapp.exec())
 

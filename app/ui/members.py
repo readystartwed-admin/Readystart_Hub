@@ -13,7 +13,7 @@ from ..auth import ROLE_LABEL, STATUS_LABEL, Accounts, AuthError, User, generate
 from ..products import APPS
 
 BASE_COLS = ["아이디", "이름", "권한", "상태"]
-TAIL_COLS = ["가입일", "마지막 로그인", "메모"]
+TAIL_COLS = ["부서", "휴대폰", "생년월일", "가입일", "마지막 로그인", "메모"]   # 부서·연락처는 관리자만 봄
 APP_COL0 = len(BASE_COLS)          # 앱별 사용 권한 칸 시작 위치
 COLS = BASE_COLS + [p.name for p in APPS] + TAIL_COLS
 
@@ -139,7 +139,7 @@ class MembersTab(QWidget):
         for r, u in enumerate(users):
             vals = [u.username + ("  (나)" if u.id == self.me.id else ""), u.name, ROLE_LABEL.get(u.role, u.role),
                     STATUS_LABEL.get(u.status, u.status)] + [""] * len(APPS) + \
-                   [(u.created_at or "")[:16], (u.last_login or "-")[:16], u.note]
+                   [u.dept, u.phone, u.birth, (u.created_at or "")[:16], (u.last_login or "-")[:16], u.note]
             for c, v in enumerate(vals):
                 if c in self._app_cols():
                     self.table.setItem(r, c, self._grant_item(u, APPS[c - APP_COL0].id, grants))

@@ -121,7 +121,7 @@ def main():
     qapp.setStyle("Fusion")
     if sys.platform.startswith("win"):
         qapp.setFont(QFont("맑은 고딕", 9))
-    qapp.setWindowIcon(QIcon(resource("assets/app.ico")))
+    qapp.setWindowIcon(QIcon(resource("assets/app.png")))
     ctl = App(qapp)
     code = qapp.exec()
     ctl.close()

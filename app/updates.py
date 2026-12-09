@@ -152,11 +152,51 @@ def launch(product: Product, args: list[str] | None = None) -> bool:
     return True
 
 
-def setup_args(relaunch=False, silent=True) -> list[str]:
+def setup_args(relaunch=False, silent=True, log: str | None = None) -> list[str]:
     a = ["/VERYSILENT" if silent else "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
     if relaunch:
         a.append("/RELAUNCH=1")
+    if log:
+        a.append(f"/LOG={log}")
     return a
+
+
+def is_running(product: Product) -> bool:
+    """앱이 지금 실행 중인지 (Windows 작업 관리자 목록에서 확인)."""
+    if not IS_WIN:
+        return False
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {product.exe}", "/NH"], capture_output=True,
+                             text=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return product.exe.lower() in out.lower()
+
+
+def setup_error(code: int, log: str | None) -> str:
+    """설치 프로그램 종료 코드 + 기록 파일에서 사람이 읽을 수 있는 이유를 만든다."""
+    reasons = {
+        1: "설치 프로그램을 시작하지 못했습니다.",
+        2: "설치를 취소했습니다.",
+        3: "설치 준비 중 오류가 났습니다.",
+        4: "설치 중 오류가 났습니다.",
+        5: "파일을 바꾸지 못해 설치가 중단되었습니다. 앱이 실행 중이면 닫고 다시 시도해 주세요.",
+        6: "설치 프로그램이 강제로 종료되었습니다.",
+        7: "설치 준비 단계에서 계속할 수 없었습니다.",
+    }
+    msg = reasons.get(code, "설치에 실패했습니다.")
+    detail = ""
+    try:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            lines = [l.strip() for l in f if l.strip()]
+        for l in reversed(lines):
+            low = l.lower()
+            if "failed" in low or "error" in low or "aborted" in low:
+                detail = l.split(" ", 2)[-1][:160]
+                break
+    except (OSError, TypeError):
+        pass
+    return f"{msg} (코드 {code})" + (f"\n{detail}" if detail else "")
 
 
 def uninstall_cmd(product: Product) -> list[str] | None:

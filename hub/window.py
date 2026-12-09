@@ -78,6 +78,10 @@ class Model:
         return rel if rel and updates.is_newer(rel.version, VERSION) else None
 
 
+# 앱 목록 아래를 채우는 그림 (나중에 실제 콘텐츠로 바꿀 자리). (그림 이름, 세로 기준 위치)
+GALLERY = [("art_hub_login.jpg", 0.25), ("art_hub_hero.jpg", 0.3), ("art_hub_4.jpg", 0.3)]
+
+
 # 카드 -----------------------------------------------------------------------
 class AppCard(QFrame):
     action = Signal(str, str)      # product id, 동작(install/update/open/cancel/remove/notes)
@@ -308,7 +312,7 @@ class HubWindow(QMainWindow):
         model.can_use = accounts.can_use       # 앱별 사용 승인 (관리자가 회원 관리에서 부여)
         self.settings = QSettings("WorkManager", "NexusHub")
         self.setWindowTitle("Readystart Hub")
-        self.setWindowIcon(QIcon(asset("hub.ico")))
+        self.setWindowIcon(QIcon(asset("hub.png")))
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
         self._logging_out = False
@@ -565,6 +569,18 @@ class HubWindow(QMainWindow):
         if not self._visible_apps():
             e = QLabel(f"'{self.search.text()}' 에 해당하는 앱이 없습니다.", objectName="p")
             v.addWidget(e)
+        if not self.search.text():
+            v.addSpacing(18)
+            v.addWidget(QLabel("Readystart 갤러리", objectName="h2"))
+            v.addWidget(QLabel("Readystart 의 작품을 둘러보세요.", objectName="p"))
+            row = QHBoxLayout()
+            row.setSpacing(16)
+            for name, fy in GALLERY:
+                a = ArtView(name, radius=10, fx=0.5, fy=fy)
+                a.setMinimumHeight(300)
+                a.setMinimumWidth(180)
+                row.addWidget(a, 1)
+            v.addLayout(row)
         v.addStretch(1)
 
     def _soon_card(self):
@@ -590,7 +606,7 @@ class HubWindow(QMainWindow):
         k = theme.tokens
         v = self.home_v
         _clear(v)
-        hero = ArtView(HUB.art, radius=12, fx=0.5, fy=0.12, shade=170)
+        hero = ArtView(HUB.hero_art or HUB.art, radius=12, fx=0.5, fy=0.25, shade=170)
         hero.setFixedHeight(230)
         hl = QVBoxLayout(hero)
         hl.setContentsMargins(34, 30, 34, 28)
@@ -807,6 +823,11 @@ class HubWindow(QMainWindow):
             return
         if pid in self.model.jobs:
             return
+        if act in ("install", "update", "remove") and updates.is_running(p):
+            if QMessageBox.question(self, p.name, f"{p.name} 이(가) 실행 중입니다.\n"
+                                    f"계속하면 {p.name} 을(를) 닫고 진행합니다. (작업 내용은 자동 저장되어 있습니다)\n\n"
+                                    "계속할까요?") != QMessageBox.Yes:
+                return
         if act == "remove":
             if QMessageBox.question(self, "앱 제거", f"{p.name} 을(를) 제거할까요?\n작업 데이터(BOM 등)는 지워지지 않습니다.") \
                     != QMessageBox.Yes:

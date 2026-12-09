@@ -7,14 +7,14 @@ WizardStyle=modern dark windows11 includetitlebar hidebevels
 WizardBackColor=#1b1b1b
 WizardBackImageFile={#Art}_back.png
 WizardBackImageOpacity=38
-WizardImageFile={#Art}_wizard_164.bmp,{#Art}_wizard_410.bmp
+WizardImageFile={#Art}_wizard_314.bmp,{#Art}_wizard_785.bmp
 WizardSmallImageFile={#Art}_small_55.png,{#Art}_small_138.png
 #else
 WizardStyle=modern
-WizardImageFile={#Art}_wizard_164.bmp,{#Art}_wizard_410.bmp
+WizardImageFile={#Art}_wizard_314.bmp,{#Art}_wizard_785.bmp
 #endif
 WizardImageStretch=yes
-WizardSizePercent=110
+WizardSizePercent=135,110
 DisableWelcomePage=no
 DisableReadyPage=yes
 DisableFinishedPage=no

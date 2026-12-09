@@ -23,7 +23,8 @@ def _email(username: str) -> str:
 
 def _user(p: dict) -> User:
     return User(p["id"], p["username"], p.get("name") or "", p["role"], p["status"],
-                (p.get("created_at") or "").replace("T", " ")[:19], _local(p.get("last_login")), p.get("note") or "")
+                (p.get("created_at") or "").replace("T", " ")[:19], _local(p.get("last_login")), p.get("note") or "",
+                p.get("phone") or "", p.get("birth_date") or "", p.get("dept") or "")
 
 
 def _local(ts: str | None) -> str | None:
@@ -80,13 +81,17 @@ class OnlineAccounts:
             return 0
 
     # 가입 / 로그인 -------------------------------------------------------------
-    def create(self, username: str, password: str, name: str = "", role="member", status="pending") -> User:
+    def create(self, username: str, password: str, name: str = "", role="member", status="pending",
+               profile: dict | None = None) -> User:
         username = (username or "").strip()
         check_username(username)
         check_password(password)
         if self._wrap(self.sb.rpc, "username_taken", p_username=username):
             raise AuthError("이미 사용 중인 아이디입니다.")
-        uid = self._wrap(self.sb.sign_up, _email(username), password, {"username": username, "name": name.strip()})
+        meta = {"username": username, "name": name.strip()}
+        if profile:     # 휴대폰 번호 · 생년월일 · 부서 (본인과 관리자만 볼 수 있음)
+            meta.update({"phone": profile["phone"], "birth_date": profile["birth"], "dept": profile["dept"]})
+        uid = self._wrap(self.sb.sign_up, _email(username), password, meta)
         if self.sb.access_token:          # 관리자가 회원 추가: 바로 사용 가능하게
             if status != "pending":
                 self._wrap(self.sb.rpc, "admin_set_status", p_id=uid, p_status=status)
@@ -95,10 +100,10 @@ class OnlineAccounts:
             return self.get(uid)
         return User(uid, username, name, role, "pending")
 
-    def create_first_admin(self, username, password, name="") -> User:
+    def create_first_admin(self, username, password, name="", profile: dict | None = None) -> User:
         if self.count():
             raise AuthError("이미 계정이 있습니다. 로그인해 주세요.")
-        self.create(username, password, name)
+        self.create(username, password, name, profile=profile)
         return self.login(username, password)    # 첫 계정은 서버에서 관리자로 지정됨
 
     def login(self, username: str, password: str) -> User:

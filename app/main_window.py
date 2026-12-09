@@ -102,7 +102,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.conn, self.user, self.accounts, self.update_info = conn, user, accounts, update
         self.setWindowTitle(f"{APP_NAME}  v{VERSION}")
-        self.setWindowIcon(QIcon(asset("app.ico")))
+        self.setWindowIcon(QIcon(asset("app.png")))
         self.resize(1600, 920)
         self.settings = QSettings("WorkManager", "WorkManager")
         self._logging_out = False
@@ -306,7 +306,7 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(32, 26, 32, 22)
         lay.setSpacing(14)
-        hero = ArtView(NEXUS.art, radius=12, fx=0.5, fy=0.12, shade=170)
+        hero = ArtView(NEXUS.hero_art or NEXUS.art, radius=12, fx=0.5, fy=0.25, shade=170)
         hero.setFixedHeight(170)
         hl = QVBoxLayout(hero)
         hl.setContentsMargins(30, 26, 30, 24)

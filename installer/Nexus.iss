@@ -21,7 +21,8 @@ VersionInfoVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\Nexus
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-DisableDirPage=yes
+DisableDirPage=auto
+UsePreviousAppDir=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=Nexus_Setup_v{#AppVersion}
@@ -42,6 +43,12 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 #endif
 
 [Messages]
+WizardSelectDir=설치 위치
+SelectDirDesc={#AppName} 을(를) 어디에 설치할까요?
+SelectDirLabel3={#AppName} 을(를) 아래 폴더에 설치합니다. 바꾸려면 '찾아보기'를 누르세요.
+WizardSelectTasks=바로가기
+SelectTasksDesc=바탕화면에 바로가기를 만들까요?
+SelectTasksLabel2=바탕화면에 {#AppName} 바로가기를 만들려면 체크한 채로 '다음'을 누르세요.
 WelcomeLabel1=Nexus 설치
 WelcomeLabel2=모든 업무 데이터의 중심지, Nexus v{#AppVersion} 을(를) 설치합니다.%n%n기존 BOM 데이터와 설정은 그대로 유지됩니다.%n%n'다음'을 눌러 계속하세요.
 FinishedHeadingLabel=Nexus 설치 완료
@@ -68,3 +75,5 @@ Filename: "{app}\{#AppExe}"; Description: "{#AppName} 실행"; Flags: nowait pos
 Filename: "{app}\{#AppExe}"; Flags: nowait; Check: ShouldRelaunch
 
 #include "relaunch.iss"
+#include "closeapp.iss"
+#include "artfit.iss"

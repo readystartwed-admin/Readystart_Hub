@@ -32,6 +32,9 @@ class User:
     created_at: str = ""
     last_login: str | None = None
     note: str = ""
+    phone: str = ""
+    birth: str = ""
+    dept: str = ""
 
     @property
     def is_admin(self) -> bool:
@@ -54,6 +57,33 @@ def _row(r) -> User:
 def check_username(username: str):
     if not USERNAME_RE.match(username or ""):
         raise AuthError("아이디는 영문/숫자/._@- 로 3~32자여야 합니다.")
+
+
+def check_profile(phone: str, birth: str, dept: str) -> dict:
+    """가입 정보(휴대폰 번호·생년월일·부서) 확인 후 정리한 값을 돌려준다."""
+    import datetime
+    digits = re.sub(r"\D", "", phone or "")
+    if not 9 <= len(digits) <= 12:
+        raise AuthError("휴대폰 번호를 정확히 입력하세요. (예: 010-1234-5678)")
+    if len(digits) == 11:
+        phone = f"{digits[:3]}-{digits[3:7]}-{digits[7:]}"
+    elif len(digits) == 10:
+        phone = f"{digits[:3]}-{digits[3:6]}-{digits[6:]}"
+    else:
+        phone = digits
+    b = re.sub(r"\D", "", birth or "")
+    try:
+        d = datetime.date(int(b[:4]), int(b[4:6]), int(b[6:8])) if len(b) == 8 else None
+    except ValueError:
+        d = None
+    if d is None or not 1900 <= d.year <= datetime.date.today().year:
+        raise AuthError("생년월일을 정확히 입력하세요. (예: 1990-01-31)")
+    dept = (dept or "").strip()
+    if not dept:
+        raise AuthError("부서명을 입력하세요.")
+    if len(dept) > 40:
+        raise AuthError("부서명은 40자 이내로 입력하세요.")
+    return {"phone": phone, "birth": d.isoformat(), "dept": dept}
 
 
 def check_password(password: str):
@@ -103,7 +133,8 @@ class Accounts:
         return self.conn.execute("SELECT count(*) FROM users WHERE status='pending'").fetchone()[0]
 
     # 가입 / 로그인 -------------------------------------------------------------
-    def create(self, username: str, password: str, name: str = "", role="member", status="pending") -> User:
+    def create(self, username: str, password: str, name: str = "", role="member", status="pending",
+               profile: dict | None = None) -> User:   # profile: 이 PC 계정에는 저장하지 않음
         username = (username or "").strip()
         check_username(username)
         check_password(password)
@@ -116,7 +147,7 @@ class Accounts:
         self.conn.commit()
         return self.get(cur.lastrowid)
 
-    def create_first_admin(self, username, password, name="") -> User:
+    def create_first_admin(self, username, password, name="", profile: dict | None = None) -> User:
         if self.count():
             raise AuthError("이미 계정이 있습니다. 로그인해 주세요.")
         return self.create(username, password, name, role="admin", status="active")

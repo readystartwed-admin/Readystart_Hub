@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QLinearGradient, QPain
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
-from ..auth import Accounts, AuthError
+from ..auth import Accounts, AuthError, check_profile
 from .brand import asset
 from .spectrum import AppTile, art, paint_cover
 
@@ -52,7 +52,7 @@ class LoginWindow(QWidget):
         self.product = product
         self.accounts = accounts
         self.settings = QSettings("WorkManager", "WorkManager")
-        self.setWindowIcon(QIcon(asset("hub.ico" if product.id == "hub" else "app.ico")))
+        self.setWindowIcon(QIcon(asset("hub.png" if product.id == "hub" else "app.png")))
         self.setWindowTitle(f"{product.name} - 로그인")
         self.setStyleSheet(GATE_CSS)
         self.resize(1040, 700)
@@ -87,7 +87,7 @@ class LoginWindow(QWidget):
         brand.addWidget(QLabel(product.name, objectName="gname"))
         brand.addStretch(1)
         lay.addLayout(brand)
-        lay.addSpacing(22)
+        lay.addSpacing(14)
         self.title = QLabel(objectName="gtitle")
         lay.addWidget(self.title)
         sw = QHBoxLayout()
@@ -105,20 +105,35 @@ class LoginWindow(QWidget):
         lay.addWidget(self.sub)
         lay.addSpacing(16)
 
-        def field(label, echo=False, ph=""):
+        def field(label, echo=False, ph="", into=None):
+            box = QWidget()
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 4)
+            bl.setSpacing(6)
             l = QLabel(label, objectName="glabel")
             e = QLineEdit()
             e.setPlaceholderText(ph)
             if echo:
                 e.setEchoMode(QLineEdit.Password)
             e.returnPressed.connect(self.submit)
-            lay.addWidget(l)
-            lay.addWidget(e)
-            lay.addSpacing(8)
-            return l, e
+            bl.addWidget(l)
+            bl.addWidget(e)
+            (into or lay).addWidget(box)
+            return box, e
+
+        def pair():
+            h = QHBoxLayout()
+            h.setSpacing(12)
+            lay.addLayout(h)
+            return h
 
         self.l_user, self.e_user = field("아이디")
-        self.l_name, self.e_name = field("이름 (선택)")
+        h = pair()
+        self.l_name, self.e_name = field("이름", ph="홍길동", into=h)
+        self.l_dept, self.e_dept = field("부서", ph="예: 기구설계팀", into=h)
+        h = pair()
+        self.l_phone, self.e_phone = field("휴대폰 번호", ph="010-1234-5678", into=h)
+        self.l_birth, self.e_birth = field("생년월일", ph="1990-01-31", into=h)
         self.l_pw, self.e_pw = field("비밀번호", True)
         self.l_pw2, self.e_pw2 = field("비밀번호 확인", True)
 
@@ -149,7 +164,7 @@ class LoginWindow(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = QRectF(self.rect())
-        pm = art(self.product.art)
+        pm = art(self.product.login_art or self.product.art)
         if not hasattr(self, "_blur") or self._blur[0] is not pm:
             small = pm.scaled(max(8, pm.width() // 28), max(8, pm.height() // 28), Qt.KeepAspectRatio,
                               Qt.SmoothTransformation)
@@ -173,7 +188,7 @@ class LoginWindow(QWidget):
     def set_mode(self, mode: str, note: str = "", ok=False):
         self.mode = mode
         signup = mode in ("signup", "setup")
-        for w in (self.l_name, self.e_name, self.l_pw2, self.e_pw2):
+        for w in (self.l_name, self.l_dept, self.l_phone, self.l_birth, self.l_pw2):
             w.setVisible(signup)
         self.remember.setVisible(mode == "login")
         name = self.product.name
@@ -187,7 +202,8 @@ class LoginWindow(QWidget):
             self.title.setText("계정 만들기")
             self.switch_lbl.setText("이미 계정이 있습니까?")
             self.switch.setText("로그인")
-            self.sub.setText("가입 신청 후 관리자가 승인하면 Nexus 의 모든 앱을 사용할 수 있습니다.")
+            self.sub.setText("Readystart Hub 계정을 만든 뒤 관리자의 승인을 받으면, 승인된 앱을 로그인 없이 "
+                             "바로 실행할 수 있습니다.")
             self.btn.setText("가입 신청")
         else:
             self.title.setText("관리자 계정 만들기")
@@ -198,9 +214,19 @@ class LoginWindow(QWidget):
         self.switch_lbl.setVisible(mode != "setup")
         self.e_pw.clear()
         self.e_pw2.clear()
-        self.e_name.clear()
+        self._fit_height()
+        for e in (self.e_name, self.e_dept, self.e_phone, self.e_birth):
+            e.clear()
         self.show_msg(note, ok)
         (self.e_pw if mode == "login" and self.e_user.text() else self.e_user).setFocus()
+
+    def _fit_height(self):
+        """가입 화면은 입력칸이 많으므로 창 높이를 카드에 맞춰 늘린다."""
+        self.card.adjustSize()
+        need = self.card.sizeHint().height() + 110
+        scr = QGuiApplication.primaryScreen().availableGeometry()
+        if self.height() < need:
+            self.resize(self.width(), min(need, scr.height() - 40))
 
     def show_msg(self, text: str, ok=False):
         self.msg.setObjectName("gok" if ok else "gerr")
@@ -211,6 +237,7 @@ class LoginWindow(QWidget):
         self.msg.setMinimumHeight(self.msg.fontMetrics().lineSpacing() * max(2, text.count("\n") + 1) + 4)
         self.msg.setVisible(bool(text))
         self.card.adjustSize()
+        self._fit_height()
 
     def toggle_mode(self):
         self.set_mode("signup" if self.mode == "login" else "login")
@@ -234,15 +261,18 @@ class LoginWindow(QWidget):
                 self.e_pw.clear()
                 self.logged_in.emit(u)
                 return
+            if not self.e_name.text().strip():
+                raise AuthError("이름을 입력하세요.")
+            profile = check_profile(self.e_phone.text(), self.e_birth.text(), self.e_dept.text())
             if pw != self.e_pw2.text():
                 raise AuthError("비밀번호 확인이 일치하지 않습니다.")
             if self.mode == "setup":
-                u = self.accounts.create_first_admin(user, pw, self.e_name.text())
+                u = self.accounts.create_first_admin(user, pw, self.e_name.text(), profile=profile)
                 self.settings.setValue("login/username", user)
                 self.logged_in.emit(u)
                 return
-            self.accounts.create(user, pw, self.e_name.text())
-            self.set_mode("login", "가입 신청이 완료되었습니다.\n관리자 승인 후 로그인할 수 있습니다.", ok=True)
+            self.accounts.create(user, pw, self.e_name.text(), profile=profile)
+            self.set_mode("login", "가입 신청이 완료되었습니다.\n관리자가 승인하면 승인된 앱을 사용할 수 있습니다.", ok=True)
         except AuthError as ex:
             self.show_msg(str(ex))
             if self.mode == "login":

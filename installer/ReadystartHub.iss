@@ -19,7 +19,8 @@ VersionInfoVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\Readystart Hub
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-DisableDirPage=yes
+DisableDirPage=auto
+UsePreviousAppDir=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=ReadystartHub_Setup_v{#AppVersion}
@@ -40,8 +41,14 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 #endif
 
 [Messages]
+WizardSelectDir=설치 위치
+SelectDirDesc={#AppName} 을(를) 어디에 설치할까요?
+SelectDirLabel3={#AppName} 을(를) 아래 폴더에 설치합니다. 바꾸려면 '찾아보기'를 누르세요.
+WizardSelectTasks=바로가기
+SelectTasksDesc=바탕화면에 바로가기를 만들까요?
+SelectTasksLabel2=바탕화면에 {#AppName} 바로가기를 만들려면 체크한 채로 '다음'을 누르세요.
 WelcomeLabel1=Readystart Hub 설치
-WelcomeLabel2=Readystart Hub v{#AppVersion} 을(를) 설치합니다.%n%nReadystart Hub 에서 Nexus 계정으로 로그인한 뒤 Nexus 앱을 설치하고, 업데이트하고, 실행할 수 있습니다.%n%n'다음'을 눌러 계속하세요.
+WelcomeLabel2=Readystart Hub v{#AppVersion} 을(를) 설치합니다.%n%nReadystart Hub 계정을 만들고 관리자의 승인을 받으면, 승인된 앱을 Hub 에서 설치하고 바로 실행할 수 있습니다.%n%n'다음'을 눌러 계속하세요.
 FinishedHeadingLabel=Readystart Hub 설치 완료
 FinishedLabel=Readystart Hub 를 실행해 로그인하면 앱 목록이 나타납니다.
 
@@ -66,3 +73,5 @@ Filename: "{app}\{#AppExe}"; Description: "{#AppName} 실행"; Flags: nowait pos
 Filename: "{app}\{#AppExe}"; Flags: nowait; Check: ShouldRelaunch
 
 #include "relaunch.iss"
+#include "closeapp.iss"
+#include "artfit.iss"
