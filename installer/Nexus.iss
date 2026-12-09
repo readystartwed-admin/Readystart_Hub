@@ -2,7 +2,7 @@
 ; build.bat / GitHub Actions 가 자동으로 컴파일합니다:  ISCC /DAppVersion=0.10.0 installer\Nexus.iss
 ; 관리자 권한 없이 사용자 폴더(%LOCALAPPDATA%\Programs\Nexus)에 설치합니다.
 ; 데이터(DB)는 %LOCALAPPDATA%\WorkManager 에 따로 있어서, 새 버전을 설치하거나 삭제해도 그대로 남습니다.
-; Nexus Hub 는 이 설치 파일을 /VERYSILENT 로 실행해서 설치/업데이트합니다.
+; Readystart Hub 는 이 설치 파일을 /VERYSILENT 로 실행해서 설치/업데이트합니다.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -45,7 +45,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 WelcomeLabel1=Nexus 설치
 WelcomeLabel2=모든 업무 데이터의 중심지, Nexus v{#AppVersion} 을(를) 설치합니다.%n%n기존 BOM 데이터와 설정은 그대로 유지됩니다.%n%n'다음'을 눌러 계속하세요.
 FinishedHeadingLabel=Nexus 설치 완료
-FinishedLabel=Nexus 를 사용할 준비가 되었습니다.%n%n앞으로의 업데이트는 Nexus Hub 또는 Nexus 안의 업데이트 알림으로 받을 수 있습니다.
+FinishedLabel=Nexus 를 사용할 준비가 되었습니다.%n%n앞으로의 업데이트는 Readystart Hub 또는 Nexus 안의 업데이트 알림으로 받을 수 있습니다.
 
 [Tasks]
 Name: "desktopicon"; Description: "바탕화면에 바로가기 만들기"; GroupDescription: "바로가기:"

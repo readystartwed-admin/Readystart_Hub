@@ -27,6 +27,7 @@ class Product:
     exe: str
     category: str = "업무"
     art: str = "art_nexus.jpg"
+    art_fy: float = 0.0     # 세로 그림이라 위쪽(글자·얼굴)이 보이게 자른다
     icon: str = ""          # 그림 아이콘(있으면 두 글자 타일 대신 사용)
     credits: list[str] = field(default_factory=list)
 
@@ -43,10 +44,10 @@ NEXUS = Product(
 )
 
 HUB = Product(
-    id="hub", name="Nexus Hub", code="Hb", tile_bg="#1d0b2e", tile_fg="#ff8a5c",
+    id="hub", name="Readystart Hub", code="Rh", tile_bg="#1d0b2e", tile_fg="#ff8a5c",
     summary="모든 앱을 한곳에서",
     desc="Nexus 앱을 설치하고, 업데이트하고, 실행하는 런처입니다.",
-    tag="hub-v", asset="NexusHub_Setup_v", appid="{3F1D2C88-6B0A-4E5F-A7C1-8D9E2B4F6A10}", exe="NexusHub.exe",
+    tag="hub-v", asset="ReadystartHub_Setup_v", appid="{3F1D2C88-6B0A-4E5F-A7C1-8D9E2B4F6A10}", exe="ReadystartHub.exe",
     category="시스템", art="art_hub.jpg", icon="hub.png",
     credits=["앱 설치 · 업데이트 · 실행", "온라인 회원 로그인", "새 버전 알림"],
 )

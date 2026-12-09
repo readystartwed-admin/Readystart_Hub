@@ -1,4 +1,4 @@
-"""새 버전 확인 · 다운로드 · 설치 · 실행 (Nexus 와 Nexus Hub 가 함께 사용).
+"""새 버전 확인 · 다운로드 · 설치 · 실행 (Nexus 와 Readystart Hub 가 함께 사용).
 
 - 최신 버전: GitHub Release 목록에서 앱의 태그(v… / hub-v…) 중 가장 높은 버전
 - 설치 여부/버전: Windows 레지스트리의 Inno Setup 제거 정보(DisplayVersion, InstallLocation)
@@ -22,7 +22,7 @@ from .fx import _ssl_context
 from .products import REPO, Product
 
 IS_WIN = sys.platform.startswith("win")
-UA = {"User-Agent": "NexusHub", "Accept": "application/vnd.github+json"}
+UA = {"User-Agent": "ReadystartHub", "Accept": "application/vnd.github+json"}
 
 
 class UpdateError(Exception):
@@ -189,7 +189,7 @@ class Downloader(QThread):
         path = os.path.join(download_dir(), name)
         part = path + ".part"
         try:
-            req = urllib.request.Request(self.rel.url, headers={"User-Agent": "NexusHub"})
+            req = urllib.request.Request(self.rel.url, headers={"User-Agent": "ReadystartHub"})
             with urllib.request.urlopen(req, timeout=30, context=_ssl_context()) as r, open(part, "wb") as f:
                 total = int(r.headers.get("Content-Length") or self.rel.size or 0)
                 got = 0

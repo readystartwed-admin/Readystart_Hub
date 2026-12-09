@@ -1,4 +1,4 @@
-"""Nexus / Nexus Hub 아트워크(로딩 화면·로그인·설치 프로그램 그림) 생성기.
+"""Nexus / Readystart Hub 아트워크(로딩 화면·로그인·설치 프로그램 그림) 생성기.
 
 캐릭터 일러스트는 tools/illustration.py 에서 그린다 (render() 는 예전 선·연결점 그림).
 python tools/make_art.py  → assets/art_nexus.png, assets/art_hub.png, installer/*.bmp
@@ -106,7 +106,7 @@ def crop(img, w, h, fx=0.5):
 
 
 def hub_icon(size=256):
-    """Nexus Hub 아이콘: 노을색 그라데이션 타일 + 가운데 허브와 6개 연결점."""
+    """Readystart Hub 아이콘: 노을색 그라데이션 타일 + 가운데 허브와 6개 연결점."""
     img = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent)
     p = QPainter(img)
@@ -155,36 +155,62 @@ def nexus_icon(size=256):
                          sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
 
 
+def wizard_image(name: str, w: int, h: int):
+    """설치 프로그램 왼쪽 세로 그림. 사용자가 준 그림(assets/art_*.jpg)에서 만든다.
+
+    글자(NEXUS / READY START HUB)가 잘리지 않게 폭에 맞춰 아래에 두고,
+    위에 남는 곳은 그림 맨 위 색을 이어 가는 그라데이션으로 채운다.
+    """
+    from PIL import Image
+    src = Image.open(os.path.join(ROOT, "assets", f"art_{name}.jpg")).convert("RGB")
+    sw, sh = src.size
+    fg = src.resize((w, int(sh * w / sw)), Image.LANCZOS)
+    top = h - fg.height
+    # 위쪽 빈 곳: 그림 맨 위 색을 하늘처럼 위로 이어 가며 조금씩 짙게
+    strip = fg.crop((0, 0, w, max(2, fg.height // 40))).resize((1, 1), Image.BOX)
+    r0, g0, b0 = strip.getpixel((0, 0))
+    r1, g1, b1 = int(r0 * .55), int(g0 * .55), int(b0 * .62)
+    bg = Image.new("RGB", (w, h), (r0, g0, b0))
+    for y in range(max(0, top)):
+        t = 1 - y / max(1, top)
+        bg.paste((int(r0 + (r1 - r0) * t), int(g0 + (g1 - g0) * t), int(b0 + (b1 - b0) * t)), (0, y, w, y + 1))
+    mask = Image.new("L", fg.size, 255)
+    fade = int(fg.height * 0.10)
+    for i in range(fade):          # 그림 위쪽을 부드럽게 녹여서 이어 붙임
+        mask.paste(int(255 * (i / fade) ** 1.2), (0, i, fg.width, i + 1))
+    bg.paste(fg, (0, max(0, top)), mask)
+    return bg
+
+
 def main():
+    """설치 프로그램 그림·아이콘을 만든다.
+
+    로딩·로그인·설치 그림은 사용자가 준 그림(assets/art_nexus.jpg, assets/art_hub.jpg)을 쓴다.
+    --illustrate 를 붙이면 예전처럼 코드로 그린 일러스트로 다시 만든다.
+    """
     app = QGuiApplication(sys.argv)  # noqa: F841
     os.makedirs(os.path.join(ROOT, "installer"), exist_ok=True)
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import illustration
+    if "--illustrate" in sys.argv:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import illustration
+        for name in ("nexus", "hub"):
+            getattr(illustration, name)().save(os.path.join(ROOT, "assets", f"art_{name}.jpg"), "JPG", 90)
     for name in ("nexus", "hub"):
-        img = getattr(illustration, name)()
-        img.save(os.path.join(ROOT, "assets", f"art_{name}.jpg"), "JPG", 90)
-        # 설치 프로그램 왼쪽 그림 (164x314 기준, 고해상도용 2.5배)
         for sw, sh in ((164, 314), (410, 785)):
-            crop(img, sw, sh, fx=.62).convertToFormat(QImage.Format_RGB888).save(
-                os.path.join(ROOT, "installer", f"{name}_wizard_{sw}.bmp"), "BMP")
+            wizard_image(name, sw, sh).save(os.path.join(ROOT, "installer", f"{name}_wizard_{sw}.bmp"), "BMP")
     nexus_icon()
-    ic = hub_icon(256)
+    # Readystart Hub 아이콘(assets/hub.png · hub.ico)은 사용자가 준 로고 그림에서 만든 것을 그대로 쓴다.
     png = os.path.join(ROOT, "assets", "hub.png")
-    ic.save(png)
-    try:
-        from PIL import Image
-        Image.open(png).save(os.path.join(ROOT, "assets", "hub.ico"),
-                             sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    except ImportError:
-        print("Pillow 가 없어 hub.ico 를 만들지 못했습니다.")
     # 설치 프로그램 작은 그림 (오른쪽 위, 투명 PNG) + 전체 배경 그림 (497:360 비율)
     for name, src in (("nexus", os.path.join(ROOT, "assets", "app.png")), ("hub", png)):
         im = QImage(src)
         for sz in (55, 138):
             im.scaled(sz, sz, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(
                 os.path.join(ROOT, "installer", f"{name}_small_{sz}.png"))
-        crop(QImage(os.path.join(ROOT, "assets", f"art_{name}.jpg")), 1491, 1080, fx=.5).save(
-            os.path.join(ROOT, "installer", f"{name}_back.png"))
+        back = os.path.join(ROOT, "installer", f"{name}_back.png")
+        crop(QImage(os.path.join(ROOT, "assets", f"art_{name}.jpg")), 1491, 1080, fx=.5).save(back)
+        from PIL import Image, ImageFilter   # 글자가 잘 읽히게 바탕 그림은 흐리게
+        Image.open(back).convert("RGB").filter(ImageFilter.GaussianBlur(28)).save(back)
     print("ok")
 
 

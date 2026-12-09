@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller 빌드 설정:  pyinstaller --noconfirm NexusHub.spec
+# PyInstaller 빌드 설정:  pyinstaller --noconfirm ReadystartHub.spec
 a = Analysis(
     ['hub_main.py'],
     pathex=[],
@@ -14,7 +14,7 @@ a = Analysis(
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [],
-    name='NexusHub',
+    name='ReadystartHub',
     icon='assets/hub.ico',
     console=False,
     upx=False,

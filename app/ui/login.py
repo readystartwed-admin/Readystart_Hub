@@ -1,11 +1,11 @@
 """로그인 / 회원가입 / 첫 관리자 만들기 화면 (Adobe 계정 로그인 화면 구성).
 
 창 전체에 아트워크를 깔고, 왼쪽에 흰색 로그인 카드를 띄운다.
-Nexus 와 Nexus Hub 가 같은 화면을 쓴다 (product 로 앱 이름·그림만 바뀜).
+Nexus 와 Readystart Hub 가 같은 화면을 쓴다 (product 로 앱 이름·그림만 바뀜).
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSettings, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSettings, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QLinearGradient, QPainter
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget)
@@ -145,13 +145,29 @@ class LoginWindow(QWidget):
         self.move(scr.center() - self.rect().center())
 
     def paintEvent(self, e):
+        """바탕: 같은 그림을 흐리게 꽉 채우고, 오른쪽에 세로 포스터 그림을 통째로 (글자가 가리지 않게)."""
         p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = QRectF(self.rect())
-        paint_cover(p, art(self.product.art), r, fx=0.55)
-        g = QLinearGradient(r.topLeft(), r.topRight())
-        g.setColorAt(0, QColor(0, 0, 0, 110))
-        g.setColorAt(0.6, QColor(0, 0, 0, 0))
-        p.fillRect(r, g)
+        pm = art(self.product.art)
+        if not hasattr(self, "_blur") or self._blur[0] is not pm:
+            small = pm.scaled(max(8, pm.width() // 28), max(8, pm.height() // 28), Qt.KeepAspectRatio,
+                              Qt.SmoothTransformation)
+            self._blur = (pm, small.scaled(pm.width() // 4, pm.height() // 4, Qt.KeepAspectRatio,
+                                           Qt.SmoothTransformation))
+        paint_cover(p, self._blur[1], r, fx=0.5, fy=0.5)
+        p.fillRect(r, QColor(0, 0, 0, 90))
+        if not pm.isNull():
+            ph = r.height()
+            pw = ph * pm.width() / pm.height()
+            pr = QRectF(r.right() - pw, 0, pw, ph)
+            if pr.left() < 480:                       # 창이 좁으면 카드 오른쪽부터
+                pr.moveLeft(480)
+            p.drawPixmap(pr, pm, QRectF(pm.rect()))
+            g = QLinearGradient(pr.topLeft(), pr.topLeft() + QPointF(70, 0))   # 왼쪽 가장자리를 부드럽게
+            g.setColorAt(0, QColor(0, 0, 0, 150))
+            g.setColorAt(1, QColor(0, 0, 0, 0))
+            p.fillRect(QRectF(pr.left(), 0, 70, ph), g)
 
     # ------------------------------------------------------------------
     def set_mode(self, mode: str, note: str = "", ok=False):
