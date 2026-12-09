@@ -1,5 +1,5 @@
 ﻿; 설치 프로그램 공통 디자인 (Adobe 설치 프로그램처럼 어두운 화면 + 아트워크)
-; 사용법: #define Art "nexus" (또는 "hub") 를 정한 뒤 [Setup] 안에서 #include "style.iss"
+; 사용법: #define Art "hub" 를 정한 뒤 [Setup] 안에서 #include "style.iss"
 ; Inno Setup 6.7 이상이면 다크 스타일·배경 그림을 쓰고, 이전 버전이면 기본 모양 + 그림만 쓴다.
 
 #if Ver >= EncodeVer(6,7,0)
