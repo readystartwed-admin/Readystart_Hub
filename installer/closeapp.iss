@@ -1,7 +1,7 @@
-﻿; 업데이트 전에 실행 중인 앱을 닫는다.
-; (PyInstaller 로 만든 exe 는 프로세스가 둘이라 Windows 자동 닫기 후에도 파일이 잠겨 있을 수 있음 → 코드 5 로 실패하던 문제)
-; /T 는 쓰지 않는다: 앱이 직접 실행한 이 설치 프로그램까지 같이 꺼지면 안 되므로.
-[Code]
+﻿[Code]
+// 업데이트 전에 실행 중인 앱을 닫는다.
+// (PyInstaller 로 만든 exe 는 프로세스가 둘이라 Windows 자동 닫기 후에도 파일이 잠겨 있을 수 있음 → 코드 5 로 실패하던 문제)
+// /T 는 쓰지 않는다: 앱이 직접 실행한 이 설치 프로그램까지 같이 꺼지면 안 되므로.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   RC, I: Integer;
