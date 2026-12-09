@@ -56,6 +56,11 @@ class HubApp:
         from app.ui.login import LoginWindow
         self.login = LoginWindow(self.accounts, VERSION, HUB)
         self.login.logged_in.connect(self._on_login)
+        rel = self.model.hub_update()
+        if rel:                                 # 로그인 전에도 바로 업데이트할 수 있게
+            from app.ui.updater import UpdateDialog
+            self.login.offer_update(f"새 버전 v{rel.version} 으로 업데이트",
+                                    lambda: UpdateDialog(rel, VERSION, self.login).exec())
         if self.resumed:
             self._on_login(self.resumed)
         else:

@@ -24,6 +24,9 @@ QLabel#glabel { color:#505050; font-size:9pt; }
 QLabel#gerr { color:#d7373f; font-size:9pt; }
 QLabel#gok { color:#12805c; font-size:9pt; }
 QLabel#gfoot { color:rgba(255,255,255,.65); font-size:8pt; background:transparent; }
+QPushButton#gupd { background:#3b63fb; color:#ffffff; border:none; border-radius:16px; padding:7px 18px;
+                   font-weight:bold; font-size:9.5pt; }
+QPushButton#gupd:hover { background:#274dea; }
 QFrame#gcard QLineEdit { background:#ffffff; color:#131313; border:1px solid #8f8f8f; border-radius:8px;
             padding:8px 10px; font-size:10.5pt; selection-background-color:#3b63fb; }
 QFrame#gcard QLineEdit:hover { border-color:#505050; }
@@ -74,6 +77,7 @@ class LoginWindow(QWidget):
         online = getattr(accounts, "online", False)
         foot = QLabel((f"{product.name}  v{version}" if version else product.name) +
                       ("   ·   온라인 회원" if online else ""), objectName="gfoot")
+        self._col = col
         col.addWidget(foot)
         outer.addLayout(col)
         outer.addStretch(1)
@@ -158,6 +162,20 @@ class LoginWindow(QWidget):
         self.set_mode("setup" if accounts.count() == 0 else "login")
         scr = QGuiApplication.primaryScreen().availableGeometry()
         self.move(scr.center() - self.rect().center())
+
+    def offer_update(self, text: str, on_click) -> None:
+        """새 버전이 있으면 로그인하지 않아도 바로 업데이트할 수 있게 버튼을 보여 준다."""
+        if getattr(self, "_upd", None) is not None:
+            self._upd.setText(text)
+            return
+        self._upd = QPushButton(text, objectName="gupd")
+        self._upd.setCursor(Qt.PointingHandCursor)
+        self._upd.clicked.connect(on_click)
+        row = QHBoxLayout()
+        row.addWidget(self._upd)
+        row.addStretch(1)
+        self._col.insertLayout(self._col.count() - 1, row)
+        self._col.insertSpacing(self._col.count() - 1, 10)
 
     def paintEvent(self, e):
         """바탕: 같은 그림을 흐리게 꽉 채우고, 오른쪽에 세로 포스터 그림을 통째로 (글자가 가리지 않게)."""

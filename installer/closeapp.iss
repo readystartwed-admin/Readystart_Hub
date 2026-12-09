@@ -9,6 +9,8 @@ var
 begin
   Result := '';
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}', '', SW_HIDE, ewWaitUntilTerminated, RC);
+  // 예전 이름(Nexus Hub 1.0.x)에서 업데이트할 때 그 실행 파일도 닫는다 (그래야 지우고 새 이름으로 설치됨)
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM NexusHub.exe', '', SW_HIDE, ewWaitUntilTerminated, RC);
   F := ExpandConstant('{app}\{#AppExe}');
   for I := 1 to 30 do
   begin
