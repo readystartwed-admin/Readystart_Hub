@@ -5,3 +5,4 @@ build/
 dist/
 data/
 *.db
+!vectorflow/data/
