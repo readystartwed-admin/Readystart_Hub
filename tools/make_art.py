@@ -1,5 +1,6 @@
 """Nexus / Nexus Hub 아트워크(로딩 화면·로그인·설치 프로그램 그림) 생성기.
 
+캐릭터 일러스트는 tools/illustration.py 에서 그린다 (render() 는 예전 선·연결점 그림).
 python tools/make_art.py  → assets/art_nexus.png, assets/art_hub.png, installer/*.bmp
 같은 seed 로 항상 같은 그림이 나온다.
 """
@@ -137,8 +138,10 @@ def hub_icon(size=256):
 def main():
     app = QGuiApplication(sys.argv)  # noqa: F841
     os.makedirs(os.path.join(ROOT, "installer"), exist_ok=True)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import illustration
     for name in ("nexus", "hub"):
-        img = render(name)
+        img = getattr(illustration, name)()
         img.save(os.path.join(ROOT, "assets", f"art_{name}.jpg"), "JPG", 90)
         # 설치 프로그램 왼쪽 그림 (164x314 기준, 고해상도용 2.5배)
         for sw, sh in ((164, 314), (410, 785)):
