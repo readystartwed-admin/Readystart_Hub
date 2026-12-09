@@ -11,9 +11,8 @@ import sys
 
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
-from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMenuBar, QMessageBox, QStackedWidget,
-                               QTextBrowser, QVBoxLayout, QWidget, QWidgetAction)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenuBar,
+                               QMessageBox, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from . import db, theme
 from .auth import Accounts, AuthError, User
@@ -24,17 +23,17 @@ from .tabs.placeholder import PlaceholderTab
 from .ui import icons
 from .ui.icons import badge_icon as _badge_icon
 from .ui.brand import APP_NAME, asset
+from .ui import account
 from .ui.members import MembersTab
 from .ui.spectrum import AppTile, ArtView, Avatar, IconButton, NavRail
 from .version import CHANGELOG, VERSION
 
 PLANNED_TABS = [
-    ("원자재 단가", "원자재 월별 단가", "chart", ["재질별·월별 단가 입력", "엑셀 가져오기", "추이 그래프", "BOM 금액 연동"]),
-    ("물성표", "재질별 물성표", "flask", ["밀도·인장강도 등 물성 관리", "BOM 재질 입력 시 밀도 자동 입력"]),
+    ("원자재 단가", "원자재 단가", "chart", ["재질별·월별 단가 입력", "엑셀 가져오기", "추이 그래프", "BOM 금액 연동"]),
     ("KS / ISO", "KS / ISO 규격", "book", ["규격 번호·명칭·파일 링크 관리", "검색"]),
     ("업체", "업체 리스트", "building", ["BOM 업체 자동 수집", "담당자·연락처", "취급 품목"]),
     ("전자 문서", "전자 문서 작성", "doc", ["양식 기반 문서 작성", "PDF / 엑셀 출력"]),
-    ("계산 양식", "계산 양식", "calc", ["중량·단가·공차 계산기", "결과를 BOM 에 반영"]),
+    ("계산 양식", "계산 양식", "calc", []),   # 내용은 비워 둔다 (사용자 요청)
     ("캘린더", "일정 (구글 캘린더)", "calendar", ["구글 캘린더 연동", "업무 일정·마감 관리"]),
 ]
 
@@ -49,7 +48,7 @@ class TopBar(QFrame):
     """포토샵 맨 위 줄: 앱 타일 + 메뉴(파일·편집·…) / 오른쪽 검색·테마·도움말·알림·사용자."""
     theme_toggle = Signal()
 
-    def __init__(self, user: User, menu: QMenu, menubar: QMenuBar):
+    def __init__(self, user: User, menubar: QMenuBar):
         super().__init__()
         self.setObjectName("top")
         self.setFixedHeight(40)
@@ -72,8 +71,6 @@ class TopBar(QFrame):
         h.addSpacing(6)
         self.avatar = Avatar(user.display or user.username, 28)
         self.avatar.setToolTip(f"{user.display} ({'관리자' if user.role == 'admin' else '회원'})")
-        self.avatar.setMenu(menu)
-        self.avatar.setPopupMode(Avatar.InstantPopup)
         h.addWidget(self.avatar)
         self.badge = False
         self.restyle()
@@ -98,25 +95,6 @@ class TopBar(QFrame):
             self.b_bell.setIcon(_badge_icon(k["mut"]))
 
 
-class PasswordDialog(QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("비밀번호 변경")
-        f = QFormLayout(self)
-        self.old, self.new, self.new2 = QLineEdit(), QLineEdit(), QLineEdit()
-        for e in (self.old, self.new, self.new2):
-            e.setEchoMode(QLineEdit.Password)
-        f.addRow("현재 비밀번호", self.old)
-        f.addRow("새 비밀번호", self.new)
-        f.addRow("새 비밀번호 확인", self.new2)
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("변경")
-        bb.button(QDialogButtonBox.Cancel).setText("취소")
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        f.addRow(bb)
-
-
 class MainWindow(QMainWindow):
     logout_requested = Signal()
 
@@ -130,40 +108,14 @@ class MainWindow(QMainWindow):
         self._logging_out = False
         self.bom_tab = BomTab(BomStore(self.conn))
 
-        menu = QMenu(self)
-        role = "관리자" if user.role == "admin" else "회원"
-        card = QWidget()
-        cl = QHBoxLayout(card)
-        cl.setContentsMargins(12, 10, 12, 10)
-        cl.setSpacing(10)
-        cl.addWidget(Avatar(user.display or user.username, 40))
-        info = QLabel(f"<b style='font-size:11pt'>{user.display}</b><br>"
-                      f"<span style='color:{theme.t('sub')}'>{user.username} · {role}</span>")
-        cl.addWidget(info)
-        wa = QWidgetAction(menu)
-        wa.setDefaultWidget(card)
-        menu.addAction(wa)
-        menu.addSeparator()
-        menu.addAction("비밀번호 변경…", self.change_password)
-        menu.addSeparator()
-        menu.addAction("BOM 엑셀 가져오기…", self.bom_tab.import_excel)
-        menu.addAction("BOM 엑셀 내보내기…", self.bom_tab.export_excel)
-        menu.addSeparator()
-        menu.addAction("데이터 백업…", self.backup)
-        menu.addAction("데이터 폴더 열기", self.open_data_dir)
-        menu.addSeparator()
-        menu.addAction("업데이트 확인…", self.check_update)
-        menu.addAction("Nexus 정보", self.show_about)
-        menu.addSeparator()
-        menu.addAction("로그아웃", self.request_logout)
-        menu.addAction("종료", self.close)
 
         central = QWidget()
         v = QVBoxLayout(central)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
         self.menubar = QMenuBar()
-        self.top = TopBar(user, menu, self.menubar)
+        self.top = TopBar(user, self.menubar)
+        account.attach(self.top.avatar, self._account_panel)
         self.top.theme_toggle.connect(lambda: self.set_dark(not theme.dark_mode))
         self.top.b_help.clicked.connect(self.show_help)
         self.top.b_bell.clicked.connect(self.show_notifications)
@@ -267,7 +219,7 @@ class MainWindow(QMainWindow):
         add(m, "하나은행 환율 적용", bt.fetch_fx)
         m.addSeparator()
         m.addAction(bt.acts["FINISH"])
-        m.addAction(bt.acts["열"])
+        m.addAction(bt.acts["열 표시 설정"])
         m.addAction(bt.acts["사진"])
         m.addAction(bt.acts["도면"])
 
@@ -278,12 +230,18 @@ class MainWindow(QMainWindow):
         m.addAction(bt.acts["모두 접기"])
         m.addSeparator()
         self.view_acts = {}
-        for name, w in (("속성 · 요약 패널", bt.panel_groups["속성"]), ("BOM · 작업 기록 패널", bt.panel_groups["BOM"]),
-                        ("작업 표시줄", bt.tb)):
-            a = add(m, name, lambda on, w=w: w.setVisible(on), checkable=True)
-            a.setChecked(True)
+        for name, a in (("옵션 막대", bt.optbar.toggleViewAction()),
+                        ("속성 · 요약 패널", bt.docks["속성"].toggleViewAction()),
+                        ("BOM · 작업 기록 패널", bt.docks["BOM"].toggleViewAction())):
+            a.setText(name)
+            m.addAction(a)
             self.view_acts[name] = a
+        a = add(m, "작업 표시줄", lambda on: bt.tb.setVisible(on), checkable=True)
+        a.setChecked(True)
+        self.view_acts["작업 표시줄"] = a
         m.addSeparator()
+        add(m, "패널을 아이콘으로 접기", lambda: bt.set_panels_folded(not bt.docks["속성"].folded))
+        add(m, "작업 영역 넓게 보기  (Ctrl+Shift+F)", bt.toggle_wide)
         add(m, "작업 영역 초기화", self.reset_workspace)
 
         m = mb.addMenu("창")
@@ -308,13 +266,8 @@ class MainWindow(QMainWindow):
         self.bom_tab.search.selectAll()
 
     def reset_workspace(self):
-        bt = self.bom_tab
-        for a in self.view_acts.values():
-            a.setChecked(True)
-        for w in (bt.panel_groups["속성"], bt.panel_groups["BOM"], bt.tb):
-            w.setVisible(True)
-        bt.split.setSizes([max(600, self.width() - 360), 300])
-        bt.dock.setSizes([380, 420])
+        self.bom_tab.reset_layout()
+        self.view_acts["작업 표시줄"].setChecked(True)
 
     def _on_rail(self, i: int):
         self._show(self.pages[i])
@@ -440,18 +393,39 @@ class MainWindow(QMainWindow):
 
     # 계정 ---------------------------------------------------------------
     def change_password(self):
-        d = PasswordDialog(self)
-        while d.exec() == QDialog.Accepted:
-            if d.new.text() != d.new2.text():
-                QMessageBox.warning(self, "비밀번호 변경", "새 비밀번호 확인이 일치하지 않습니다.")
-                continue
-            try:
-                self.accounts.change_own_password(self.user, d.old.text(), d.new.text())
-            except AuthError as ex:
-                QMessageBox.warning(self, "비밀번호 변경", str(ex))
-                continue
-            QMessageBox.information(self, "비밀번호 변경", "비밀번호를 바꿨습니다.")
-            break
+        account.change_password(self, self.accounts, self.user)
+
+    def _account_panel(self):
+        """계정 창 (Creative Cloud · Photoshop 계정 메뉴 구성)."""
+        pnl = account.AccountPanel(self.user, self)
+        pnl.head_link("비밀번호 변경", self.change_password)
+        pnl.sep(0, 4)
+        pnl.section("계정")
+        apps = getattr(self.accounts, "apps", None)
+        pnl.row("사용 가능한 앱", lambda: QMessageBox.information(
+            self, "사용 가능한 앱", "관리자 계정: 모든 앱" if self.user.is_admin or apps is None
+            else "허용된 앱: " + (", ".join(sorted(apps)) or "없음")), arrow=True,
+            sub="모든 앱" if self.user.is_admin or apps is None else f"{len(apps)}개")
+        if self.members_tab is not None:
+            pnl.row("회원 관리", lambda: self.go(self.members_tab), arrow=True)
+        pnl.section(APP_NAME)
+        new = self.update_info
+        pnl.card("sparkle", f"{APP_NAME} {VERSION}",
+                 [("새 버전 설치하기" if new else "업데이트 확인", (lambda: self.open_update(new)) if new
+                   else self.check_update),
+                  (f"v{new.version} 을(를) 설치할 수 있습니다." if new else "Readystart Hub 에서 업데이트를 알려 드립니다.",
+                   None)],
+                 ext=lambda: self.go(self.updates_tab))
+        pnl.sep()
+        pnl.row("데이터 백업…", self.backup)
+        pnl.row("데이터 폴더 열기", self.open_data_dir)
+        pnl.row("라이트 모드" if theme.dark_mode else "다크 모드", lambda: self.set_dark(not theme.dark_mode))
+        pnl.sep()
+        pnl.row("도움말 · 단축키", self.show_help)
+        pnl.row(f"{APP_NAME} 정보", self.show_about)
+        pnl.sep()
+        pnl.row("로그아웃", self.request_logout, danger=True)
+        return pnl
 
     def request_logout(self):
         if QMessageBox.question(self, "로그아웃", "로그아웃할까요?") != QMessageBox.Yes:

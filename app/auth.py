@@ -67,8 +67,19 @@ class Accounts:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
+    apps = None   # 이 PC 계정은 앱 권한 구분이 없다 (모든 앱 사용)
+
     def logout(self):
         pass
+
+    def resume(self):
+        return None
+
+    def can_use(self, app_id: str) -> bool:
+        return True
+
+    def grants(self):
+        return None
 
     # 조회 -------------------------------------------------------------------
     def count(self) -> int:

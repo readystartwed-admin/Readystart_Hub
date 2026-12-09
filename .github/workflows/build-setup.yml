@@ -55,8 +55,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.hub }}" installer\ReadystartHub.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # 예전 Nexus Hub(1.0.2 이하)의 자동 업데이트가 찾는 이름으로도 한 부 더 올린다
-          Copy-Item "dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe" "dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: Setup_files
@@ -79,7 +77,6 @@ jobs:
           make_latest: "false"
           files: |
             dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe
-            dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe
       - name: Publish Nexus release (배포 저장소)
         if: env.RELEASES_TOKEN != ''
         uses: softprops/action-gh-release@v2
@@ -102,4 +99,19 @@ jobs:
           make_latest: "false"
           files: |
             dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe
-            dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe
+      - name: Remove old NexusHub_Setup copies (이제 필요 없음)
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Readystart Hub 1.1.0 부터는 ReadystartHub_Setup 만 찾으므로, 예전 호환용으로 함께 올렸던 복사본을 지운다.
+          foreach ($v in @("1.1.0", "1.1.1")) {
+            gh release delete-asset "hub-v$v" "NexusHub_Setup_v$v.exe" -R "${{ github.repository }}" -y
+            if ($env:RELEASES_TOKEN) {
+              $env:GH_TOKEN = $env:RELEASES_TOKEN
+              gh release delete-asset "hub-v$v" "NexusHub_Setup_v$v.exe" -R "${{ env.RELEASE_REPO }}" -y
+              $env:GH_TOKEN = "${{ github.token }}"
+            }
+          }
+          exit 0

@@ -42,6 +42,9 @@ class PlaceholderTab(QWidget):
         box.addLayout(chips)
         lay.addLayout(box)
         lay.addStretch(2)
+        if not plan:   # 내용 없는 빈 화면 (제목만)
+            for w in (self.ic, self.big, self.desc):
+                w.hide()
         self.apply_theme()
 
     def apply_theme(self):

@@ -181,7 +181,7 @@ class LoginWindow(QWidget):
             self.title.setText("로그인")
             self.switch_lbl.setText("새 사용자입니까?")
             self.switch.setText("회원가입")
-            self.sub.setText(f"가입된 Nexus 계정으로 {name}에 로그인하세요.")
+            self.sub.setText("가입된 계정으로 로그인해주세요")
             self.btn.setText("계속")
         elif mode == "signup":
             self.title.setText("계정 만들기")

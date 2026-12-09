@@ -34,12 +34,17 @@ class HubApp:
         from app import cloud_config
         if cloud_config.SUPABASE_URL and cloud_config.SUPABASE_KEY:
             from app.auth_online import OnlineAccounts
-            self.accounts = OnlineAccounts(cloud_config.SUPABASE_URL, cloud_config.SUPABASE_KEY)
+            self.accounts = OnlineAccounts(cloud_config.SUPABASE_URL, cloud_config.SUPABASE_KEY, "hub")
         else:                                   # 온라인 설정이 없으면 Nexus 로컬 계정 사용
             from app import db
             from app.auth import Accounts
             self.accounts = Accounts(db.connect())
         self.accounts.count()
+        self.resumed = None
+        try:                                    # 다른 앱에서 이미 로그인했으면 이어서 사용
+            self.resumed = self.accounts.resume()
+        except Exception:
+            pass
 
     def _loaded(self, err):
         if err is not None:
@@ -51,7 +56,10 @@ class HubApp:
         from app.ui.login import LoginWindow
         self.login = LoginWindow(self.accounts, VERSION, HUB)
         self.login.logged_in.connect(self._on_login)
-        self.login.show()
+        if self.resumed:
+            self._on_login(self.resumed)
+        else:
+            self.login.show()
         self.splash.close()
 
     def _on_login(self, user):

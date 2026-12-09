@@ -6,7 +6,7 @@
 - 디자인: Adobe Spectrum 2 규칙 (`app/theme.py`, `app/ui/spectrum.py`, `app/ui/icons.py`), 아트워크는 `tools/make_art.py` 로 생성
 - Nexus 메인 화면은 포토샵 구성(메뉴 막대 · 도구 막대 · 옵션 막대 · 문서 탭 · 오른쪽 패널 · 작업 표시줄)
 - 글꼴: `assets/fonts` 의 Source Sans 3 (SIL Open Font License, `OFL-SourceSans3.md`)
-- `main` 에 push 하면 GitHub Actions 가 `Nexus_Setup_v*.exe`(태그 `v*`) 와 `ReadystartHub_Setup_v*.exe`(태그 `hub-v*`, 예전 Hub 호환용 `NexusHub_Setup_v*.exe` 도 함께) 를 Release 에 올림.
+- `main` 에 push 하면 GitHub Actions 가 `Nexus_Setup_v*.exe`(태그 `v*`) 와 `ReadystartHub_Setup_v*.exe`(태그 `hub-v*`) 를 Release 에 올림.
   설치 파일은 배포 전용 저장소 `Readystart_Releases` 의 Release 에도 올라감 (Secret `RELEASES_TOKEN` 필요). 업데이트 확인은 두 저장소를 함께 읽는다.
 
 

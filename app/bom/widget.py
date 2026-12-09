@@ -13,6 +13,7 @@ from PySide6.QtCore import (QByteArray, QBuffer, QDate, QEvent, QIODevice, QPoin
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,
                            QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QGridLayout, QGraphicsDropShadowEffect, QScrollArea, QTabBar, QTabWidget,
+    QDockWidget, QMainWindow, QStackedWidget,
     QAbstractItemView, QApplication, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QSplitter, QStyle, QStyledItemDelegate,
@@ -1764,28 +1765,129 @@ def _close_png(col: str, tag="n") -> str:
 
 
 class Canvas(QWidget):
-    """포토샵 작업 영역(대지 바깥 회색 바탕). floating 위젯을 아래 가운데에 띄운다."""
+    """포토샵 작업 영역(대지 바깥 회색 바탕). 떠 있는 작업 표시줄을 띄운다.
+
+    작업 표시줄은 손잡이(⠿)를 끌어서 어디든 옮길 수 있고, 가장자리·가운데 가까이 가면 자석처럼 달라붙는다.
+    """
+    SNAP = 28       # 이 거리(px) 안으로 오면 달라붙음
+    MARGIN = 12
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.floating: QWidget | None = None
+        self.anchor: tuple[float, float] | None = None   # (가로 0~1, 세로 0~1) 위치. None = 아래 가운데
+        self.moved = None   # 옮긴 뒤 호출 (위치 저장)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.place_floating()
 
+    def _size(self):
+        f = self.floating
+        if not hasattr(f, "_full_w"):
+            f.set_compact(False)
+            f._full_w = f.lay.sizeHint().width()
+        return max(160, min(f._full_w, self.width() - 40)), 46
+
     def place_floating(self):
         f = self.floating
         if f is None:
             return
-        if not hasattr(f, "_full_w"):
-            f.set_compact(False)
-            f._full_w = f.lay.sizeHint().width()
-        w = max(160, min(f._full_w, self.width() - 40))
-        h = 46
-        f.setGeometry((self.width() - w) // 2, self.height() - h - 12, w, h)
+        w, h = self._size()
+        if self.anchor is None:
+            x, y = (self.width() - w) // 2, self.height() - h - self.MARGIN
+        else:
+            ax, ay = self.anchor
+            x = int(ax * max(0, self.width() - w))
+            y = int(ay * max(0, self.height() - h))
+        f.setGeometry(x, y, w, h)
         f.raise_()
+
+    def snap_pos(self, x: int, y: int) -> tuple[int, int, list]:
+        """끌고 있는 위치를 자석처럼 가장자리·가운데에 맞춘다. 맞춘 선 목록도 돌려준다."""
+        w, h = self._size()
+        m, W, H = self.MARGIN, self.width(), self.height()
+        x = max(0, min(x, W - w))
+        y = max(0, min(y, H - h))
+        guides = []
+        for tx, tag in ((m, "left"), ((W - w) // 2, "cx"), (W - w - m, "right")):
+            if abs(x - tx) <= self.SNAP:
+                x = tx
+                guides.append(tag)
+                break
+        for ty, tag in ((m, "top"), ((H - h) // 2, "cy"), (H - h - m, "bottom")):
+            if abs(y - ty) <= self.SNAP:
+                y = ty
+                guides.append(tag)
+                break
+        return x, y, guides
+
+    def drag_to(self, x: int, y: int, final=False):
+        f = self.floating
+        w, h = self._size()
+        x, y, self._guides = self.snap_pos(x, y)
+        f.setGeometry(x, y, w, h)
+        if final:
+            self._guides = []
+            self.anchor = (x / max(1, self.width() - w), y / max(1, self.height() - h))
+            if self.moved:
+                self.moved()
+        self.update()
+
+    def reset_floating(self):
+        self.anchor = None
+        self.place_floating()
+        if self.moved:
+            self.moved()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        guides = getattr(self, "_guides", [])
+        if not guides or self.floating is None:
+            return
+        p = QPainter(self)      # 달라붙은 기준선 (포토샵 스마트 가이드처럼 분홍색 선)
+        p.setPen(QPen(QColor("#ff3dbb"), 1, Qt.DashLine))
+        g = self.floating.geometry()
+        if "cx" in guides:
+            p.drawLine(self.width() // 2, 0, self.width() // 2, self.height())
+        if "cy" in guides:
+            p.drawLine(0, self.height() // 2, self.width(), self.height() // 2)
+        for tag, line in (("left", (g.left(), 0, g.left(), self.height())),
+                          ("right", (g.right(), 0, g.right(), self.height())),
+                          ("top", (0, g.top(), self.width(), g.top())),
+                          ("bottom", (0, g.bottom(), self.width(), g.bottom()))):
+            if tag in guides:
+                p.drawLine(*line)
+
+
+class DragGrip(QLabel):
+    """작업 표시줄 손잡이: 끌어서 옮기고, 두 번 누르면 원래 자리(아래 가운데)로."""
+
+    def __init__(self, canvas: Canvas, parent=None):
+        super().__init__(parent, objectName="grip")
+        self.canvas = canvas
+        self.setCursor(Qt.SizeAllCursor)
+        self.setToolTip("끌어서 옮기기 (가장자리·가운데에 자석처럼 붙음) · 두 번 누르면 원래 자리로")
+        self._off = None
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._off = e.globalPosition().toPoint() - self.canvas.floating.pos()
+
+    def mouseMoveEvent(self, e):
+        if self._off is not None:
+            pt = e.globalPosition().toPoint() - self._off
+            self.canvas.drag_to(pt.x(), pt.y())
+
+    def mouseReleaseEvent(self, e):
+        if self._off is not None:
+            pt = e.globalPosition().toPoint() - self._off
+            self._off = None
+            self.canvas.drag_to(pt.x(), pt.y(), final=True)
+
+    def mouseDoubleClickEvent(self, e):
+        self.canvas.reset_floating()
 
 
 class PanelGroup(QTabWidget):
@@ -1806,6 +1908,88 @@ class PanelGroup(QTabWidget):
         b.setToolTip("패널 메뉴")
         self.menu_btn = b
         self.setCornerWidget(b, Qt.TopRightCorner)
+
+
+class _DockTitle(QFrame):
+    """패널 맨 위 얇은 줄 (포토샵): 왼쪽 손잡이(끌어서 옮기기), 오른쪽 » 접기 단추."""
+
+    def __init__(self, dock: "PanelDock"):
+        super().__init__(objectName="docktitle")
+        self.dock = dock
+        self.setFixedHeight(16)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(6, 0, 4, 0)
+        h.setSpacing(0)
+        self.grip = QLabel(objectName="dgrip")
+        self.grip.setToolTip("끌어서 패널 옮기기 (다른 패널 옆·아래에 자석처럼 붙음)")
+        h.addWidget(self.grip)
+        h.addStretch(1)
+        self.fold = QToolButton(objectName="dfold")
+        self.fold.setFixedSize(20, 14)
+        self.fold.setCursor(Qt.PointingHandCursor)
+        self.fold.clicked.connect(lambda: dock.fold_requested.emit())
+        h.addWidget(self.fold)
+        self.setCursor(Qt.SizeAllCursor)
+
+
+class PanelDock(QDockWidget):
+    """포토샵 패널: 끌어서 다른 자리(왼쪽·오른쪽·아래, 다른 패널 옆)에 붙이고, » 로 아이콘만 남게 접는다."""
+    fold_requested = Signal()
+
+    def __init__(self, title: str, group: PanelGroup, name: str, icon_kinds: list[str], parent=None):
+        super().__init__(title, parent)
+        self.setObjectName(name)
+        self.group = group
+        self.icon_kinds = icon_kinds
+        self.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable |
+                         QDockWidget.DockWidgetClosable)
+        self.title_bar = _DockTitle(self)
+        self.setTitleBarWidget(self.title_bar)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(group)
+        # 접었을 때: 탭마다 아이콘 + 이름 (포토샵 '아이콘으로 축소')
+        self.strip = QWidget(objectName="dstrip")
+        sl = QVBoxLayout(self.strip)
+        sl.setContentsMargins(4, 6, 4, 6)
+        sl.setSpacing(2)
+        self.strip_btns = []
+        for i in range(group.count()):
+            b = QToolButton(objectName="dstripbtn")
+            b.setToolTip(group.tabText(i))
+            b.setFixedSize(36, 34)
+            b.setIconSize(QSize(18, 18))
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, i=i: self.open_tab(i))
+            sl.addWidget(b, 0, Qt.AlignHCenter)
+            self.strip_btns.append(b)
+        sl.addStretch(1)
+        self.stack.addWidget(self.strip)
+        self.setWidget(self.stack)
+        self.folded = False
+        self.on_open_tab = None
+
+    def set_folded(self, on: bool):
+        self.folded = on
+        self.stack.setCurrentIndex(1 if on else 0)
+        self.group.setVisible(not on)
+        self.strip.setVisible(on)
+        self.setMinimumWidth(44 if on else 240)
+        self.setMaximumWidth(44 if on else 16777215)
+        self.apply_icons()
+
+    def open_tab(self, i: int):
+        self.group.setCurrentIndex(i)
+        if self.on_open_tab:
+            self.on_open_tab()
+
+    def apply_icons(self):
+        from ..ui import icons as sp_icons
+        k = theme.tokens
+        for b, kind in zip(self.strip_btns, self.icon_kinds):
+            b.setIcon(sp_icons.icon(kind, k["mut"], 18))
+        self.title_bar.grip.setPixmap(sp_icons.pixmap("grip_h", k["sub"], 14))
+        self.title_bar.fold.setIcon(sp_icons.icon("fold_l" if self.folded else "fold_r", k["sub"], 14))
+        self.title_bar.fold.setToolTip("패널 펼치기" if self.folded else "아이콘으로 접기 (작업 영역 넓게)")
 
 
 # ---------------------------------------------------------------------- BOM 탭
@@ -1867,10 +2051,10 @@ class BomTab(QWidget):
                                    icon="expand"), False),
                         (self._act(None, "모두 접기", lambda: self.tree.collapseAll(), None, "모두 접기",
                                    icon="collapse"), False),
-                        (self._act(None, "열", self.choose_columns, None,
-                                   "열 숨기기/표시 (숨긴 열은 엑셀 내보내기에서도 제외)", icon="columns"), True),
+                        (self._act(None, "열 표시 설정", self.choose_columns, None,
+                                   "표에 보일 열을 고릅니다 (숨긴 열은 엑셀 내보내기에서도 빠짐)", icon="col_eye"), True),
                         (self._act(None, "FINISH", self.edit_finishes, None, "FINISH 선택 목록과 적용 부품 편집",
-                                   icon="brush"), True)):
+                                   icon="bucket"), True)):
             oh.addWidget(self._opt_button(a, text))
         oh.addStretch(1)
         self.rate_chip = QLabel(objectName="ratechip")
@@ -1889,13 +2073,24 @@ class BomTab(QWidget):
         sc.triggered.connect(self.export_excel)
         self.addAction(sc)
         oh.addWidget(self.export_btn)
-        root.addWidget(opt)
+        opt.setMinimumWidth(560)
 
-        split = QSplitter(Qt.Horizontal)
-        split.setHandleWidth(1)
-        split.setChildrenCollapsible(False)
-        root.addWidget(split, 1)
-        self.split = split
+        # 작업 공간: 옵션 막대·패널을 끌어서 옮기고 붙일 수 있는 틀 (포토샵 작업 영역)
+        ws = QMainWindow(self)
+        ws.setWindowFlags(Qt.Widget)
+        ws.setObjectName("bomws")
+        ws.setDockNestingEnabled(True)
+        ws.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowTabbedDocks | QMainWindow.AllowNestedDocks)
+        root.addWidget(ws, 1)
+        self.ws = ws
+        self.optbar = QToolBar("옵션 막대", ws)
+        self.optbar.setObjectName("optbar_tb")
+        self.optbar.setMovable(True)
+        self.optbar.setFloatable(True)
+        self.optbar.setAllowedAreas(Qt.TopToolBarArea | Qt.BottomToolBarArea)
+        self.optbar.setToolTip("왼쪽 손잡이를 끌어 위·아래로 옮길 수 있습니다")
+        self.optbar.addWidget(opt)
+        ws.addToolBar(Qt.TopToolBarArea, self.optbar)
 
         # ── 작업 영역: 문서 탭 + 캔버스 + 상태 줄 ─────────────────────────────
         work = QWidget(objectName="workspace")
@@ -1918,6 +2113,14 @@ class BomTab(QWidget):
         trl.addWidget(self.doc_tabs)
         trl.addStretch(1)
         wl.addWidget(tabrow)
+        self.ws_btn = QToolButton(objectName="quiet")      # 작업 영역 넓게 (패널 모두 접기/펼치기)
+        self.ws_btn.setIconSize(QSize(16, 16))
+        self.ws_btn.setFixedSize(30, 26)
+        self.ws_btn.setCursor(Qt.PointingHandCursor)
+        self.ws_btn.setToolTip("작업 영역 넓게 보기 (Ctrl+Shift+F): 옵션 막대·패널 숨기기 / 다시 보이기")
+        self.ws_btn.clicked.connect(self.toggle_wide)
+        trl.addWidget(self.ws_btn)
+        trl.addSpacing(6)
         self.canvas = Canvas(objectName="canvas")
         cl = QVBoxLayout(self.canvas)
         cl.setContentsMargins(16, 14, 16, 66)       # 아래 여백 = 떠 있는 작업 표시줄 자리
@@ -1928,7 +2131,7 @@ class BomTab(QWidget):
         tb.setObjectName("taskbar")
         tb.setMinimumWidth(0)
         self.tb = tb
-        grip = QLabel(objectName="grip")
+        grip = DragGrip(self.canvas)
         grip.setFixedSize(14, 26)
         tb.lay.addWidget(grip)
         self._grip = grip
@@ -1953,17 +2156,13 @@ class BomTab(QWidget):
         shadow.setColor(QColor(0, 0, 0, 110))
         tb.setGraphicsEffect(shadow)
         self.canvas.floating = tb
+        self.canvas.moved = self._save_layout_soon
 
         self.totals = QLabel(objectName="totals")     # 메인 창 아래 상태 줄 오른쪽에 붙는다 (포토샵 문서 정보)
         self.totals.setTextFormat(Qt.RichText)
-        split.addWidget(work)
+        ws.setCentralWidget(work)
 
         # ── 오른쪽 패널 (포토샵 패널 그룹: 탭 + 메뉴) ─────────────────────────────
-        dock = QSplitter(Qt.Vertical, objectName="dock")
-        dock.setHandleWidth(1)
-        dock.setChildrenCollapsible(False)
-        dock.setMinimumWidth(270)
-        self.dock = dock
 
         # 속성 패널 (문서 정보 + 환율) — 라벨은 입력칸 위 (Spectrum 필드 라벨)
         self.f_title = QLineEdit()
@@ -2071,7 +2270,6 @@ class BomTab(QWidget):
         m1.addAction("하나은행 환율 적용", self.fetch_fx)
         m1.addSeparator()
         m1.addAction("FINISH 목록 편집…", self.edit_finishes)
-        dock.addWidget(g1)
 
         # BOM 패널 (포토샵 레이어 패널처럼: 목록 + 아래쪽 작은 아이콘 줄)
         lib = QWidget(objectName="ppage")
@@ -2140,9 +2338,25 @@ class BomTab(QWidget):
         m2.addSeparator()
         m2.addAction("삭제 (휴지통으로)", self.delete_bom)
         m2.addAction("휴지통 열기", self.open_trash)
-        dock.addWidget(g2)
-        dock.setSizes([380, 420])
         self.panel_groups = {"속성": g1, "BOM": g2}
+        d1 = PanelDock("속성 · 요약", g1, "dock_props", ["sliders", "info"], ws)
+        d2 = PanelDock("BOM · 작업 기록", g2, "dock_bom", ["layers", "history"], ws)
+        self.docks = {"속성": d1, "BOM": d2}
+        for d in (d1, d2):
+            d.fold_requested.connect(lambda d=d: self.set_panels_folded(not d.folded))
+            d.on_open_tab = lambda: self.set_panels_folded(False)
+            d.setMinimumWidth(240)
+        ws.addDockWidget(Qt.RightDockWidgetArea, d1)
+        ws.splitDockWidget(d1, d2, Qt.Vertical)
+        ws.resizeDocks([d1], [310], Qt.Horizontal)
+        ws.resizeDocks([d1, d2], [380, 420], Qt.Vertical)
+        self._default_ws = ws.saveState()
+        self._wide_state = None
+        a = QAction(self)
+        a.setShortcut(QKeySequence("Ctrl+Shift+F"))
+        a.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+        a.triggered.connect(self.toggle_wide)
+        self.addAction(a)
 
         self.tree = BomTree()
         self.tree.setHeader(GroupHeader(self.tree))
@@ -2189,10 +2403,6 @@ class BomTab(QWidget):
         cl.addWidget(self.tree, 1)
         self.apply_theme(rebuild=False)
 
-        split.addWidget(dock)
-        split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 0)
-        split.setSizes([1300, 300])
         self._update_conv_header()
         self.refresh_bom_list()
 
@@ -2247,6 +2457,10 @@ class BomTab(QWidget):
         if hasattr(self, "tool_badge"):
             self.tool_badge.setIcon(sp_icons.icon("bom", k["ink"], 20))
             self._grip.setPixmap(sp_icons.pixmap("grip", k["sub"], 14))
+            for d in getattr(self, "docks", {}).values():
+                d.apply_icons()
+            if hasattr(self, "ws_btn"):
+                self._apply_ws_icon()
             for g in self.panel_groups.values():
                 g.menu_btn.setIcon(sp_icons.icon("menu", k["sub"], 16))
         close_png = _close_png(k["sub"])
@@ -2309,6 +2523,21 @@ class BomTab(QWidget):
         QListWidget#history::item:hover {{ background:{k['hover']}; }}
         QListWidget#history::item:selected {{ background:{k['tagbg']}; color:{k['ink']}; }}
         QTreeView {{ border:1px solid {k['line']}; }}
+        QMainWindow#bomws {{ background:{k['canvas']}; }}
+        QMainWindow#bomws::separator {{ background:{k['line']}; width:1px; height:1px; }}
+        QMainWindow#bomws::separator:hover {{ background:{k['acc']}; }}
+        QToolBar#optbar_tb {{ background:{k['chrome']}; border:none; border-bottom:1px solid {k['line']};
+                              padding:0; spacing:0; }}
+        QToolBar#optbar_tb::handle {{ width:10px; margin:10px 0 10px 4px;
+                                      border-left:2px dotted {k['sub']}; }}
+        QDockWidget {{ color:{k['ink']}; }}
+        QFrame#docktitle {{ background:{k['chrome']}; border:none; border-top:1px solid {k['line']}; }}
+        QFrame#docktitle QLabel {{ background:transparent; }}
+        QToolButton#dfold {{ border:none; background:transparent; border-radius:3px; }}
+        QToolButton#dfold:hover {{ background:{k['hover']}; }}
+        QWidget#dstrip {{ background:{k['chrome']}; }}
+        QToolButton#dstripbtn {{ border:none; border-radius:6px; background:transparent; }}
+        QToolButton#dstripbtn:hover {{ background:{k['hover']}; }}
         """)
         if hasattr(self, "history"):
             self.refresh_history()
@@ -3088,6 +3317,9 @@ class BomTab(QWidget):
             any_visible = False
             for i in range(node.childCount()):
                 c = node.child(i)
+                if c.data(0, ROLE_ADD):      # '＋ 부품 추가' 줄은 항상 보이게
+                    c.setHidden(False)
+                    continue
                 child_vis = walk(c)
                 vis = child_vis or (match(c) if (q or cat) else True)
                 c.setHidden(not vis)
@@ -3152,8 +3384,17 @@ class BomTab(QWidget):
         self.store.touch(self.bom_id)
         self._rebuild_tree(select_ids, exp | set(select_ids))
 
-    def _new_item(self, step="") -> BomItem:
-        return BomItem(bom_id=self.bom_id, values={"part_name": "NEW PART", "qty": "1", "step": step})
+    def _new_item(self, step="", values=None) -> BomItem:
+        v = {"part_name": "NEW PART", "qty": "1", "step": step} if values is None else dict(values)
+        # 카테고리 필터가 걸려 있으면 새 행도 그 카테고리로 (안 그러면 추가해도 필터에 가려 안 보임)
+        cat = self.cat_filter.currentText()
+        if not cat.startswith("ALL"):
+            v.setdefault("category", cat)
+        if self.search.text().strip():   # 검색어 때문에 새 행이 숨지 않게 검색을 비운다
+            self.search.blockSignals(True)
+            self.search.clear()
+            self.search.blockSignals(False)
+        return BomItem(bom_id=self.bom_id, values=v)
 
     def add_row(self):
         if self.bom_id is None:
@@ -3205,7 +3446,7 @@ class BomTab(QWidget):
                 no = int(m.group(1)) + 1
                 break
         self._push_undo(label="행 추가")
-        it = BomItem(bom_id=self.bom_id, values={"item_no": str(no), "qty": "1"})
+        it = self._new_item(values={"item_no": str(no), "qty": "1"})
         self.store.insert_item(it)
         self.items.append(it)
         self._commit_structure([it.id])
@@ -3480,21 +3721,74 @@ class BomTab(QWidget):
     # ------------------------------------------------------------------ 설정 저장
     STATE_KEY = "bom/header_v4"
 
+    # 작업 영역 (패널 접기 · 넓게 보기) -----------------------------------------------
+    def set_panels_folded(self, on: bool):
+        """포토샵 '아이콘으로 축소': 오른쪽 패널을 아이콘 줄로 접어 작업 영역을 넓힌다."""
+        for d in self.docks.values():
+            d.set_folded(on)
+        if not on:
+            self.ws.resizeDocks([self.docks["속성"]], [310], Qt.Horizontal)
+        self._save_layout_soon()
+
+    def toggle_wide(self):
+        """작업 영역 넓게 보기: 옵션 막대·패널을 숨겼다가 다시 보인다."""
+        if self._wide_state is None:
+            self._wide_state = self.ws.saveState()
+            for d in self.docks.values():
+                d.hide()
+            self.optbar.hide()
+        else:
+            self.ws.restoreState(self._wide_state)
+            self._wide_state = None
+            self.optbar.show()
+        self._apply_ws_icon()
+
+    def reset_layout(self):
+        """작업 영역 초기화: 처음 배치로."""
+        self._wide_state = None
+        self.ws.restoreState(self._default_ws)
+        for d in self.docks.values():
+            d.setFloating(False)
+            d.show()
+        self.optbar.show()
+        self.set_panels_folded(False)
+        self.tb.show()
+        self.canvas.reset_floating()
+        self._apply_ws_icon()
+
+    def _apply_ws_icon(self):
+        from ..ui import icons as sp_icons
+        self.ws_btn.setIcon(sp_icons.icon("shrink" if self._wide_state is not None else "expand_ws",
+                                          theme.t("sub"), 16))
+
+    def _save_layout_soon(self):
+        pass
+
     def save_state(self, settings):
         settings.setValue(self.STATE_KEY, self.tree.header().saveState())
         settings.setValue("bom/open_docs", ",".join(str(i) for i in self.open_doc_ids()))
         settings.setValue("bom/current", self.bom_id or "")
-        settings.setValue("bom/split", self.split.saveState())
-        settings.setValue("bom/dock", self.dock.saveState())
+        settings.setValue("bom/ws", self.ws.saveState())
+        settings.setValue("bom/folded", self.docks["속성"].folded)
+        settings.setValue("bom/taskbar", "" if self.canvas.anchor is None else
+                          f"{self.canvas.anchor[0]:.4f},{self.canvas.anchor[1]:.4f}")
 
     def restore_state(self, settings):
         st = settings.value(self.STATE_KEY)
         if st:
             self.tree.header().restoreState(st)
-        for key, w in (("bom/split", self.split), ("bom/dock", self.dock)):
-            v = settings.value(key)
-            if v:
-                w.restoreState(v)
+        v = settings.value("bom/ws")
+        if v:
+            self.ws.restoreState(v)
+        if str(settings.value("bom/folded", "false")).lower() == "true":
+            self.set_panels_folded(True)
+        tb = str(settings.value("bom/taskbar", "") or "")
+        try:
+            ax, ay = (float(x) for x in tb.split(","))
+            self.canvas.anchor = (min(1, max(0, ax)), min(1, max(0, ay)))
+            self.canvas.place_floating()
+        except ValueError:
+            pass
         ids = [int(x) for x in str(settings.value("bom/open_docs", "") or "").split(",") if x.strip().isdigit()]
         for bid in ids:
             self._add_doc_tab(bid)

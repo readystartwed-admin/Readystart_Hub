@@ -10,7 +10,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 from .. import theme
 from ..auth import ROLE_LABEL, STATUS_LABEL, Accounts, AuthError, User, generate_temp_password
 
-COLS = ["아이디", "이름", "권한", "상태", "가입일", "마지막 로그인", "메모"]
+from ..products import APPS
+
+BASE_COLS = ["아이디", "이름", "권한", "상태"]
+TAIL_COLS = ["가입일", "마지막 로그인", "메모"]
+APP_COL0 = len(BASE_COLS)          # 앱별 사용 권한 칸 시작 위치
+COLS = BASE_COLS + [p.name for p in APPS] + TAIL_COLS
 
 
 class AddMemberDialog(QDialog):
@@ -49,8 +54,9 @@ class MembersTab(QWidget):
         self.title = QLabel("회원 관리")
         self.title.setFont(theme.brand_font(26))
         lay.addWidget(self.title)
-        self.sub = QLabel("가입 신청 승인, 정지, 권한 변경, 비밀번호 초기화를 할 수 있습니다. "
-                          "이 탭은 관리자만 볼 수 있습니다.")
+        self.sub = QLabel("가입 신청 승인, 앱별 사용 권한, 정지, 권한 변경, 비밀번호 초기화를 할 수 있습니다. "
+                          "앱 이름 칸을 체크하면 그 회원이 해당 앱을 쓸 수 있습니다. 이 탭은 관리자만 볼 수 있습니다.")
+        self.sub.setWordWrap(True)
         lay.addWidget(self.sub)
 
         bar = QHBoxLayout()
@@ -89,10 +95,13 @@ class MembersTab(QWidget):
         hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.itemSelectionChanged.connect(self.update_buttons)
-        self.table.itemDoubleClicked.connect(lambda *_: self.act("edit"))
+        self.table.itemDoubleClicked.connect(lambda it: it.column() not in self._app_cols() and self.act("edit"))
+        self.table.itemChanged.connect(self._on_item_changed)
+        self._filling = False
         lay.addWidget(self.table, 1)
-        note = QLabel("※ 계정은 이 PC 의 데이터 파일에 저장됩니다. 비밀번호는 암호화(PBKDF2)되어 저장되며, "
-                      "관리자도 원래 비밀번호는 볼 수 없습니다 (초기화만 가능).")
+        note = QLabel(("※ 계정은 온라인 회원 서버에 저장되며 Readystart Hub 와 모든 앱이 함께 씁니다. "
+                       if getattr(accounts, "online", False) else "※ 계정은 이 PC 의 데이터 파일에 저장됩니다. ") +
+                      "비밀번호는 암호화되어 저장되며, 관리자도 원래 비밀번호는 볼 수 없습니다 (초기화만 가능).")
         note.setWordWrap(True)
         self.note = note
         lay.addWidget(note)
@@ -116,14 +125,25 @@ class MembersTab(QWidget):
         except AuthError as ex:
             self.summary.setText(f"회원 목록을 불러오지 못했습니다: {ex}")
             return
+        try:
+            grants = self.accounts.grants()
+        except AuthError:
+            grants = None
+        self._grants = grants
         self._users = {u.id: u for u in users}
+        self._filling = True
         self.table.setRowCount(len(users))
+        for c in self._app_cols():
+            self.table.setColumnHidden(c, grants is None)   # 앱 권한 기능이 없으면 숨김
         status_col = {"pending": theme.t("acc"), "active": theme.t("ok"), "suspended": theme.t("neg")}
         for r, u in enumerate(users):
             vals = [u.username + ("  (나)" if u.id == self.me.id else ""), u.name, ROLE_LABEL.get(u.role, u.role),
-                    STATUS_LABEL.get(u.status, u.status), (u.created_at or "")[:16], (u.last_login or "-")[:16],
-                    u.note]
+                    STATUS_LABEL.get(u.status, u.status)] + [""] * len(APPS) + \
+                   [(u.created_at or "")[:16], (u.last_login or "-")[:16], u.note]
             for c, v in enumerate(vals):
+                if c in self._app_cols():
+                    self.table.setItem(r, c, self._grant_item(u, APPS[c - APP_COL0].id, grants))
+                    continue
                 it = QTableWidgetItem(v)
                 it.setData(Qt.UserRole, u.id)
                 if c == 3:
@@ -134,11 +154,45 @@ class MembersTab(QWidget):
                 self.table.setItem(r, c, it)
             if u.id == cur:
                 self.table.selectRow(r)
+        self._filling = False
         n_p = sum(u.status == "pending" for u in users)
         self.summary.setText(f"전체 {len(users)}명  ·  관리자 {sum(u.role == 'admin' for u in users)}명  ·  "
                              f"승인 대기 {n_p}명  ·  정지 {sum(u.status == 'suspended' for u in users)}명")
         self.pending_changed.emit(n_p)
         self.update_buttons()
+
+    # 앱별 사용 권한 ---------------------------------------------------------
+    @staticmethod
+    def _app_cols():
+        return range(APP_COL0, APP_COL0 + len(APPS))
+
+    def _grant_item(self, u, app_id, grants):
+        it = QTableWidgetItem()
+        it.setData(Qt.UserRole, u.id)
+        it.setData(Qt.UserRole + 1, app_id)
+        if u.role == "admin":            # 관리자는 모든 앱 사용
+            it.setText("모든 앱")
+            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            it.setForeground(QColor(theme.t("sub")))
+            it.setToolTip("관리자는 모든 앱을 사용할 수 있습니다.")
+            return it
+        on = bool(grants and app_id in grants.get(u.id, set()))
+        it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
+        it.setCheckState(Qt.Checked if on else Qt.Unchecked)
+        it.setText("허용" if on else "")
+        it.setToolTip("체크하면 이 회원이 앱을 사용할 수 있습니다.")
+        return it
+
+    def _on_item_changed(self, it):
+        if self._filling or it.column() not in self._app_cols():
+            return
+        uid, app_id = it.data(Qt.UserRole), it.data(Qt.UserRole + 1)
+        on = it.checkState() == Qt.Checked
+        try:
+            self.accounts.set_app_grant(self.me, uid, app_id, on)
+        except AuthError as ex:
+            QMessageBox.warning(self, "앱 사용 권한", str(ex))
+        self.refresh(uid)
 
     def selected_id(self):
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []

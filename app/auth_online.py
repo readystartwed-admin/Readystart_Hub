@@ -9,6 +9,7 @@ import time
 
 from PySide6.QtCore import QSettings
 
+from . import session
 from .auth import AuthError, User, check_password, check_username
 from .cloud import CloudError, Supabase
 
@@ -38,10 +39,14 @@ def _local(ts: str | None) -> str | None:
 class OnlineAccounts:
     online = True
 
-    def __init__(self, url: str, key: str):
+    def __init__(self, url: str, key: str, app_id: str = "nexus"):
         self.sb = Supabase(url, key)
+        self.sb.on_tokens = session.update_token
+        self.sb.shared_refresh = lambda: session.read().get("refresh_token")
+        self.app_id = app_id                 # 이 프로그램의 앱 id ('hub' 는 승인 없이 사용)
         self.settings = QSettings("WorkManager", "WorkManager")
         self.offline_user: User | None = None
+        self.apps: set[str] | None = None    # 이 계정이 쓸 수 있는 앱 (None = 모두)
 
     def _wrap(self, fn, *a, **k):
         try:
@@ -112,13 +117,89 @@ class OnlineAccounts:
             self.sb.sign_out()
             raise AuthError("관리자 승인 대기 중인 계정입니다.\n승인 후 로그인할 수 있습니다."
                             if u.status == "pending" else "사용이 정지된 계정입니다. 관리자에게 문의하세요.")
+        self._check_app(u)
         try:
             self.sb.rpc("touch_login")
         except CloudError:
             pass
         self.offline_user = None
         self._remember(u, password)
+        session.save(u.id, u.username, self.sb.refresh_token)   # 다른 앱도 로그인 없이 사용
         return u
+
+    # 한 번 로그인 (Readystart Hub 공용 세션) ----------------------------------------
+    def resume(self) -> User | None:
+        """다른 앱(또는 지난번)에서 로그인한 상태를 이어받는다. 없거나 만료되면 None.
+
+        계정은 있지만 이 앱 사용 승인이 없으면 AuthError.
+        """
+        d = session.read()
+        rt = d.get("refresh_token")
+        if not rt:
+            return None
+        try:
+            self.sb.restore(rt)
+        except CloudError as e:
+            if not e.offline:          # 만료·로그아웃된 토큰
+                session.clear()
+            return None
+        try:
+            u = self.get(self.sb.user_id)
+        except AuthError:
+            return None
+        if not u or u.status != "active":
+            self.sb.access_token = self.sb.refresh_token = None
+            session.clear()
+            return None
+        try:
+            self._check_app(u)
+        except AuthError:
+            self.sb.access_token = self.sb.refresh_token = None   # 세션 파일은 그대로 (다른 앱은 계속 사용)
+            raise
+        try:
+            self.sb.rpc("touch_login")
+        except CloudError:
+            pass
+        self.offline_user = None
+        return u
+
+    def _load_apps(self):
+        try:
+            apps = self.sb.rpc("my_apps") or []
+        except CloudError as e:
+            if e.status == 404 or "my_apps" in str(e):   # 서버에 앱 권한 기능이 아직 없음 → 모두 허용
+                self.apps = None
+                return
+            raise AuthError(str(e)) from None
+        self.apps = None if "*" in apps else set(apps)
+
+    def can_use(self, app_id: str) -> bool:
+        return app_id == "hub" or self.apps is None or app_id in self.apps
+
+    def _check_app(self, u: User):
+        self._load_apps()
+        if not self.can_use(self.app_id):
+            from .products import by_id
+            p = by_id(self.app_id)
+            name = p.name if p else self.app_id
+            raise AuthError(f"{name} 사용 승인이 필요합니다.\n관리자에게 {name} 사용 권한을 요청해 주세요.")
+
+    # 앱별 사용 권한 (관리자) -----------------------------------------------------------
+    def grants(self) -> dict | None:
+        """회원별 허용된 앱 {user_id: {app, ...}}. 서버에 기능이 없으면 None."""
+        try:
+            rows = self.sb.select("app_grants", "select=user_id,app")
+        except CloudError as e:
+            if e.status == 404:
+                return None
+            raise AuthError(str(e)) from None
+        out: dict = {}
+        for r in rows or []:
+            out.setdefault(r["user_id"], set()).add(r["app"])
+        return out
+
+    def set_app_grant(self, actor, user_id, app: str, on: bool):
+        self._wrap(self.sb.rpc, "admin_set_app_grant", p_id=user_id, p_app=app, p_on=on)
 
     # 인터넷이 끊긴 경우: 이 PC 에서 최근 성공한 로그인으로만 허용 (회원 관리는 불가)
     def _remember(self, u: User, password: str):
@@ -139,8 +220,11 @@ class OnlineAccounts:
         raise AuthError(reason)
 
     def logout(self):
+        """모든 Readystart 앱에서 함께 로그아웃."""
         self.sb.sign_out()
+        session.clear()
         self.offline_user = None
+        self.apps = None
 
     # 관리 (관리자 전용, 서버에서도 확인) ---------------------------------------------
     def set_status(self, actor, user_id, status):
@@ -169,10 +253,10 @@ class OnlineAccounts:
         self._remember(user, new)
 
 
-def make_accounts(conn):
+def make_accounts(conn, app_id: str = "nexus"):
     """접속 정보가 있으면 온라인 계정, 없으면 이 PC 의 로컬 계정."""
     from . import cloud_config
     if cloud_config.SUPABASE_URL and cloud_config.SUPABASE_KEY:
-        return OnlineAccounts(cloud_config.SUPABASE_URL, cloud_config.SUPABASE_KEY)
+        return OnlineAccounts(cloud_config.SUPABASE_URL, cloud_config.SUPABASE_KEY, app_id)
     from .auth import Accounts
     return Accounts(conn)

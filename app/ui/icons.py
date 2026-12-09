@@ -282,12 +282,17 @@ def _external(p, c):
     p.drawLine(QPointF(19, 5), QPointF(19, 10))
 
 
+def _chevron_r(p, c):
+    path = QPainterPath(); path.moveTo(9, 5.5); path.lineTo(15.5, 12); path.lineTo(9, 18.5)
+    p.drawPath(path)
+
+
 _ICONS = {
     "home": _home, "apps": _apps, "update": _update, "gear": _gear, "bom": _bom, "chart": _chart,
     "flask": _flask, "book": _book, "building": _building, "doc": _doc, "calc": _calc, "calendar": _calendar,
     "bell": _bell, "sparkle": _sparkle, "people": _people, "search": _search, "help": _help, "menu": _menu,
     "more": _more, "desktop": _desktop, "logout": _logout, "sun": _sun, "moon": _moon, "download": _download,
-    "check": _check, "close": _close, "cloud": _cloud, "user": _user, "folder": _folder, "external": _external,
+    "check": _check, "close": _close, "cloud": _cloud, "user": _user, "folder": _folder, "external": _external, "chevron_r": _chevron_r,
 }
 
 
@@ -430,6 +435,40 @@ def _columns(p, c):
     p.drawLine(QPointF(9.2, 4.5), QPointF(9.2, 19.5)); p.drawLine(QPointF(14.8, 4.5), QPointF(14.8, 19.5))
 
 
+def _bucket(p, c):          # FINISH(표면처리) = 페인트 통(채우기): 오른쪽으로 기운 통 + 흘러내리는 방울
+    from PySide6.QtGui import QTransform
+    t = QTransform().translate(10, 12).rotate(62)
+    body = QPainterPath()       # 통 몸체 (바닥이 좁은 사다리꼴, 입구가 오른쪽을 향함)
+    body.moveTo(-6, -3.4); body.lineTo(-4.6, 6.2); body.lineTo(4.6, 6.2); body.lineTo(6, -3.4)
+    body.closeSubpath()
+    body = t.map(body)
+    paint = QPainterPath(); paint.addRect(QRectF(0, 12.6, 24, 12))   # 아래쪽에 고인 물감
+    p.fillPath(paint.intersected(body), QColor(c))
+    p.drawPath(body)
+    handle = QPainterPath(); handle.arcMoveTo(QRectF(-4.8, -8.8, 9.6, 10), 0); handle.arcTo(QRectF(-4.8, -8.8, 9.6, 10), 0, 180)
+    p.drawPath(t.map(handle))
+    drop = QPainterPath()       # 물감 방울
+    drop.moveTo(19.6, 12.2)
+    drop.cubicTo(18.2, 14.8, 17.6, 16, 17.6, 17.2)
+    drop.cubicTo(17.6, 18.4, 18.5, 19.3, 19.6, 19.3)
+    drop.cubicTo(20.7, 19.3, 21.6, 18.4, 21.6, 17.2)
+    drop.cubicTo(21.6, 16, 21, 14.8, 19.6, 12.2)
+    p.setBrush(QColor(c))
+    p.drawPath(drop)
+    p.setBrush(Qt.NoBrush)
+
+
+def _col_eye(p, c):         # 열 표시 설정 = 표 머리글 + 눈
+    p.drawRoundedRect(QRectF(2.5, 3.5, 15, 13), 1.6, 1.6)
+    p.drawLine(QPointF(2.5, 7.5), QPointF(17.5, 7.5))
+    p.drawLine(QPointF(7.5, 3.5), QPointF(7.5, 16.5)); p.drawLine(QPointF(12.5, 3.5), QPointF(12.5, 11))
+    # 오른쪽 아래 눈 (보이기/숨기기)
+    eye = QPainterPath()
+    eye.moveTo(11, 17.5); eye.quadTo(16.5, 11.5, 22, 17.5); eye.quadTo(16.5, 23.5, 11, 17.5)
+    p.drawPath(eye)
+    p.setBrush(QColor(c)); p.drawEllipse(QPointF(16.5, 17.5), 1.7, 1.7); p.setBrush(Qt.NoBrush)
+
+
 def _table(p, c):
     p.drawRoundedRect(QRectF(3.5, 4.5, 17, 15), 2, 2)
     p.drawLine(QPointF(3.5, 9.5), QPointF(20.5, 9.5)); p.drawLine(QPointF(3.5, 14.5), QPointF(20.5, 14.5))
@@ -453,7 +492,7 @@ _ICONS.update({
     "plus": _plus, "doc_add": _doc_add, "import": _import, "export": _export, "duplicate": _duplicate,
     "trash": _trash, "lock": _lock, "unlock": _unlock, "undo": _undo, "redo": _redo, "row_add": _row_add,
     "child_add": _child_add, "row_remove": _remove_row, "up": _up, "down": _down, "image": _image,
-    "drawing": _drawing, "expand": _expand, "collapse": _collapse, "brush": _brush, "columns": _columns,
+    "drawing": _drawing, "expand": _expand, "collapse": _collapse, "brush": _brush, "columns": _columns, "bucket": _bucket, "col_eye": _col_eye,
     "table": _table, "filter": _filter, "rate": _rate,
 })
 
@@ -495,6 +534,39 @@ def _grip(p, c):            # 작업 표시줄 손잡이
             p.drawEllipse(QPointF(x, y), 1.2, 1.2)
 
 
+def _grip_h(p, c):          # 패널 손잡이 (가로 점 두 줄)
+    p.setBrush(QColor(c)); p.setPen(Qt.NoPen)
+    for x in (5, 9.5, 14, 18.5):
+        for y in (9.5, 14.5):
+            p.drawEllipse(QPointF(x, y), 1.3, 1.3)
+
+
+def _fold_r(p, c):          # » 아이콘으로 접기
+    for dx in (0, 6):
+        path = QPainterPath(); path.moveTo(5 + dx, 6); path.lineTo(11 + dx, 12); path.lineTo(5 + dx, 18)
+        p.drawPath(path)
+
+
+def _fold_l(p, c):          # « 펼치기
+    for dx in (0, 6):
+        path = QPainterPath(); path.moveTo(13 + dx, 6); path.lineTo(7 + dx, 12); path.lineTo(13 + dx, 18)
+        p.drawPath(path)
+
+
+def _expand_ws(p, c):       # 작업 영역 넓게 (네 모서리 바깥 화살표)
+    for (x, y, dx, dy) in ((4, 4, 1, 1), (20, 4, -1, 1), (4, 20, 1, -1), (20, 20, -1, -1)):
+        path = QPainterPath(); path.moveTo(x + 5 * dx, y); path.lineTo(x, y); path.lineTo(x, y + 5 * dy)
+        p.drawPath(path)
+        p.drawLine(QPointF(x, y), QPointF(x + 5 * dx, y + 5 * dy))
+
+
+def _shrink(p, c):          # 원래대로 (안쪽 화살표)
+    for (x, y, dx, dy) in ((10, 10, -1, -1), (14, 10, 1, -1), (10, 14, -1, 1), (14, 14, 1, 1)):
+        path = QPainterPath(); path.moveTo(x + 4 * dx, y); path.lineTo(x, y); path.lineTo(x, y + 4 * dy)
+        p.drawPath(path)
+        p.drawLine(QPointF(x, y), QPointF(x + 6 * dx, y + 6 * dy))
+
+
 def _panel_right(p, c):     # 패널 보이기/숨기기
     p.drawRoundedRect(QRectF(3.5, 4.5, 17, 15), 2, 2)
     p.drawLine(QPointF(14.5, 4.5), QPointF(14.5, 19.5))
@@ -506,3 +578,4 @@ def _close_small(p, c):
 
 _ICONS.update({"history": _history, "info": _info, "layers": _layers, "sliders": _sliders, "grip": _grip,
                "panel": _panel_right, "x": _close_small})
+_ICONS.update({"grip_h": _grip_h, "fold_r": _fold_r, "fold_l": _fold_l, "expand_ws": _expand_ws, "shrink": _shrink})

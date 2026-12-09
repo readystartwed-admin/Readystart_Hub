@@ -31,6 +31,8 @@ class Supabase:
         self.refresh_token: str | None = None
         self.expires_at = 0.0
         self.user_id: str | None = None
+        self.on_tokens = None          # 토큰이 바뀔 때 호출 (공용 세션 파일 갱신)
+        self.shared_refresh = None     # 다른 앱이 더 새 토큰으로 바꿔 놓았으면 그것을 돌려줌
 
     # 저수준 -----------------------------------------------------------------
     def _req(self, method: str, path: str, body=None, auth=True, headers=None):
@@ -64,18 +66,35 @@ class Supabase:
     def _ensure_fresh(self):
         if self.refresh_token and time.time() > self.expires_at - 60:
             tok, self.access_token = self.access_token, None
-            try:
-                self._store(self._req("POST", "/auth/v1/token?grant_type=refresh_token",
-                                      {"refresh_token": self.refresh_token}, auth=False))
-            except CloudError:
-                self.access_token = tok
-                raise
+            cands = [self.refresh_token]
+            shared = self.shared_refresh() if self.shared_refresh else None
+            if shared and shared != self.refresh_token:
+                cands.insert(0, shared)      # 다른 앱이 먼저 갱신했으면 그 토큰부터
+            err = None
+            for rt in cands:
+                try:
+                    self._store(self._req("POST", "/auth/v1/token?grant_type=refresh_token",
+                                          {"refresh_token": rt}, auth=False))
+                    return
+                except CloudError as e:
+                    err = e
+                    if e.offline:
+                        break
+            self.access_token = tok
+            raise err
+
+    def restore(self, refresh_token: str):
+        """저장된 로그인 유지 토큰으로 로그인 상태를 이어받는다."""
+        self._store(self._req("POST", "/auth/v1/token?grant_type=refresh_token",
+                              {"refresh_token": refresh_token}, auth=False))
 
     def _store(self, j):
         self.access_token = j["access_token"]
         self.refresh_token = j.get("refresh_token")
         self.expires_at = time.time() + int(j.get("expires_in", 3600))
         self.user_id = j["user"]["id"]
+        if self.on_tokens:
+            self.on_tokens(self.user_id, self.refresh_token)
 
     # Auth ------------------------------------------------------------------
     def sign_in(self, email: str, password: str):
