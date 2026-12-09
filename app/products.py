@@ -32,6 +32,9 @@ class Product:
     category: str = "업무"
     art: str = "art_nexus.jpg"
     icon: str = ""          # 그림 아이콘(있으면 두 글자 타일 대신 사용)
+    login_art: str = ""     # 로그인 · 가입 화면 그림 (없으면 art)
+    hero_art: str = ""      # 홈 화면 큰 그림 (없으면 art)
+    update_art: str = ""    # 업데이트 창 그림 (없으면 art)
     credits: list[str] = field(default_factory=list)
 
 
@@ -40,7 +43,8 @@ NEXUS = Product(
     summary="모든 업무 데이터의 중심지",
     desc="모든 업무 데이터를 하나의 공간에서 관리하세요.",
     tag="v", asset="Nexus_Setup_v", appid="{7C6B9E21-4F3A-4B8E-9D5C-2A1E6F0B3D47}", exe="Nexus.exe",
-    art="art_nexus.jpg", icon="app.png",
+    art="art_nexus.jpg", icon="app.png", login_art="art_nexus_login.jpg", hero_art="art_nexus_hero.jpg",
+    update_art="art_nexus_update.jpg",
     credits=["BOM 구성", "원자재 단가", "KS / ISO 규격", "업체 리스트", "전자 문서", "계산 양식",
              "구글 캘린더 일정", "온라인 회원 관리", "하나은행 환율 연동", "엑셀 가져오기 · 내보내기",
              "도면(DWG · PDF) 개체 삽입"],
@@ -51,7 +55,8 @@ HUB = Product(
     summary="모든 앱을 한곳에서",
     desc="Nexus 앱을 설치하고, 업데이트하고, 실행하는 런처입니다.",
     tag="hub-v", asset="ReadystartHub_Setup_v", appid="{3F1D2C88-6B0A-4E5F-A7C1-8D9E2B4F6A10}", exe="ReadystartHub.exe",
-    category="시스템", art="art_hub.jpg", icon="hub.png",
+    category="시스템", art="art_hub.jpg", icon="hub.png", login_art="art_hub_login.jpg",
+    hero_art="art_hub_hero.jpg", update_art="art_hub_4.jpg",
     credits=["앱 설치 · 업데이트 · 실행", "온라인 회원 로그인", "새 버전 알림"],
 )
 

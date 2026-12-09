@@ -164,7 +164,7 @@ class LoginWindow(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = QRectF(self.rect())
-        pm = art(self.product.art)
+        pm = art(self.product.login_art or self.product.art)
         if not hasattr(self, "_blur") or self._blur[0] is not pm:
             small = pm.scaled(max(8, pm.width() // 28), max(8, pm.height() // 28), Qt.KeepAspectRatio,
                               Qt.SmoothTransformation)

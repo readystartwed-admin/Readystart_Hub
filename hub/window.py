@@ -79,7 +79,7 @@ class Model:
 
 
 # 앱 목록 아래를 채우는 그림 (나중에 실제 콘텐츠로 바꿀 자리). (그림 이름, 세로 기준 위치)
-GALLERY = [("gallery_1.jpg", 0.2), ("gallery_2.jpg", 0.25), ("gallery_3.jpg", 0.2)]
+GALLERY = [("art_hub_login.jpg", 0.25), ("art_hub_hero.jpg", 0.3), ("art_hub_4.jpg", 0.3)]
 
 
 # 카드 -----------------------------------------------------------------------
@@ -606,7 +606,7 @@ class HubWindow(QMainWindow):
         k = theme.tokens
         v = self.home_v
         _clear(v)
-        hero = ArtView(HUB.art, radius=12, fx=0.5, fy=0.12, shade=170)
+        hero = ArtView(HUB.hero_art or HUB.art, radius=12, fx=0.5, fy=0.25, shade=170)
         hero.setFixedHeight(230)
         hl = QVBoxLayout(hero)
         hl.setContentsMargins(34, 30, 34, 28)

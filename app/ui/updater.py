@@ -20,7 +20,7 @@ class UpdateDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        hero = ArtView(pr.art, fx=0.5, fy=0.12, shade=190)
+        hero = ArtView(pr.update_art or pr.art, fx=0.5, fy=0.25, shade=190)
         hero.setFixedHeight(150)
         hl = QHBoxLayout(hero)
         hl.setContentsMargins(28, 0, 28, 0)
