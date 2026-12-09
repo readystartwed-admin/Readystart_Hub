@@ -289,3 +289,170 @@ _ICONS = {
     "more": _more, "desktop": _desktop, "logout": _logout, "sun": _sun, "moon": _moon, "download": _download,
     "check": _check, "close": _close, "cloud": _cloud, "user": _user, "folder": _folder, "external": _external,
 }
+
+
+# BOM 화면용 (Spectrum 워크플로 아이콘 느낌: 단색 선, 둥근 끝) -------------------------
+def _plus(p, c):
+    p.drawLine(QPointF(12, 5), QPointF(12, 19)); p.drawLine(QPointF(5, 12), QPointF(19, 12))
+
+
+def _doc_add(p, c):
+    path = QPainterPath()
+    path.moveTo(13, 20); path.lineTo(5.5, 20); path.lineTo(5.5, 4); path.lineTo(13, 4); path.lineTo(17.5, 8.5)
+    path.lineTo(17.5, 12)
+    p.drawPath(path)
+    q = QPainterPath(); q.moveTo(13, 4); q.lineTo(13, 8.5); q.lineTo(17.5, 8.5); p.drawPath(q)
+    p.drawLine(QPointF(18, 14.5), QPointF(18, 21)); p.drawLine(QPointF(14.75, 17.75), QPointF(21.25, 17.75))
+
+
+def _import(p, c):          # 상자 안으로 들어오는 화살표
+    path = QPainterPath(); path.moveTo(4, 13); path.lineTo(4, 19.5); path.lineTo(20, 19.5); path.lineTo(20, 13)
+    p.drawPath(path)
+    p.drawLine(QPointF(12, 3.5), QPointF(12, 14))
+    p.drawLine(QPointF(12, 14), QPointF(8, 10)); p.drawLine(QPointF(12, 14), QPointF(16, 10))
+
+
+def _export(p, c):          # 상자 밖으로 나가는 화살표
+    path = QPainterPath(); path.moveTo(4, 13); path.lineTo(4, 19.5); path.lineTo(20, 19.5); path.lineTo(20, 13)
+    p.drawPath(path)
+    p.drawLine(QPointF(12, 15), QPointF(12, 4))
+    p.drawLine(QPointF(12, 4), QPointF(8, 8)); p.drawLine(QPointF(12, 4), QPointF(16, 8))
+
+
+def _duplicate(p, c):
+    p.drawRoundedRect(QRectF(8.5, 8.5, 11.5, 11.5), 2, 2)
+    path = QPainterPath(); path.moveTo(15.5, 8.5); path.lineTo(15.5, 6); path.quadTo(15.5, 4, 13.5, 4)
+    path.lineTo(6, 4); path.quadTo(4, 4, 4, 6); path.lineTo(4, 13.5); path.quadTo(4, 15.5, 6, 15.5); path.lineTo(8.5, 15.5)
+    p.drawPath(path)
+    p.drawLine(QPointF(14.25, 11.5), QPointF(14.25, 17)); p.drawLine(QPointF(11.5, 14.25), QPointF(17, 14.25))
+
+
+def _trash(p, c):
+    p.drawLine(QPointF(4.5, 6.5), QPointF(19.5, 6.5))
+    path = QPainterPath(); path.moveTo(9, 6.5); path.lineTo(9.5, 4); path.lineTo(14.5, 4); path.lineTo(15, 6.5)
+    p.drawPath(path)
+    q = QPainterPath(); q.moveTo(6.5, 6.5); q.lineTo(7.5, 20); q.lineTo(16.5, 20); q.lineTo(17.5, 6.5)
+    p.drawPath(q)
+    p.drawLine(QPointF(10, 10), QPointF(10.3, 16.5)); p.drawLine(QPointF(14, 10), QPointF(13.7, 16.5))
+
+
+def _restore(p, c):         # 휴지통 + 되돌림 화살표
+    _trash(p, c)
+    p.setPen(_pen(c, 1.5))
+
+
+def _lock(p, c):
+    p.drawRoundedRect(QRectF(5.5, 10.5, 13, 10), 2, 2)
+    p.drawArc(QRectF(8, 4, 8, 10), 0, 180 * 16)
+    p.drawLine(QPointF(8, 9), QPointF(8, 10.5)); p.drawLine(QPointF(16, 9), QPointF(16, 10.5))
+    p.setPen(Qt.NoPen); p.setBrush(QColor(c)); p.drawEllipse(QPointF(12, 15.5), 1.4, 1.4)
+
+
+def _unlock(p, c):
+    p.drawRoundedRect(QRectF(5.5, 10.5, 13, 10), 2, 2)
+    p.drawArc(QRectF(12, 3, 8, 10), 0, 180 * 16)
+    p.drawLine(QPointF(20, 8), QPointF(20, 9.5))
+    p.setPen(Qt.NoPen); p.setBrush(QColor(c)); p.drawEllipse(QPointF(12, 15.5), 1.4, 1.4)
+
+
+def _undo(p, c):
+    path = QPainterPath(); path.moveTo(8, 8.5); path.lineTo(14, 8.5); path.cubicTo(21, 8.5, 21, 19, 14, 19)
+    path.lineTo(7, 19)
+    p.drawPath(path)
+    p.drawLine(QPointF(8, 8.5), QPointF(11.5, 5)); p.drawLine(QPointF(8, 8.5), QPointF(11.5, 12))
+
+
+def _redo(p, c):
+    p.save(); p.translate(24, 0); p.scale(-1, 1); _undo(p, c); p.restore()
+
+
+def _row_add(p, c):         # 표 행 + 더하기
+    p.drawRoundedRect(QRectF(3.5, 5, 17, 5.5), 1.5, 1.5)
+    p.drawLine(QPointF(12, 13.5), QPointF(12, 20.5)); p.drawLine(QPointF(8.5, 17), QPointF(15.5, 17))
+
+
+def _child_add(p, c):       # 아래로 꺾인 연결선 + 더하기 (하위)
+    p.drawRoundedRect(QRectF(3.5, 3.5, 9, 5.5), 1.5, 1.5)
+    path = QPainterPath(); path.moveTo(7, 9); path.lineTo(7, 16.5); path.lineTo(11, 16.5)
+    p.drawPath(path)
+    p.drawLine(QPointF(17, 13), QPointF(17, 20)); p.drawLine(QPointF(13.5, 16.5), QPointF(20.5, 16.5))
+
+
+def _remove_row(p, c):
+    p.drawRoundedRect(QRectF(3.5, 5, 17, 5.5), 1.5, 1.5)
+    p.drawLine(QPointF(8.5, 17), QPointF(15.5, 17))
+
+
+def _up(p, c):
+    p.drawLine(QPointF(12, 19.5), QPointF(12, 5)); p.drawLine(QPointF(12, 5), QPointF(6.5, 10.5))
+    p.drawLine(QPointF(12, 5), QPointF(17.5, 10.5))
+
+
+def _down(p, c):
+    p.save(); p.translate(0, 24); p.scale(1, -1); _up(p, c); p.restore()
+
+
+def _image(p, c):
+    p.drawRoundedRect(QRectF(3.5, 5, 17, 14), 2, 2)
+    p.drawEllipse(QPointF(8.5, 9.5), 1.6, 1.6)
+    path = QPainterPath(); path.moveTo(4, 17); path.lineTo(9.5, 12.5); path.lineTo(13, 15.5); path.lineTo(15.5, 13)
+    path.lineTo(20, 16.5)
+    p.drawPath(path)
+
+
+def _drawing(p, c):         # 도면: 삼각자 + 선
+    p.drawRoundedRect(QRectF(3.5, 3.5, 17, 17), 2, 2)
+    path = QPainterPath(); path.moveTo(7, 17); path.lineTo(7, 7); path.lineTo(17, 17); path.closeSubpath()
+    p.drawPath(path)
+    p.drawLine(QPointF(9.5, 14.5), QPointF(9.5, 12.5))
+
+
+def _expand(p, c):
+    p.drawLine(QPointF(7, 9.5), QPointF(12, 14.5)); p.drawLine(QPointF(12, 14.5), QPointF(17, 9.5))
+    p.drawLine(QPointF(5, 19.5), QPointF(19, 19.5)); p.drawLine(QPointF(5, 4.5), QPointF(19, 4.5))
+
+
+def _collapse(p, c):
+    p.drawLine(QPointF(7, 14.5), QPointF(12, 9.5)); p.drawLine(QPointF(12, 9.5), QPointF(17, 14.5))
+    p.drawLine(QPointF(5, 19.5), QPointF(19, 19.5)); p.drawLine(QPointF(5, 4.5), QPointF(19, 4.5))
+
+
+def _brush(p, c):           # FINISH(표면처리) = 붓
+    path = QPainterPath(); path.moveTo(19.5, 4.5); path.lineTo(11, 13)
+    p.drawPath(path)
+    q = QPainterPath(); q.moveTo(10.5, 12); q.cubicTo(7, 12, 6.5, 15, 6.5, 16.5); q.cubicTo(6.5, 18.5, 5.5, 19.5, 4, 19.5)
+    q.cubicTo(8, 20.5, 12.5, 19, 12, 14); q.closeSubpath()
+    p.drawPath(q)
+
+
+def _columns(p, c):
+    p.drawRoundedRect(QRectF(3.5, 4.5, 17, 15), 2, 2)
+    p.drawLine(QPointF(9.2, 4.5), QPointF(9.2, 19.5)); p.drawLine(QPointF(14.8, 4.5), QPointF(14.8, 19.5))
+
+
+def _table(p, c):
+    p.drawRoundedRect(QRectF(3.5, 4.5, 17, 15), 2, 2)
+    p.drawLine(QPointF(3.5, 9.5), QPointF(20.5, 9.5)); p.drawLine(QPointF(3.5, 14.5), QPointF(20.5, 14.5))
+    p.drawLine(QPointF(10, 4.5), QPointF(10, 19.5))
+
+
+def _filter(p, c):
+    path = QPainterPath(); path.moveTo(4, 5); path.lineTo(20, 5); path.lineTo(14, 12.5); path.lineTo(14, 19)
+    path.lineTo(10, 17); path.lineTo(10, 12.5); path.closeSubpath()
+    p.drawPath(path)
+
+
+def _rate(p, c):            # 환율 = 양방향 화살표
+    p.drawLine(QPointF(4, 8.5), QPointF(19, 8.5)); p.drawLine(QPointF(19, 8.5), QPointF(15.5, 5))
+    p.drawLine(QPointF(19, 8.5), QPointF(15.5, 12))
+    p.drawLine(QPointF(20, 15.5), QPointF(5, 15.5)); p.drawLine(QPointF(5, 15.5), QPointF(8.5, 12))
+    p.drawLine(QPointF(5, 15.5), QPointF(8.5, 19))
+
+
+_ICONS.update({
+    "plus": _plus, "doc_add": _doc_add, "import": _import, "export": _export, "duplicate": _duplicate,
+    "trash": _trash, "lock": _lock, "unlock": _unlock, "undo": _undo, "redo": _redo, "row_add": _row_add,
+    "child_add": _child_add, "row_remove": _remove_row, "up": _up, "down": _down, "image": _image,
+    "drawing": _drawing, "expand": _expand, "collapse": _collapse, "brush": _brush, "columns": _columns,
+    "table": _table, "filter": _filter, "rate": _rate,
+})
