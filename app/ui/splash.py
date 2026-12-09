@@ -1,74 +1,146 @@
-"""실행 시 로딩 화면."""
+"""실행 시 로딩 화면 (Adobe 앱 스플래시 구성).
+
+왼쪽: 진한 패널(앱 타일, 앱 이름, 저작권, 작품 정보, 진행 상태, 크레딧, 아래쪽 Hub 표시)
+오른쪽: 큰 아트워크
+"""
 from __future__ import annotations
 
+from datetime import date
 from typing import Callable
 
 from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QGuiApplication, QPainter
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen, QTextOption
+from PySide6.QtWidgets import QWidget
 
-from .brand import GATE_TEXT, TAGLINE, GlowLogo, ProgressLine, Wordmark, paint_gate_background
+from .. import theme
+from .brand import logo_pixmap
+from .spectrum import art, paint_cover, paint_product
+
+W, H = 780, 480
+PANEL = 318
+
+
+def _panel_color(tile_bg: str) -> QColor:
+    c = QColor(tile_bg)
+    return c.lighter(118) if c.lightness() < 40 else c
 
 
 class Splash(QWidget):
-    def __init__(self, version: str = ""):
+    def __init__(self, version: str = "", product=None):
         super().__init__(None, Qt.SplashScreen | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setFixedSize(600, 420)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(40, 48, 40, 34)
-        lay.setSpacing(0)
-        lay.addStretch(1)
-        logo = GlowLogo(104)
-        lay.addWidget(logo, 0, Qt.AlignHCenter)
-        lay.addSpacing(22)
-        lay.addWidget(Wordmark(46), 0, Qt.AlignHCenter)
-        lay.addSpacing(6)
-        tag = QLabel(TAGLINE)
-        tag.setStyleSheet("color:#bcd3dc; font-size:10.5pt; background:transparent; letter-spacing:1px;")
-        lay.addWidget(tag, 0, Qt.AlignHCenter)
-        lay.addSpacing(34)
-        self.bar = ProgressLine(280)
-        lay.addWidget(self.bar, 0, Qt.AlignHCenter)
-        lay.addSpacing(10)
-        self.msg = QLabel("불러오는 중…")
-        self.msg.setStyleSheet(f"color:{GATE_TEXT}; font-size:9pt; background:transparent;")
-        lay.addWidget(self.msg, 0, Qt.AlignHCenter)
-        lay.addStretch(1)
-        self.ver = QLabel(f"v{version}" if version else "")
-        self.ver.setStyleSheet("color:rgba(234,246,251,.45); font-size:8pt; background:transparent;")
-        lay.addWidget(self.ver, 0, Qt.AlignRight)
+        if product is None:
+            from ..products import NEXUS as product
+        self.product, self.version = product, version
+        self.status = "시작하는 중…"
+        self.progress = 0.0
+        self.setFixedSize(W, H)
+        self.setWindowTitle(product.name)
         scr = QGuiApplication.primaryScreen().availableGeometry()
         self.move(scr.center() - self.rect().center())
+        self._logo = logo_pixmap(18)
+        self.setWindowOpacity(0.0)
+        self._fade = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=260)
+        self._fade.valueChanged.connect(self.setWindowOpacity)
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fade.start()
+
+    # 그리기 ---------------------------------------------------------------
     def paintEvent(self, e):
         p = QPainter(self)
-        paint_gate_background(self, p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius=20)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        pr = self.product
+        fg = QColor(pr.tile_fg)
+        # 오른쪽 아트워크 + 왼쪽 패널
+        paint_cover(p, art(pr.art), QRectF(PANEL, 0, W - PANEL, H), fx=0.62)
+        p.fillRect(QRectF(0, 0, PANEL, H), _panel_color(pr.tile_bg))
+        x, wtxt = 30, PANEL - 56
+        # 앱 타일 + 이름
+        paint_product(p, QRectF(x, 30, 56, 56), pr, outline=True)
+        p.setFont(theme.brand_font(25, bold=False))
+        p.setPen(fg)
+        p.drawText(QRectF(x, 98, wtxt, 34), Qt.AlignLeft | Qt.AlignVCenter, pr.name)
+        # 저작권 / 작품 정보
+        small = QFont(theme.UI_FONT)
+        small.setFamilies([theme.LATIN_FONT, theme.UI_FONT])
+        small.setPixelSize(10)
+        p.setFont(small)
+        soft = QColor(255, 255, 255, 200)
+        dim = QColor(255, 255, 255, 150)
+        y = 142
+        p.setPen(soft)
+        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, f"© 2026-{date.today().year} Nexus. All rights reserved."
+                   if date.today().year > 2026 else "© 2026 Nexus. All rights reserved.")
+        y += 26
+        bold = QFont(small)
+        bold.setBold(True)
+        p.setFont(bold)
+        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, "Nexus Design 의 작품")
+        y += 15
+        p.setFont(small)
+        p.setPen(dim)
+        opt = QTextOption()
+        opt.setWrapMode(QTextOption.WordWrap)
+        p.drawText(QRectF(x, y, wtxt, 30), f"자세한 내용 및 고지 사항은 {pr.name} 정보 화면에서 확인하십시오.", opt)
+        # 진행 상태
+        y += 42
+        p.setPen(soft)
+        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, self.status)
+        # 크레딧
+        y += 26
+        p.setPen(dim)
+        p.drawText(QRectF(x, y, wtxt, H - y - 60), ", ".join(pr.credits) + " …", opt)
+        # 아래쪽: Nexus Hub 표시 + 버전
+        p.drawPixmap(x, H - 40, self._logo)
+        f = QFont(theme.LATIN_FONT)
+        f.setPixelSize(12)
+        p.setFont(f)
+        p.setPen(soft)
+        p.drawText(QRectF(x + 26, H - 42, 160, 22), Qt.AlignLeft | Qt.AlignVCenter, "Nexus Hub")
+        if self.version:
+            p.setPen(dim)
+            p.drawText(QRectF(PANEL - 120, H - 42, 94, 22), Qt.AlignRight | Qt.AlignVCenter, f"v{self.version}")
+        # 진행 막대 (패널 아래쪽 가장자리의 얇은 선)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 25))
+        p.drawRect(QRectF(0, H - 3, PANEL, 3))
+        p.setBrush(fg)
+        p.drawRect(QRectF(0, H - 3, PANEL * self.progress, 3))
+        # 테두리
+        p.setPen(QPen(QColor(0, 0, 0, 120), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5))
 
+    def set_status(self, text: str):
+        self.status = text
+        self.repaint()
+
+    # 진행 ---------------------------------------------------------------
     def run(self, steps: list[tuple[str, Callable]], done: Callable, min_ms=2000):
-        """steps 를 차례로 실행하면서 진행 막대를 채운다. 모두 끝나면 done() 호출."""
+        """steps 를 차례로 실행하면서 진행 막대를 채운다. 모두 끝나면 done(err) 호출."""
         self._steps, self._done, self._i = list(steps), done, 0
         self._anim_done = False
         self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=min_ms)
         self._anim.setEasingCurve(QEasingCurve.InOutCubic)
         self._anim.valueChanged.connect(self._on_value)
         self._anim.finished.connect(self._on_anim_done)
-        self._limit = 0.0
         self._anim.start()
-        QTimer.singleShot(150, self._next)
+        QTimer.singleShot(200, self._next)
 
     def _on_value(self, v):
         n = max(1, len(self._steps))
         cap = (self._i + 1) / n       # 아직 끝나지 않은 단계 이상으로는 채우지 않음
-        self.bar.setValue(min(v, cap))
+        self.progress = min(v, cap)
+        self.update()
 
     def _next(self):
         if self._i >= len(self._steps):
             self._finish()
             return
         text, fn = self._steps[self._i]
-        self.msg.setText(text)
-        self.repaint()
+        self.set_status(text)
         try:
             fn()
         except Exception as ex:      # 오류는 done 쪽에서 처리하도록 넘긴다
@@ -92,6 +164,6 @@ class Splash(QWidget):
             return
         self._fired = True
         self._anim.stop()
-        self.bar.setValue(1.0)
-        self.msg.setText("완료" if err is None else "오류가 발생했습니다")
+        self.progress = 1.0
+        self.set_status("준비 완료" if err is None else "오류가 발생했습니다")
         QTimer.singleShot(250, lambda: self._done(err))

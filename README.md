@@ -1,4 +1,12 @@
-# 업무 통합 관리 (WorkManager)
+# Nexus · Nexus Hub
+
+- **Nexus** (`main.py`, `app/`): 업무 통합 관리 프로그램 (BOM 등). 버전: `app/version.py`
+- **Nexus Hub** (`hub_main.py`, `hub/`): Creative Cloud 데스크탑 같은 런처. Nexus 계정으로 로그인 → 앱 설치·업데이트·실행. 버전: `hub/version.py`
+- 앱 목록: `app/products.py` (새 앱을 추가하면 Hub 에 카드가 생김)
+- 디자인: Adobe Spectrum 2 규칙 (`app/theme.py`, `app/ui/spectrum.py`, `app/ui/icons.py`), 아트워크는 `tools/make_art.py` 로 생성
+- `main` 에 push 하면 GitHub Actions 가 `Nexus_Setup_v*.exe`(태그 `v*`) 와 `NexusHub_Setup_v*.exe`(태그 `hub-v*`) 를 Release 에 올림.
+  Hub 와 Nexus 의 업데이트 확인은 이 Release 목록을 읽는다.
+
 
 현재 버전과 변경 내역은 app/version.py (프로그램의 도움말 > 업데이트 정보) 참고.
 

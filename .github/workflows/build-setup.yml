@@ -1,4 +1,7 @@
-# Windows 에서 exe + Setup.exe 를 만들어 Release 에 올린다.
+# Windows 에서 Nexus · Nexus Hub 의 exe + Setup.exe 를 만들어 Release 에 올린다.
+#  - Nexus      → 태그 v{버전}      (app/version.py)
+#  - Nexus Hub  → 태그 hub-v{버전}  (hub/version.py)
+# Hub 와 Nexus 안의 업데이트 확인은 이 Release 목록을 읽는다.
 name: Build Setup.exe
 on:
   push:
@@ -21,28 +24,49 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
       - name: Build exe (PyInstaller)
-        run: python -m PyInstaller --noconfirm --clean Nexus.spec
-      - name: Read version
+        run: |
+          python -m PyInstaller --noconfirm --clean Nexus.spec
+          python -m PyInstaller --noconfirm --clean NexusHub.spec
+      - name: Read versions and release notes
         id: ver
         shell: pwsh
         run: |
           $v = python -c "from app.version import VERSION; print(VERSION)"
+          $h = python -c "from hub.version import VERSION; print(VERSION)"
           "version=$v" >> $env:GITHUB_OUTPUT
-      - name: Install Inno Setup (if missing)
+          "hub=$h" >> $env:GITHUB_OUTPUT
+          python -c "from app.version import CHANGELOG as C; open('dist/notes_nexus.md','w',encoding='utf-8').write(chr(10).join('- '+n for n in C[0][2]))"
+          python -c "from hub.version import CHANGELOG as C; open('dist/notes_hub.md','w',encoding='utf-8').write(chr(10).join('- '+n for n in C[0][2]))"
+      - name: Install latest Inno Setup (dark style needs 6.7+)
         shell: pwsh
         run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          choco upgrade innosetup -y --no-progress
+          (Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe").VersionInfo.ProductVersion
       - name: Build Setup.exe (Inno Setup)
         shell: pwsh
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.version }}" installer\Nexus.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.hub }}" installer\NexusHub.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: Nexus_Setup_v${{ steps.ver.outputs.version }}
-          path: dist/Nexus_Setup_v${{ steps.ver.outputs.version }}.exe
-      - name: Publish release
+          name: Setup_files
+          path: |
+            dist/Nexus_Setup_v${{ steps.ver.outputs.version }}.exe
+            dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe
+      - name: Publish Nexus release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: Nexus v${{ steps.ver.outputs.version }}
+          body_path: dist/notes_nexus.md
           files: dist/Nexus_Setup_v${{ steps.ver.outputs.version }}.exe
+      - name: Publish Nexus Hub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hub-v${{ steps.ver.outputs.hub }}
+          name: Nexus Hub v${{ steps.ver.outputs.hub }}
+          body_path: dist/notes_hub.md
+          make_latest: "false"
+          files: dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe

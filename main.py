@@ -17,6 +17,7 @@ class App:
         self.conn = None
         self.main = None
         self.login = None
+        self.update = None
         theme.apply(qapp, read_theme(QSettings("WorkManager", "WorkManager")))
         self.splash = Splash(VERSION)
         self.splash.show()
@@ -25,7 +26,8 @@ class App:
             ("데이터베이스 연결 중…", self._connect),
             ("계정 정보 확인 중…", self._accounts),
             ("작업 공간 준비 중…", self._preload),
-        ], self._loaded, min_ms=2200)
+            ("업데이트 확인 중…", self._check_update),
+        ], self._loaded, min_ms=2400)
 
     def _connect(self):
         from app import db
@@ -38,6 +40,16 @@ class App:
 
     def _preload(self):
         import app.main_window  # noqa: F401  (BOM 화면 모듈 미리 불러오기)
+
+    def _check_update(self):
+        from app import updates
+        from app.products import NEXUS
+        try:
+            rel = updates.latest(NEXUS)
+        except Exception:          # 인터넷이 안 되면 건너뜀
+            return
+        if rel and updates.is_newer(rel.version, VERSION):
+            self.update = rel
 
     def _loaded(self, err):
         if err is not None:
@@ -53,10 +65,14 @@ class App:
 
     def _on_login(self, user):
         from app.main_window import MainWindow
-        self.main = MainWindow(self.conn, user, self.accounts)
+        self.main = MainWindow(self.conn, user, self.accounts, self.update)
         self.main.logout_requested.connect(self._on_logout)
         self.main.show()
         self.login.hide()
+        if self.update and not getattr(self, "_update_shown", False):
+            self._update_shown = True
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(700, lambda: self.main and self.main.open_update(self.update))
 
     def _on_logout(self):
         self.accounts.logout()

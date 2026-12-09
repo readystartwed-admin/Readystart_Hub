@@ -1,0 +1,92 @@
+"""앱 설치 / 업데이트 / 제거 작업 (다운로드 → 조용히 설치 → 상태 갱신)."""
+from __future__ import annotations
+
+from PySide6.QtCore import QObject, QProcess, Signal
+
+from app import updates
+from app.products import Product
+
+
+class Job(QObject):
+    """한 앱의 설치(또는 업데이트) 작업."""
+    changed = Signal()            # 진행률/상태가 바뀜
+    finished = Signal(bool, str)  # 성공 여부, 메시지
+
+    def __init__(self, product: Product, rel: updates.Release | None = None, uninstall=False, parent=None):
+        super().__init__(parent)
+        self.product, self.rel, self.uninstall = product, rel, uninstall
+        self.phase = "wait"       # download / install / remove / done / failed
+        self.got = self.total = 0
+        self.dl = None
+        self.proc = None
+
+    @property
+    def percent(self) -> int | None:
+        if self.phase == "download" and self.total:
+            return int(self.got * 100 / self.total)
+        return None
+
+    def label(self) -> str:
+        if self.phase == "download":
+            p = self.percent
+            return f"다운로드 중 ({p}%)" if p is not None else "다운로드 중…"
+        if self.phase == "install":
+            return "설치 중…"
+        if self.phase == "remove":
+            return "제거 중…"
+        return "대기 중…"
+
+    def start(self):
+        if self.uninstall:
+            cmd = updates.uninstall_cmd(self.product)
+            if not cmd:
+                self._end(False, "제거 정보를 찾을 수 없습니다.")
+                return
+            self.phase = "remove"
+            self._run(cmd)
+            return
+        self.phase = "download"
+        self.changed.emit()
+        self.dl = updates.Downloader(self.rel, self)
+        self.dl.progress.connect(self._on_progress)
+        self.dl.done.connect(self._on_downloaded)
+        self.dl.failed.connect(lambda m: self._end(False, m or "취소했습니다."))
+        self.dl.start()
+
+    def cancel(self):
+        if self.dl and self.dl.isRunning():
+            self.dl.cancel()
+
+    def can_cancel(self) -> bool:
+        return self.phase == "download"
+
+    def _on_progress(self, got, total):
+        self.got, self.total = got, total
+        self.changed.emit()
+
+    def _on_downloaded(self, path):
+        self.phase = "install"
+        self.changed.emit()
+        self._run([path, *updates.setup_args()])
+
+    def _run(self, cmd):
+        self.changed.emit()
+        self.proc = QProcess(self)
+        self.proc.finished.connect(self._on_proc)
+        self.proc.errorOccurred.connect(lambda e: e == QProcess.FailedToStart and
+                                        self._end(False, "설치 프로그램을 실행하지 못했습니다."))
+        self.proc.start(cmd[0], cmd[1:])
+
+    def _on_proc(self, code, status):
+        if code == 0 and status == QProcess.NormalExit:
+            what = "제거했습니다." if self.uninstall else "설치했습니다."
+            self._end(True, f"{self.product.name}을(를) {what}")
+        else:
+            self._end(False, f"{'제거' if self.uninstall else '설치'}에 실패했습니다. (코드 {code})")
+
+    def _end(self, ok, msg):
+        if self.phase in ("done", "failed"):
+            return
+        self.phase = "done" if ok else "failed"
+        self.changed.emit()
+        self.finished.emit(ok, msg)

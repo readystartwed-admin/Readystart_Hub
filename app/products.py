@@ -1,0 +1,61 @@
+"""Hub 에서 관리하는 앱 목록 (앱 카탈로그).
+
+새 앱을 추가하려면 APPS 에 항목을 하나 더 넣는다.
+- tag: GitHub Release 태그 앞부분 (예: 'v' → v0.10.0, 'hub-v' → hub-v1.0.0)
+- asset: Release 에 올라간 설치 파일 이름 앞부분
+- appid: Inno Setup AppId (설치 여부·버전을 Windows 레지스트리에서 찾을 때 사용)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+REPO = "readystartwed-admin/WorkManager"
+
+
+@dataclass(frozen=True)
+class Product:
+    id: str
+    name: str
+    code: str               # 앱 타일에 들어가는 두 글자
+    tile_bg: str
+    tile_fg: str
+    summary: str
+    desc: str
+    tag: str
+    asset: str
+    appid: str
+    exe: str
+    category: str = "업무"
+    art: str = "art_nexus.jpg"
+    icon: str = ""          # 그림 아이콘(있으면 두 글자 타일 대신 사용)
+    credits: list[str] = field(default_factory=list)
+
+
+NEXUS = Product(
+    id="nexus", name="Nexus", code="Nx", tile_bg="#00202c", tile_fg="#5fd4ff",
+    summary="모든 업무 데이터의 중심지",
+    desc="BOM 구성, 단가·물성 관리, 계산 양식과 일정까지 업무 데이터를 한곳에서 관리합니다.",
+    tag="v", asset="Nexus_Setup_v", appid="{7C6B9E21-4F3A-4B8E-9D5C-2A1E6F0B3D47}", exe="Nexus.exe",
+    art="art_nexus.jpg",
+    credits=["BOM 구성", "원자재 단가", "물성표", "KS / ISO 규격", "업체 리스트", "전자 문서", "계산 양식",
+             "구글 캘린더 일정", "온라인 회원 관리", "하나은행 환율 연동", "엑셀 가져오기 · 내보내기",
+             "도면(DWG · PDF) 개체 삽입"],
+)
+
+HUB = Product(
+    id="hub", name="Nexus Hub", code="Hb", tile_bg="#1d0b2e", tile_fg="#ff8a5c",
+    summary="모든 앱을 한곳에서",
+    desc="Nexus 앱을 설치하고, 업데이트하고, 실행하는 런처입니다.",
+    tag="hub-v", asset="NexusHub_Setup_v", appid="{3F1D2C88-6B0A-4E5F-A7C1-8D9E2B4F6A10}", exe="NexusHub.exe",
+    category="시스템", art="art_hub.jpg", icon="hub.png",
+    credits=["앱 설치 · 업데이트 · 실행", "온라인 회원 로그인", "새 버전 알림"],
+)
+
+APPS = [NEXUS]   # Hub 의 '앱' 목록 (Hub 자신은 제외)
+
+
+def by_id(pid: str) -> Product | None:
+    for p in APPS + [HUB]:
+        if p.id == pid:
+            return p
+    return None

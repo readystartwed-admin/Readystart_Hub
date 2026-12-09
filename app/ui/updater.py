@@ -1,0 +1,114 @@
+"""업데이트 창 (Creative Cloud 업데이트 구성): 아트워크 머리, 새 버전 내용, 진행 막대."""
+from __future__ import annotations
+
+import subprocess
+
+from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout)
+
+from .. import theme, updates
+from .spectrum import AppTile, ArtView, ThinBar
+
+
+class UpdateDialog(QDialog):
+    def __init__(self, rel: updates.Release, current: str, parent=None):
+        super().__init__(parent)
+        self.rel = rel
+        pr = rel.product
+        self.setWindowTitle(f"{pr.name} 업데이트")
+        self.setFixedWidth(560)
+        k = theme.tokens
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        hero = ArtView(pr.art, fx=0.55, shade=190)
+        hero.setFixedHeight(150)
+        hl = QHBoxLayout(hero)
+        hl.setContentsMargins(28, 0, 28, 0)
+        hl.setSpacing(16)
+        hl.addWidget(AppTile(pr, 56, outline=True))
+        t = QLabel(f"<span style='font-size:17pt;font-weight:bold'>{pr.name} 업데이트</span><br>"
+                   f"<span style='font-size:10pt'>v{current}  →  <b>v{rel.version}</b></span>")
+        t.setStyleSheet("color:white;background:transparent;")
+        hl.addWidget(t, 1)
+        lay.addWidget(hero)
+
+        body = QVBoxLayout()
+        body.setContentsMargins(28, 20, 28, 22)
+        body.setSpacing(10)
+        self.head = QLabel("새 버전을 사용할 수 있습니다")
+        self.head.setFont(theme.brand_font(16))
+        body.addWidget(self.head)
+        sub = QLabel(f"{rel.date} 출시 · 설치 파일 {updates.mb(rel.size)} · 작업 중인 데이터는 그대로 유지됩니다.")
+        sub.setStyleSheet(f"color:{k['sub']};")
+        body.addWidget(sub)
+        notes = QTextBrowser()
+        items = "".join(f"<li style='margin:3px 0'>{n.lstrip('-• ').strip()}</li>"
+                        for n in rel.notes.splitlines() if n.strip()) or "<li>성능 및 안정성 개선</li>"
+        notes.setHtml(f"<ul style='margin-left:-14px;color:{k['mut']}'>{items}</ul>")
+        notes.setFixedHeight(150)
+        body.addWidget(notes)
+        self.bar = ThinBar()
+        self.bar.hide()
+        body.addWidget(self.bar)
+        self.state = QLabel()
+        self.state.setStyleSheet(f"color:{k['mut']};")
+        self.state.hide()
+        body.addWidget(self.state)
+        body.addSpacing(6)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.later = QPushButton("나중에")
+        self.later.clicked.connect(self.reject)
+        self.go = QPushButton("지금 업데이트")
+        self.go.setProperty("primary", True)
+        self.go.clicked.connect(self.start)
+        row.addWidget(self.later)
+        row.addWidget(self.go)
+        body.addLayout(row)
+        lay.addLayout(body)
+        self.dl = None
+
+    def start(self):
+        self.go.setEnabled(False)
+        self.later.setText("취소")
+        self.head.setText("업데이트 다운로드 중")
+        self.bar.show()
+        self.bar.setValue(None)
+        self.state.show()
+        self.state.setText("연결하는 중…")
+        self.dl = updates.Downloader(self.rel, self)
+        self.dl.progress.connect(self._progress)
+        self.dl.done.connect(self._install)
+        self.dl.failed.connect(self._failed)
+        self.dl.start()
+
+    def _progress(self, got, total):
+        if total:
+            self.bar.setValue(got / total)
+            self.state.setText(f"{int(got * 100 / total)}%   ·   {updates.mb(got)} / {updates.mb(total)}")
+        else:
+            self.state.setText(updates.mb(got))
+
+    def _failed(self, msg):
+        self.go.setEnabled(True)
+        self.go.setText("다시 시도")
+        self.later.setText("닫기")
+        self.bar.hide()
+        self.head.setText("업데이트하지 못했습니다" if msg else "업데이트를 취소했습니다")
+        self.state.setText(msg)
+
+    def _install(self, path):
+        self.bar.setValue(None)
+        self.head.setText("설치를 시작합니다")
+        self.state.setText(f"{self.rel.product.name}이(가) 잠시 닫혔다가 새 버전으로 다시 열립니다.")
+        QApplication.processEvents()
+        subprocess.Popen([path, *updates.setup_args(relaunch=True, silent=False)], close_fds=True)
+        app = QApplication.instance()
+        app.closeAllWindows()
+        app.quit()
+
+    def reject(self):
+        if self.dl and self.dl.isRunning():
+            self.dl.cancel()
+            self.dl.wait(3000)
+        super().reject()

@@ -1,0 +1,168 @@
+"""Nexus / Nexus Hub 아트워크(로딩 화면·로그인·설치 프로그램 그림) 생성기.
+
+python tools/make_art.py  → assets/art_nexus.png, assets/art_hub.png, installer/*.bmp
+같은 seed 로 항상 같은 그림이 나온다.
+"""
+import math
+import os
+import random
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import (QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
+                           QRadialGradient)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+PALETTES = {
+    # 바탕 위/아래, 띠 색들, 빛 점 색
+    "nexus": dict(top="#020b12", bottom="#06202c", ribbons=["#5fd4ff", "#2b7bff", "#18c3b0"],
+                  blobs=[("#0d6e9c", .55, .30, .65), ("#1b3fb8", .85, .80, .55), ("#f37021", .15, .95, .35)],
+                  node="#9fe8ff", seed=7),
+    "hub": dict(top="#08061a", bottom="#1a0f2e", ribbons=["#ff7a45", "#ff3d7f", "#8b5cff"],
+                blobs=[("#5b2bd6", .70, .25, .65), ("#d6336c", .20, .85, .55), ("#ff8a3d", .95, .90, .40)],
+                node="#ffd0b8", seed=11),
+}
+
+
+def render(name, w=1600, h=1200):
+    pal = PALETTES[name]
+    rnd = random.Random(pal["seed"])
+    img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    g = QLinearGradient(0, 0, w * .3, h)
+    g.setColorAt(0, QColor(pal["top"]))
+    g.setColorAt(1, QColor(pal["bottom"]))
+    p.fillRect(img.rect(), g)
+    # 부드러운 빛 덩어리
+    for col, fx, fy, fr in pal["blobs"]:
+        rg = QRadialGradient(QPointF(w * fx, h * fy), max(w, h) * fr)
+        c0 = QColor(col); c0.setAlpha(150)
+        c1 = QColor(col); c1.setAlpha(0)
+        rg.setColorAt(0, c0); rg.setColorAt(1, c1)
+        p.fillRect(img.rect(), rg)
+    # 흐르는 빛의 띠 (비단 물결)
+    p.setCompositionMode(QPainter.CompositionMode_Plus)
+    for bi, col in enumerate(pal["ribbons"]):
+        base_y = h * (0.35 + 0.18 * bi)
+        amp = h * (0.16 + 0.05 * bi)
+        ph = rnd.random() * math.pi * 2
+        for k in range(70):
+            t = k / 70
+            path = QPainterPath()
+            for i in range(0, 61):
+                x = -50 + (w + 100) * i / 60
+                y = (base_y + amp * math.sin(x / w * math.pi * 1.6 + ph + t * 1.2)
+                     + amp * .35 * math.sin(x / w * math.pi * 4.2 + ph * 2 - t * 2.0) + (t - .5) * h * .10)
+                path.moveTo(x, y) if i == 0 else path.lineTo(x, y)
+            c = QColor(col)
+            c.setAlpha(int(10 + 22 * math.sin(math.pi * t)))
+            p.setPen(QPen(c, 1.3))
+            p.drawPath(path)
+    # 연결망 (Nexus = 모든 업무의 연결)
+    pts = []
+    for _ in range(46):
+        x = rnd.uniform(w * .30, w * 1.02)
+        y = rnd.uniform(h * .05, h * .95)
+        pts.append(QPointF(x, y))
+    for i, a in enumerate(pts):
+        near = sorted(pts, key=lambda b: (a.x() - b.x()) ** 2 + (a.y() - b.y()) ** 2)[1:4]
+        for b in near:
+            d = math.hypot(a.x() - b.x(), a.y() - b.y())
+            c = QColor(pal["node"]); c.setAlpha(int(max(0, 70 - d / 6)))
+            p.setPen(QPen(c, 1.0))
+            p.drawLine(a, b)
+    for a in pts:
+        r = rnd.choice([1.5, 2, 2.5, 3.5, 5])
+        rg = QRadialGradient(a, r * 6)
+        c0 = QColor(pal["node"]); c0.setAlpha(110)
+        c1 = QColor(pal["node"]); c1.setAlpha(0)
+        rg.setColorAt(0, c0); rg.setColorAt(1, c1)
+        p.setPen(Qt.NoPen)
+        p.setBrush(rg)
+        p.drawEllipse(a, r * 6, r * 6)
+        p.setBrush(QColor(255, 255, 255, 230))
+        p.drawEllipse(a, r * .6, r * .6)
+    p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+    # 아래쪽 살짝 어둡게 (글자 가독성)
+    vg = QLinearGradient(0, h * .6, 0, h)
+    vg.setColorAt(0, QColor(0, 0, 0, 0)); vg.setColorAt(1, QColor(0, 0, 0, 90))
+    p.fillRect(img.rect(), vg)
+    p.end()
+    return img
+
+
+def crop(img, w, h, fx=0.5):
+    """비율을 맞춰 잘라 낸 뒤 크기 조절."""
+    sw, sh = img.width(), img.height()
+    scale = max(w / sw, h / sh)
+    cw, ch = w / scale, h / scale
+    x = (sw - cw) * fx
+    y = (sh - ch) / 2
+    return img.copy(int(x), int(y), int(cw), int(ch)).scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+
+def hub_icon(size=256):
+    """Nexus Hub 아이콘: 노을색 그라데이션 타일 + 가운데 허브와 6개 연결점."""
+    img = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    r = QRectF(size * .04, size * .04, size * .92, size * .92)
+    g = QLinearGradient(r.topLeft(), r.bottomRight())
+    g.setColorAt(0, QColor("#ff9a4d")); g.setColorAt(.5, QColor("#ff3d7f")); g.setColorAt(1, QColor("#7b4dff"))
+    path = QPainterPath(); path.addRoundedRect(r, size * .2, size * .2)
+    p.fillPath(path, g)
+    c = r.center()
+    rad = size * .27
+    pts = [QPointF(c.x() + rad * math.cos(math.pi / 3 * i - math.pi / 2),
+                   c.y() + rad * math.sin(math.pi / 3 * i - math.pi / 2)) for i in range(6)]
+    p.setPen(QPen(QColor(255, 255, 255, 235), size * .035, Qt.SolidLine, Qt.RoundCap))
+    for i, a in enumerate(pts):
+        p.drawLine(c, a)
+        p.drawLine(a, pts[(i + 1) % 6])
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor("white"))
+    for a in pts:
+        p.drawEllipse(a, size * .055, size * .055)
+    p.drawEllipse(c, size * .1, size * .1)
+    p.setBrush(QColor("#ff3d7f"))
+    p.drawEllipse(c, size * .045, size * .045)
+    p.end()
+    return img
+
+
+def main():
+    app = QGuiApplication(sys.argv)  # noqa: F841
+    os.makedirs(os.path.join(ROOT, "installer"), exist_ok=True)
+    for name in ("nexus", "hub"):
+        img = render(name)
+        img.save(os.path.join(ROOT, "assets", f"art_{name}.jpg"), "JPG", 90)
+        # 설치 프로그램 왼쪽 그림 (164x314 기준, 고해상도용 2.5배)
+        for sw, sh in ((164, 314), (410, 785)):
+            crop(img, sw, sh, fx=.62).convertToFormat(QImage.Format_RGB888).save(
+                os.path.join(ROOT, "installer", f"{name}_wizard_{sw}.bmp"), "BMP")
+    ic = hub_icon(256)
+    png = os.path.join(ROOT, "assets", "hub.png")
+    ic.save(png)
+    try:
+        from PIL import Image
+        Image.open(png).save(os.path.join(ROOT, "assets", "hub.ico"),
+                             sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    except ImportError:
+        print("Pillow 가 없어 hub.ico 를 만들지 못했습니다.")
+    # 설치 프로그램 작은 그림 (오른쪽 위, 투명 PNG) + 전체 배경 그림 (497:360 비율)
+    for name, src in (("nexus", os.path.join(ROOT, "assets", "app.png")), ("hub", png)):
+        im = QImage(src)
+        for sz in (55, 138):
+            im.scaled(sz, sz, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(
+                os.path.join(ROOT, "installer", f"{name}_small_{sz}.png"))
+        crop(QImage(os.path.join(ROOT, "assets", f"art_{name}.jpg")), 1491, 1080, fx=.5).save(
+            os.path.join(ROOT, "installer", f"{name}_back.png"))
+    print("ok")
+
+
+if __name__ == "__main__":
+    main()
