@@ -1,7 +1,10 @@
 """Nexus Hub 버전과 업데이트 내역. 수정할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 추가한다."""
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 
 CHANGELOG = [
+    ("1.1.1", "2026-12-09", [
+        "앱 설치 파일을 배포 전용 저장소(Readystart_Releases)에서 받도록 변경 (못 찾으면 예전 저장소에서)",
+    ]),
     ("1.1.0", "2026-12-09", [
         "이름을 Nexus Hub 에서 Readystart Hub 로 변경 (실행 파일 ReadystartHub.exe, 설치 파일 ReadystartHub_Setup)",
         "새 Readystart Hub 로고 아이콘",

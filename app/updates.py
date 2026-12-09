@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QThread, Signal
 
 from .fx import _ssl_context
-from .products import REPO, Product
+from .products import FALLBACK_REPOS, RELEASE_REPO, Product
 
 IS_WIN = sys.platform.startswith("win")
 UA = {"User-Agent": "ReadystartHub", "Accept": "application/vnd.github+json"}
@@ -65,8 +65,17 @@ _CACHE: dict[str, list] = {}
 
 
 def releases(refresh=False) -> list:
+    """배포 저장소 + 예전 저장소의 Release 를 합쳐서 돌려준다 (한쪽이 안 돼도 다른 쪽으로)."""
     if refresh or "rel" not in _CACHE:
-        _CACHE["rel"] = _get(f"https://api.github.com/repos/{REPO}/releases?per_page=40")
+        found, err = [], None
+        for repo in [RELEASE_REPO] + FALLBACK_REPOS:
+            try:
+                found += _get(f"https://api.github.com/repos/{repo}/releases?per_page=40")
+            except UpdateError as ex:
+                err = err or ex
+        if not found and err:
+            raise err
+        _CACHE["rel"] = found
     return _CACHE["rel"]
 
 

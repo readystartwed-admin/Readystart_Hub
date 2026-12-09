@@ -1,7 +1,10 @@
 # Windows 에서 Nexus · Readystart Hub 의 exe + Setup.exe 를 만들어 Release 에 올린다.
 #  - Nexus      → 태그 v{버전}      (app/version.py)
-#  - Nexus Hub  → 태그 hub-v{버전}  (hub/version.py)
-# Hub 와 Nexus 안의 업데이트 확인은 이 Release 목록을 읽는다.
+#  - Readystart Hub → 태그 hub-v{버전}  (hub/version.py)
+# 설치 파일은 배포 전용 저장소 readystartwed-admin/Readystart_Releases 의 Release 에 올린다.
+#  (저장소 Secret RELEASES_TOKEN = 그 저장소에 Contents 쓰기 권한이 있는 토큰. 없으면 그 단계는 건너뜀)
+# 예전 버전이 계속 업데이트를 찾을 수 있게 이 저장소(Readystart_Hub)의 Release 에도 같이 올린다.
+# Hub 와 Nexus 안의 업데이트 확인은 두 곳의 Release 목록을 함께 읽는다.
 name: Build Setup.exe
 on:
   push:
@@ -14,6 +17,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      RELEASE_REPO: readystartwed-admin/Readystart_Releases
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -67,6 +73,29 @@ jobs:
       - name: Publish Readystart Hub release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: hub-v${{ steps.ver.outputs.hub }}
+          name: Readystart Hub v${{ steps.ver.outputs.hub }}
+          body_path: dist/notes_hub.md
+          make_latest: "false"
+          files: |
+            dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe
+            dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe
+      - name: Publish Nexus release (배포 저장소)
+        if: env.RELEASES_TOKEN != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.RELEASE_REPO }}
+          token: ${{ env.RELEASES_TOKEN }}
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Nexus v${{ steps.ver.outputs.version }}
+          body_path: dist/notes_nexus.md
+          files: dist/Nexus_Setup_v${{ steps.ver.outputs.version }}.exe
+      - name: Publish Readystart Hub release (배포 저장소)
+        if: env.RELEASES_TOKEN != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.RELEASE_REPO }}
+          token: ${{ env.RELEASES_TOKEN }}
           tag_name: hub-v${{ steps.ver.outputs.hub }}
           name: Readystart Hub v${{ steps.ver.outputs.hub }}
           body_path: dist/notes_hub.md

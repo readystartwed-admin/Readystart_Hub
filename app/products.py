@@ -9,7 +9,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-REPO = "readystartwed-admin/Readystart_Hub"   # 예전 이름 WorkManager 도 GitHub 가 자동 연결
+# 설치 파일은 배포 전용 저장소의 Release 에 올라간다. (코드는 Readystart_Hub 저장소)
+RELEASE_REPO = "readystartwed-admin/Readystart_Releases"
+# 예전 버전들이 보던 곳. 배포 저장소에서 못 찾을 때 여기서도 찾는다.
+FALLBACK_REPOS = ["readystartwed-admin/Readystart_Hub"]
+REPO = RELEASE_REPO
 
 
 @dataclass(frozen=True)

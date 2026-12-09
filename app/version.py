@@ -3,9 +3,12 @@
 수정 작업을 할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 내용을 추가한다.
 """
 APP_TITLE = "Nexus"
-VERSION = "0.12.1"
+VERSION = "0.12.2"
 
 CHANGELOG = [
+    ("0.12.2", "2026-12-09", [
+        "새 버전을 배포 전용 저장소(Readystart_Releases)에서 찾도록 변경 (못 찾으면 예전 저장소에서)",
+    ]),
     ("0.12.1", "2026-12-09", [
         "설치 · 로딩 · 로그인 화면 그림을 새 NEXUS 포스터 그림으로 변경",
         "Nexus Hub 이름을 Readystart Hub 로 변경 (로딩 화면 아래 표시와 로고)",
