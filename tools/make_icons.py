@@ -32,7 +32,9 @@ def clean(path, radius):
 def save(img, name):
     big = img.resize((512, 512), Image.LANCZOS)
     big.save(os.path.join(ROOT, "assets", f"{name}.png"))
-    img.resize((256, 256), Image.LANCZOS).save(os.path.join(ROOT, "assets", f"{name}.ico"), sizes=SIZES)
+    # 작은 크기는 BMP 방식으로 저장 (작업 표시줄·탐색기에서 PNG 방식 아이콘이 안 보이는 경우가 있음)
+    img.resize((256, 256), Image.LANCZOS).save(os.path.join(ROOT, "assets", f"{name}.ico"), sizes=SIZES,
+                                               bitmap_format="bmp")
 
 
 if __name__ == "__main__":

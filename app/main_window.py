@@ -102,7 +102,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.conn, self.user, self.accounts, self.update_info = conn, user, accounts, update
         self.setWindowTitle(f"{APP_NAME}  v{VERSION}")
-        self.setWindowIcon(QIcon(asset("app.ico")))
+        self.setWindowIcon(QIcon(asset("app.png")))
         self.resize(1600, 920)
         self.settings = QSettings("WorkManager", "WorkManager")
         self._logging_out = False

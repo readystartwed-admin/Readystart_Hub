@@ -308,7 +308,7 @@ class HubWindow(QMainWindow):
         model.can_use = accounts.can_use       # 앱별 사용 승인 (관리자가 회원 관리에서 부여)
         self.settings = QSettings("WorkManager", "NexusHub")
         self.setWindowTitle("Readystart Hub")
-        self.setWindowIcon(QIcon(asset("hub.ico")))
+        self.setWindowIcon(QIcon(asset("hub.png")))
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
         self._logging_out = False
@@ -807,6 +807,11 @@ class HubWindow(QMainWindow):
             return
         if pid in self.model.jobs:
             return
+        if act in ("install", "update", "remove") and updates.is_running(p):
+            if QMessageBox.question(self, p.name, f"{p.name} 이(가) 실행 중입니다.\n"
+                                    f"계속하면 {p.name} 을(를) 닫고 진행합니다. (작업 내용은 자동 저장되어 있습니다)\n\n"
+                                    "계속할까요?") != QMessageBox.Yes:
+                return
         if act == "remove":
             if QMessageBox.question(self, "앱 제거", f"{p.name} 을(를) 제거할까요?\n작업 데이터(BOM 등)는 지워지지 않습니다.") \
                     != QMessageBox.Yes:

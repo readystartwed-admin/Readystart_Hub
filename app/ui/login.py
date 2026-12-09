@@ -52,7 +52,7 @@ class LoginWindow(QWidget):
         self.product = product
         self.accounts = accounts
         self.settings = QSettings("WorkManager", "WorkManager")
-        self.setWindowIcon(QIcon(asset("hub.ico" if product.id == "hub" else "app.ico")))
+        self.setWindowIcon(QIcon(asset("hub.png" if product.id == "hub" else "app.png")))
         self.setWindowTitle(f"{product.name} - 로그인")
         self.setStyleSheet(GATE_CSS)
         self.resize(1040, 700)
