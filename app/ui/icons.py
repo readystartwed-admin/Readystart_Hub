@@ -456,3 +456,53 @@ _ICONS.update({
     "drawing": _drawing, "expand": _expand, "collapse": _collapse, "brush": _brush, "columns": _columns,
     "table": _table, "filter": _filter, "rate": _rate,
 })
+
+
+# 포토샵식 패널·작업 표시줄 아이콘 --------------------------------------------------
+def _history(p, c):         # 작업 기록 = 시계 + 되돌리는 화살표
+    path = QPainterPath()
+    path.arcMoveTo(QRectF(4, 4, 16, 16), 160)
+    path.arcTo(QRectF(4, 4, 16, 16), 160, -300)
+    p.drawPath(path)
+    p.drawLine(QPointF(4.6, 9.2), QPointF(4.4, 13.4)); p.drawLine(QPointF(4.4, 13.4), QPointF(8.2, 11.8))
+    p.drawLine(QPointF(12, 8), QPointF(12, 12)); p.drawLine(QPointF(12, 12), QPointF(15, 14))
+
+
+def _info(p, c):
+    p.drawEllipse(QRectF(3.5, 3.5, 17, 17))
+    p.drawLine(QPointF(12, 11), QPointF(12, 16.5))
+    p.setBrush(QColor(c)); p.setPen(Qt.NoPen)
+    p.drawEllipse(QPointF(12, 7.8), 1.1, 1.1)
+
+
+def _layers(p, c):          # 레이어(BOM 목록)
+    for dy in (0, 4.5):
+        path = QPainterPath(); path.moveTo(12, 4 + dy); path.lineTo(20, 8.5 + dy); path.lineTo(12, 13 + dy)
+        path.lineTo(4, 8.5 + dy); path.closeSubpath()
+        p.drawPath(path)
+
+
+def _sliders(p, c):         # 속성
+    for y, x in ((7, 9), (12, 15), (17, 7)):
+        p.drawLine(QPointF(4, y), QPointF(20, y))
+        p.setBrush(QColor(c)); p.drawEllipse(QPointF(x, y), 2, 2); p.setBrush(Qt.NoBrush)
+
+
+def _grip(p, c):            # 작업 표시줄 손잡이
+    p.setBrush(QColor(c)); p.setPen(Qt.NoPen)
+    for x in (9.5, 14.5):
+        for y in (6, 10, 14, 18):
+            p.drawEllipse(QPointF(x, y), 1.2, 1.2)
+
+
+def _panel_right(p, c):     # 패널 보이기/숨기기
+    p.drawRoundedRect(QRectF(3.5, 4.5, 17, 15), 2, 2)
+    p.drawLine(QPointF(14.5, 4.5), QPointF(14.5, 19.5))
+
+
+def _close_small(p, c):
+    p.drawLine(QPointF(8, 8), QPointF(16, 16)); p.drawLine(QPointF(16, 8), QPointF(8, 16))
+
+
+_ICONS.update({"history": _history, "info": _info, "layers": _layers, "sliders": _sliders, "grip": _grip,
+               "panel": _panel_right, "x": _close_small})

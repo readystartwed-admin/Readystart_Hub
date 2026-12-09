@@ -135,6 +135,26 @@ def hub_icon(size=256):
     return img
 
 
+def nexus_icon(size=256):
+    """Nexus 실행 파일 아이콘 = 앱 타일 (Adobe 앱 아이콘 구성)."""
+    sys.path.insert(0, ROOT)
+    from app import theme
+    from app.products import NEXUS
+    from app.ui.spectrum import paint_tile
+    theme.load_fonts()
+    img = QImage(size, size, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    m = size * 0.03
+    paint_tile(p, QRectF(m, m, size - 2 * m, size - 2 * m), NEXUS.code, NEXUS.tile_bg, NEXUS.tile_fg)
+    p.end()
+    png = os.path.join(ROOT, "assets", "app.png")
+    img.save(png)
+    from PIL import Image
+    Image.open(png).save(os.path.join(ROOT, "assets", "app.ico"),
+                         sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+
+
 def main():
     app = QGuiApplication(sys.argv)  # noqa: F841
     os.makedirs(os.path.join(ROOT, "installer"), exist_ok=True)
@@ -147,6 +167,7 @@ def main():
         for sw, sh in ((164, 314), (410, 785)):
             crop(img, sw, sh, fx=.62).convertToFormat(QImage.Format_RGB888).save(
                 os.path.join(ROOT, "installer", f"{name}_wizard_{sw}.bmp"), "BMP")
+    nexus_icon()
     ic = hub_icon(256)
     png = os.path.join(ROOT, "assets", "hub.png")
     ic.save(png)
