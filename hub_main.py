@@ -1,0 +1,101 @@
+"""Nexus Hub 실행: 로딩 화면 → 로그인 → Hub (로그아웃하면 다시 로그인).
+
+명령줄:  NexusHub.exe --install nexus   (로그인 후 바로 Nexus 설치/업데이트)
+"""
+import sys
+
+from PySide6.QtCore import QSettings
+from PySide6.QtGui import QFont, QIcon
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from hub.version import VERSION
+
+
+class HubApp:
+    def __init__(self, qapp: QApplication, auto_install=None):
+        from app import theme
+        from app.products import HUB
+        from app.ui.splash import Splash
+        from hub.window import Model
+        self.qapp, self.auto = qapp, auto_install
+        self.win = self.login = None
+        self.model = Model()
+        dark = QSettings("WorkManager", "NexusHub").value("theme", "light") == "dark"
+        theme.apply(qapp, dark)
+        self.splash = Splash(VERSION, HUB)
+        self.splash.show()
+        qapp.processEvents()
+        self.splash.run([
+            ("로그인 서버 연결 중…", self._accounts),
+            ("앱 목록 확인 중…", lambda: self.model.refresh()),
+        ], self._loaded, min_ms=1800)
+
+    def _accounts(self):
+        from app import cloud_config
+        if cloud_config.SUPABASE_URL and cloud_config.SUPABASE_KEY:
+            from app.auth_online import OnlineAccounts
+            self.accounts = OnlineAccounts(cloud_config.SUPABASE_URL, cloud_config.SUPABASE_KEY)
+        else:                                   # 온라인 설정이 없으면 Nexus 로컬 계정 사용
+            from app import db
+            from app.auth import Accounts
+            self.accounts = Accounts(db.connect())
+        self.accounts.count()
+
+    def _loaded(self, err):
+        if err is not None:
+            self.splash.close()
+            QMessageBox.critical(None, "Nexus Hub", f"Nexus Hub 를 시작하지 못했습니다.\n\n{err}")
+            self.qapp.exit(1)
+            return
+        from app.products import HUB
+        from app.ui.login import LoginWindow
+        self.login = LoginWindow(self.accounts, VERSION, HUB)
+        self.login.logged_in.connect(self._on_login)
+        self.login.show()
+        self.splash.close()
+
+    def _on_login(self, user):
+        from hub.window import HubWindow
+        self.win = HubWindow(user, self.accounts, self.model, self.auto)
+        self.auto = None
+        self.win.logout_requested.connect(self._on_logout)
+        self.win.show()
+        self.login.hide()
+
+    def _on_logout(self):
+        self.accounts.logout()
+        self.login.reset("로그아웃되었습니다.")
+        self.login.show()
+        self.win.deleteLater()
+        self.win = None
+
+
+def resource(rel):
+    import os
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, rel)
+
+
+def main():
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ReadyStart.NexusHub")
+        except Exception:
+            pass
+    auto = None
+    if "--install" in sys.argv:
+        i = sys.argv.index("--install")
+        auto = sys.argv[i + 1] if i + 1 < len(sys.argv) else "nexus"
+    qapp = QApplication(sys.argv)
+    qapp.setApplicationName("Nexus Hub")
+    qapp.setStyle("Fusion")
+    if sys.platform.startswith("win"):
+        qapp.setFont(QFont("맑은 고딕", 9))
+    qapp.setWindowIcon(QIcon(resource("assets/hub.ico")))
+    ctl = HubApp(qapp, auto)  # noqa: F841
+    sys.exit(qapp.exec())
+
+
+if __name__ == "__main__":
+    main()

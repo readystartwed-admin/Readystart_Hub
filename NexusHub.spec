@@ -1,0 +1,21 @@
+# -*- mode: python ; coding: utf-8 -*-
+# PyInstaller 빌드 설정:  pyinstaller --noconfirm NexusHub.spec
+a = Analysis(
+    ['hub_main.py'],
+    pathex=[],
+    datas=[('assets/hub.ico', 'assets'), ('assets/hub.png', 'assets'), ('assets/logo.png', 'assets'),
+           ('assets/app.png', 'assets'), ('assets/art_hub.jpg', 'assets'), ('assets/art_nexus.jpg', 'assets')],
+    hiddenimports=['truststore'],
+    excludes=['tkinter', 'numpy', 'openpyxl', 'PIL', 'pypdfium2', 'PySide6.QtWebEngineCore',
+              'PySide6.QtWebEngineWidgets', 'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.Qt3DCore',
+              'PySide6.QtMultimedia', 'PySide6.QtPdf', 'PySide6.QtCharts', 'PySide6.QtDataVisualization'],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz, a.scripts, a.binaries, a.datas, [],
+    name='NexusHub',
+    icon='assets/hub.ico',
+    console=False,
+    upx=False,
+)
