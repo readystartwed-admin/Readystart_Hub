@@ -26,7 +26,7 @@ class PlaceholderTab(QWidget):
         self.big.setFont(theme.brand_font(18))
         self.big.setAlignment(Qt.AlignCenter)
         box.addWidget(self.big)
-        self.desc = QLabel("다음 업데이트에서 아래 기능이 추가될 예정입니다.\nNexus Hub 에서 업데이트 알림을 받을 수 있습니다.")
+        self.desc = QLabel("다음 업데이트에서 아래 기능이 추가될 예정입니다.\nReadystart Hub 에서 업데이트 알림을 받을 수 있습니다.")
         self.desc.setAlignment(Qt.AlignCenter)
         box.addWidget(self.desc)
         box.addSpacing(10)

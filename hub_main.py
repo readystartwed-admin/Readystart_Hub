@@ -1,6 +1,6 @@
-"""Nexus Hub 실행: 로딩 화면 → 로그인 → Hub (로그아웃하면 다시 로그인).
+"""Readystart Hub 실행: 로딩 화면 → 로그인 → Hub (로그아웃하면 다시 로그인).
 
-명령줄:  NexusHub.exe --install nexus   (로그인 후 바로 Nexus 설치/업데이트)
+명령줄:  ReadystartHub.exe --install nexus   (로그인 후 바로 Nexus 설치/업데이트)
 """
 import sys
 
@@ -44,7 +44,7 @@ class HubApp:
     def _loaded(self, err):
         if err is not None:
             self.splash.close()
-            QMessageBox.critical(None, "Nexus Hub", f"Nexus Hub 를 시작하지 못했습니다.\n\n{err}")
+            QMessageBox.critical(None, "Readystart Hub", f"Readystart Hub 를 시작하지 못했습니다.\n\n{err}")
             self.qapp.exit(1)
             return
         from app.products import HUB
@@ -80,7 +80,7 @@ def main():
     if sys.platform.startswith("win"):
         try:
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ReadyStart.NexusHub")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ReadyStart.ReadystartHub")
         except Exception:
             pass
     auto = None
@@ -88,7 +88,7 @@ def main():
         i = sys.argv.index("--install")
         auto = sys.argv[i + 1] if i + 1 < len(sys.argv) else "nexus"
     qapp = QApplication(sys.argv)
-    qapp.setApplicationName("Nexus Hub")
+    qapp.setApplicationName("Readystart Hub")
     qapp.setStyle("Fusion")
     if sys.platform.startswith("win"):
         qapp.setFont(QFont("맑은 고딕", 9))

@@ -9,11 +9,10 @@ from datetime import date
 from typing import Callable
 
 from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen, QTextOption
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen, QPixmap, QTextOption
 from PySide6.QtWidgets import QWidget
 
 from .. import theme
-from .brand import logo_pixmap
 from .spectrum import art, paint_cover, paint_product
 
 W, H = 780, 480
@@ -23,6 +22,15 @@ PANEL = 318
 def _panel_color(tile_bg: str) -> QColor:
     c = QColor(tile_bg)
     return c.lighter(118) if c.lightness() < 40 else c
+
+
+def _hub_logo(size: int) -> QPixmap:
+    """아래쪽 'Readystart Hub' 표시용 작은 로고 (assets/hub.png)."""
+    pm = art("hub.png")
+    dpr = 2.0
+    pm = pm.scaled(int(size * dpr), int(size * dpr), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    pm.setDevicePixelRatio(dpr)
+    return pm
 
 
 class Splash(QWidget):
@@ -37,7 +45,7 @@ class Splash(QWidget):
         self.setWindowTitle(product.name)
         scr = QGuiApplication.primaryScreen().availableGeometry()
         self.move(scr.center() - self.rect().center())
-        self._logo = logo_pixmap(18)
+        self._logo = _hub_logo(18)
         self.setWindowOpacity(0.0)
         self._fade = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=260)
         self._fade.valueChanged.connect(self.setWindowOpacity)
@@ -54,7 +62,7 @@ class Splash(QWidget):
         pr = self.product
         fg = QColor(pr.tile_fg)
         # 오른쪽 아트워크 + 왼쪽 패널
-        paint_cover(p, art(pr.art), QRectF(PANEL, 0, W - PANEL, H), fx=0.62)
+        paint_cover(p, art(pr.art), QRectF(PANEL, 0, W - PANEL, H), fx=0.5, fy=pr.art_fy)
         p.fillRect(QRectF(0, 0, PANEL, H), _panel_color(pr.tile_bg))
         x, wtxt = 30, PANEL - 56
         # 앱 타일 + 이름
@@ -71,13 +79,13 @@ class Splash(QWidget):
         dim = QColor(255, 255, 255, 150)
         y = 142
         p.setPen(soft)
-        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, f"© 2026-{date.today().year} Nexus. All rights reserved."
-                   if date.today().year > 2026 else "© 2026 Nexus. All rights reserved.")
+        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, f"© 2026-{date.today().year} Readystart. All rights reserved."
+                   if date.today().year > 2026 else "© 2026 Readystart. All rights reserved.")
         y += 26
         bold = QFont(small)
         bold.setBold(True)
         p.setFont(bold)
-        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, "Nexus Design 의 작품")
+        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, "Readystart 의 작품")
         y += 15
         p.setFont(small)
         p.setPen(dim)
@@ -92,13 +100,13 @@ class Splash(QWidget):
         y += 26
         p.setPen(dim)
         p.drawText(QRectF(x, y, wtxt, H - y - 60), ", ".join(pr.credits) + " …", opt)
-        # 아래쪽: Nexus Hub 표시 + 버전
+        # 아래쪽: Readystart Hub 표시 + 버전
         p.drawPixmap(x, H - 40, self._logo)
         f = QFont(theme.LATIN_FONT)
         f.setPixelSize(12)
         p.setFont(f)
         p.setPen(soft)
-        p.drawText(QRectF(x + 26, H - 42, 160, 22), Qt.AlignLeft | Qt.AlignVCenter, "Nexus Hub")
+        p.drawText(QRectF(x + 26, H - 42, 160, 22), Qt.AlignLeft | Qt.AlignVCenter, "Readystart Hub")
         if self.version:
             p.setPen(dim)
             p.drawText(QRectF(PANEL - 120, H - 42, 94, 22), Qt.AlignRight | Qt.AlignVCenter, f"v{self.version}")

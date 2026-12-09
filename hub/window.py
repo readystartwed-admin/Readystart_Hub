@@ -1,4 +1,4 @@
-"""Nexus Hub 메인 창 (Creative Cloud 데스크탑 구성).
+"""Readystart Hub 메인 창 (Creative Cloud 데스크탑 구성).
 
 위: 메뉴 · 검색 · 도움말 · 테마 · 사용자
 왼쪽: 홈 / 앱 / 업데이트 / 설정
@@ -195,7 +195,7 @@ class PromoCard(QFrame):
         self.setMinimumWidth(230)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        art = ArtView(p.art, radius=10, fx=0.7, shade=200)
+        art = ArtView(p.art, radius=10, fx=0.5, fy=0.3, shade=200)
         lay.addWidget(art)
         v = QVBoxLayout(art)
         v.setContentsMargins(20, 18, 20, 16)
@@ -298,7 +298,7 @@ class HubWindow(QMainWindow):
         super().__init__()
         self.user, self.accounts, self.model = user, accounts, model
         self.settings = QSettings("WorkManager", "NexusHub")
-        self.setWindowTitle("Nexus Hub")
+        self.setWindowTitle("Readystart Hub")
         self.setWindowIcon(QIcon(asset("hub.ico")))
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
@@ -371,18 +371,18 @@ class HubWindow(QMainWindow):
         mm.addAction("업데이트 확인", self.check_updates)
         mm.addAction("다운로드 폴더 열기", lambda: _open_path(updates.download_dir()))
         mm.addSeparator()
-        mm.addAction("Nexus Hub 정보", self.about)
+        mm.addAction("Readystart Hub 정보", self.about)
         mm.addAction("종료", self.close)
         self.b_menu.setMenu(mm)
         self.b_menu.setPopupMode(QToolButton.InstantPopup)
         h.addWidget(self.b_menu)
         h.addSpacing(4)
         h.addWidget(AppTile(HUB, 26))
-        self.title = QLabel("Nexus Hub", objectName="apptitle")
+        self.title = QLabel("Readystart Hub", objectName="apptitle")
         h.addWidget(self.title)
         h.addStretch(1)
         self.search = QLineEdit(objectName="search")
-        self.search.setPlaceholderText("Nexus Hub 검색")
+        self.search.setPlaceholderText("Readystart Hub 검색")
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(440)
         self.search.setFocusPolicy(Qt.ClickFocus)
@@ -486,7 +486,7 @@ class HubWindow(QMainWindow):
         hub_rel = self.model.hub_update()
         self.banner.setVisible(bool(hub_rel))
         if hub_rel:
-            self.banner_lbl.setText(f"새 버전의 Nexus Hub (v{hub_rel.version})를 사용할 수 있습니다.")
+            self.banner_lbl.setText(f"새 버전의 Readystart Hub (v{hub_rel.version})를 사용할 수 있습니다.")
         self._fill_apps()
         self._fill_home()
         self._fill_updates()
@@ -586,14 +586,14 @@ class HubWindow(QMainWindow):
         k = theme.tokens
         v = self.home_v
         _clear(v)
-        hero = ArtView(HUB.art, radius=12, fx=0.35, shade=170)
+        hero = ArtView(HUB.art, radius=12, fx=0.5, fy=0.12, shade=170)
         hero.setFixedHeight(230)
         hl = QVBoxLayout(hero)
         hl.setContentsMargins(34, 30, 34, 28)
         hl.addStretch(1)
         name = self.user.display or self.user.username
         t = QLabel(f"<span style='font-size:22pt;font-weight:bold'>안녕하세요, {name}님</span><br>"
-                   f"<span style='font-size:10.5pt'>Nexus Hub 에서 앱을 설치하고 항상 최신 상태로 유지하세요.</span>")
+                   f"<span style='font-size:10.5pt'>Readystart Hub 에서 앱을 설치하고 항상 최신 상태로 유지하세요.</span>")
         t.setStyleSheet("color:white;background:transparent;")
         hl.addWidget(t)
         hl.addSpacing(8)
@@ -736,7 +736,7 @@ class HubWindow(QMainWindow):
         row.addStretch(1)
         v.addLayout(row)
         v.addSpacing(10)
-        v.addWidget(QLabel("Nexus Hub", objectName="h2"))
+        v.addWidget(QLabel("Readystart Hub", objectName="h2"))
         rel = self.model.hub_update()
         info = QLabel(f"버전 v{VERSION}" + (f"   ·   새 버전 v{rel.version} 사용 가능" if rel else "   ·   최신 버전"),
                       objectName="p")
@@ -875,7 +875,7 @@ class HubWindow(QMainWindow):
         self.rebuild()
 
     def help(self):
-        QMessageBox.information(self, "Nexus Hub 도움말", (
+        QMessageBox.information(self, "Readystart Hub 도움말", (
             "• 앱: Nexus 앱을 설치하거나 열 수 있습니다.\n"
             "• 업데이트: 새 버전이 나오면 알림 아이콘에 파란 점이 표시됩니다. '모두 업데이트'로 한 번에 설치합니다.\n"
             "• 앱 카드의 ⋯ 버튼: 새로운 기능 보기, 제거\n"
@@ -883,7 +883,7 @@ class HubWindow(QMainWindow):
             "• 로그인 계정은 Nexus 와 같습니다. 새 회원은 관리자 승인 후 사용할 수 있습니다."))
 
     def about(self):
-        QMessageBox.about(self, "Nexus Hub", f"Nexus Hub v{VERSION}\n\nNexus 앱을 설치 · 업데이트 · 실행하는 런처")
+        QMessageBox.about(self, "Readystart Hub", f"Readystart Hub v{VERSION}\n\nNexus 앱을 설치 · 업데이트 · 실행하는 런처")
 
     def request_logout(self):
         if QMessageBox.question(self, "로그아웃", "로그아웃할까요?") != QMessageBox.Yes:
@@ -893,7 +893,7 @@ class HubWindow(QMainWindow):
 
     def closeEvent(self, e):
         busy = [j for j in self.model.jobs.values() if j.phase in ("download", "install", "remove")]
-        if busy and QMessageBox.question(self, "Nexus Hub", "설치가 진행 중입니다. 그래도 닫을까요?") != QMessageBox.Yes:
+        if busy and QMessageBox.question(self, "Readystart Hub", "설치가 진행 중입니다. 그래도 닫을까요?") != QMessageBox.Yes:
             e.ignore()
             self._logging_out = False
             return

@@ -1,4 +1,4 @@
-# Windows 에서 Nexus · Nexus Hub 의 exe + Setup.exe 를 만들어 Release 에 올린다.
+# Windows 에서 Nexus · Readystart Hub 의 exe + Setup.exe 를 만들어 Release 에 올린다.
 #  - Nexus      → 태그 v{버전}      (app/version.py)
 #  - Nexus Hub  → 태그 hub-v{버전}  (hub/version.py)
 # Hub 와 Nexus 안의 업데이트 확인은 이 Release 목록을 읽는다.
@@ -26,7 +26,7 @@ jobs:
       - name: Build exe (PyInstaller)
         run: |
           python -m PyInstaller --noconfirm --clean Nexus.spec
-          python -m PyInstaller --noconfirm --clean NexusHub.spec
+          python -m PyInstaller --noconfirm --clean ReadystartHub.spec
       - name: Read versions and release notes
         id: ver
         shell: pwsh
@@ -47,14 +47,16 @@ jobs:
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.version }}" installer\Nexus.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.hub }}" installer\NexusHub.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.ver.outputs.hub }}" installer\ReadystartHub.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # 예전 Nexus Hub(1.0.2 이하)의 자동 업데이트가 찾는 이름으로도 한 부 더 올린다
+          Copy-Item "dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe" "dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: Setup_files
           path: |
             dist/Nexus_Setup_v${{ steps.ver.outputs.version }}.exe
-            dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe
+            dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe
       - name: Publish Nexus release
         uses: softprops/action-gh-release@v2
         with:
@@ -62,11 +64,13 @@ jobs:
           name: Nexus v${{ steps.ver.outputs.version }}
           body_path: dist/notes_nexus.md
           files: dist/Nexus_Setup_v${{ steps.ver.outputs.version }}.exe
-      - name: Publish Nexus Hub release
+      - name: Publish Readystart Hub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: hub-v${{ steps.ver.outputs.hub }}
-          name: Nexus Hub v${{ steps.ver.outputs.hub }}
+          name: Readystart Hub v${{ steps.ver.outputs.hub }}
           body_path: dist/notes_hub.md
           make_latest: "false"
-          files: dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe
+          files: |
+            dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe
+            dist/NexusHub_Setup_v${{ steps.ver.outputs.hub }}.exe
