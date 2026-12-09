@@ -111,7 +111,12 @@ class MembersTab(QWidget):
     # ------------------------------------------------------------------
     def refresh(self, select_id: int | None = None):
         cur = select_id or self.selected_id()
-        users = self.accounts.list()
+        try:
+            users = self.accounts.list()
+        except AuthError as ex:
+            self.summary.setText(f"회원 목록을 불러오지 못했습니다: {ex}")
+            return
+        self._users = {u.id: u for u in users}
         self.table.setRowCount(len(users))
         status_col = {"pending": theme.t("acc"), "active": theme.t("ok"), "suspended": theme.t("neg")}
         for r, u in enumerate(users):
@@ -136,7 +141,6 @@ class MembersTab(QWidget):
         self.update_buttons()
 
     def selected_id(self):
-        it = self.table.currentItem()
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
         if not rows:
             return None
@@ -144,7 +148,7 @@ class MembersTab(QWidget):
 
     def update_buttons(self):
         uid = self.selected_id()
-        u = self.accounts.get(uid) if uid else None
+        u = getattr(self, "_users", {}).get(uid) if uid else None
         en = {
             "approve": bool(u and u.status == "pending"),
             "suspend": bool(u and u.status == "active" and u.id != self.me.id),
@@ -159,10 +163,20 @@ class MembersTab(QWidget):
             b.setEnabled(en[k])
 
     def act(self, key: str):
+        from PySide6.QtWidgets import QApplication
+        try:
+            self._act(key)
+        finally:
+            while QApplication.overrideCursor():
+                QApplication.restoreOverrideCursor()
+
+    def _act(self, key: str):
         uid = self.selected_id()
         if not uid:
             return
-        u = self.accounts.get(uid)
+        u = self._users.get(uid)
+        if not u:
+            return
         a = self.accounts
         try:
             if key == "approve":

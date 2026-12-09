@@ -62,8 +62,13 @@ def check_password(password: str):
 
 
 class Accounts:
+    online = False
+
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
+
+    def logout(self):
+        pass
 
     # 조회 -------------------------------------------------------------------
     def count(self) -> int:

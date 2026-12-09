@@ -32,8 +32,9 @@ class App:
         self.conn = db.connect()
 
     def _accounts(self):
-        from app.auth import Accounts
-        self.accounts = Accounts(self.conn)
+        from app.auth_online import make_accounts
+        self.accounts = make_accounts(self.conn)
+        self.accounts.count()          # 온라인이면 서버 연결 확인
 
     def _preload(self):
         import app.main_window  # noqa: F401  (BOM 화면 모듈 미리 불러오기)
@@ -58,6 +59,7 @@ class App:
         self.login.hide()
 
     def _on_logout(self):
+        self.accounts.logout()
         self.login.reset("로그아웃되었습니다.")
         self.login.show()
         self.main.deleteLater()

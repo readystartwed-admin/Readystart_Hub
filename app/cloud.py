@@ -1,0 +1,109 @@
+"""Supabase(온라인 회원 DB) 연결: Auth + REST(PostgREST) 를 urllib 로 직접 호출."""
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.request
+
+from .fx import _ssl_context
+
+
+class CloudError(Exception):
+    def __init__(self, msg: str, status: int = 0, offline=False):
+        super().__init__(msg)
+        self.status, self.offline = status, offline
+
+
+_MESSAGES = {
+    "Invalid login credentials": "아이디 또는 비밀번호가 올바르지 않습니다.",
+    "User already registered": "이미 사용 중인 아이디입니다.",
+    "Email not confirmed": "이메일 확인이 필요한 계정입니다. 관리자에게 문의하세요.",
+    "Signups not allowed for this instance": "현재 회원가입이 막혀 있습니다. 관리자에게 문의하세요.",
+}
+
+
+class Supabase:
+    def __init__(self, url: str, key: str):
+        self.url, self.key = url.rstrip("/"), key
+        self.ctx = _ssl_context()
+        self.access_token: str | None = None
+        self.refresh_token: str | None = None
+        self.expires_at = 0.0
+        self.user_id: str | None = None
+
+    # 저수준 -----------------------------------------------------------------
+    def _req(self, method: str, path: str, body=None, auth=True, headers=None):
+        h = {"apikey": self.key, "Content-Type": "application/json", "Accept": "application/json"}
+        if auth and self.access_token:
+            self._ensure_fresh()
+            h["Authorization"] = f"Bearer {self.access_token}"
+        h.update(headers or {})
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.url + path, data=data, method=method, headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=12, context=self.ctx) as r:
+                raw = r.read()
+        except urllib.error.HTTPError as e:
+            raise CloudError(self._err_text(e.read()), e.code) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise CloudError("온라인 회원 서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.", offline=True) from e
+        return json.loads(raw) if raw else None
+
+    @staticmethod
+    def _err_text(raw: bytes) -> str:
+        try:
+            j = json.loads(raw)
+        except Exception:
+            return raw.decode("utf-8", "replace")[:200] or "서버 오류"
+        msg = j.get("msg") or j.get("message") or j.get("error_description") or j.get("error") or str(j)
+        if "duplicate key" in msg or "Database error saving new user" in msg:
+            return "이미 사용 중인 아이디입니다."
+        return _MESSAGES.get(msg, msg)
+
+    def _ensure_fresh(self):
+        if self.refresh_token and time.time() > self.expires_at - 60:
+            tok, self.access_token = self.access_token, None
+            try:
+                self._store(self._req("POST", "/auth/v1/token?grant_type=refresh_token",
+                                      {"refresh_token": self.refresh_token}, auth=False))
+            except CloudError:
+                self.access_token = tok
+                raise
+
+    def _store(self, j):
+        self.access_token = j["access_token"]
+        self.refresh_token = j.get("refresh_token")
+        self.expires_at = time.time() + int(j.get("expires_in", 3600))
+        self.user_id = j["user"]["id"]
+
+    # Auth ------------------------------------------------------------------
+    def sign_in(self, email: str, password: str):
+        self._store(self._req("POST", "/auth/v1/token?grant_type=password",
+                              {"email": email, "password": password}, auth=False))
+
+    def sign_up(self, email: str, password: str, meta: dict) -> str:
+        """계정 생성. 현재 로그인 상태(관리자 세션)는 바꾸지 않는다."""
+        j = self._req("POST", "/auth/v1/signup", {"email": email, "password": password, "data": meta}, auth=False)
+        uid = (j.get("user") or j).get("id")
+        if not uid:
+            raise CloudError("가입에 실패했습니다.")
+        return uid
+
+    def update_password(self, password: str):
+        self._req("PUT", "/auth/v1/user", {"password": password})
+
+    def sign_out(self):
+        if self.access_token:
+            try:
+                self._req("POST", "/auth/v1/logout")
+            except CloudError:
+                pass
+        self.access_token = self.refresh_token = self.user_id = None
+
+    # REST ------------------------------------------------------------------
+    def rpc(self, fn: str, **args):
+        return self._req("POST", f"/rest/v1/rpc/{fn}", args, auth=bool(self.access_token))
+
+    def select(self, table: str, query: str):
+        return self._req("GET", f"/rest/v1/{table}?{query}")

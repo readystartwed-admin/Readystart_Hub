@@ -217,7 +217,10 @@ class MainWindow(QMainWindow):
             self._pending_badge(accounts.pending_count())
         self.pages[self.bom_tab].setChecked(True)
 
-        self.statusBar().showMessage(f"{user.display} 님, 환영합니다.   데이터: {db.db_path()}")
+        offline = getattr(accounts, "offline_user", None) is not None
+        self.statusBar().showMessage(f"{user.display} 님, 환영합니다." +
+                                     ("   [오프라인 로그인: 인터넷 연결 후 다시 로그인하세요]" if offline else "") +
+                                     f"   데이터: {db.db_path()}")
         geo = self.settings.value("main/geometry")
         if geo:
             self.restoreGeometry(geo)
@@ -233,7 +236,10 @@ class MainWindow(QMainWindow):
 
     def _show(self, w):
         if w is self.members_tab:
-            cur = self.accounts.get(self.user.id)
+            try:
+                cur = self.accounts.get(self.user.id)
+            except AuthError:
+                cur = None
             if not cur or not cur.is_admin:     # 권한이 바뀐 경우
                 QMessageBox.warning(self, "회원 관리", "관리자만 사용할 수 있습니다.")
                 self.pages[self.bom_tab].setChecked(True)

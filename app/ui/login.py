@@ -59,7 +59,8 @@ class LoginWindow(GateBackground):
         self.card.setGraphicsEffect(sh)
         outer.addWidget(self.card, 0, Qt.AlignHCenter)
         outer.addStretch(1)
-        foot = QLabel(f"{APP_NAME}  v{version}" if version else APP_NAME)
+        online = getattr(accounts, "online", False)
+        foot = QLabel((f"{APP_NAME}  v{version}" if version else APP_NAME) + ("   ·   온라인 회원" if online else ""))
         foot.setStyleSheet("color:rgba(234,246,251,.40); font-size:8pt;")
         outer.addWidget(foot, 0, Qt.AlignHCenter)
 
@@ -159,6 +160,14 @@ class LoginWindow(GateBackground):
         self.set_mode("signup" if self.mode == "login" else "login")
 
     def submit(self):
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self._submit()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _submit(self):
         user, pw = self.e_user.text().strip(), self.e_pw.text()
         try:
             if self.mode == "login":
