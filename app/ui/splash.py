@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QWidget
 from .. import theme
 from .spectrum import art, paint_cover, paint_product
 
-W, H = 780, 480
+W, H = 780, 480   # W 는 그림 비율에 맞춰 다시 정한다 (그림 전체가 보이게)
 PANEL = 318
 
 
@@ -41,7 +41,10 @@ class Splash(QWidget):
         self.product, self.version = product, version
         self.status = "시작하는 중…"
         self.progress = 0.0
-        self.setFixedSize(W, H)
+        pm = art(product.art)
+        aw = round(H * pm.width() / pm.height()) if not pm.isNull() else W - PANEL
+        self._w = PANEL + aw
+        self.setFixedSize(self._w, H)
         self.setWindowTitle(product.name)
         scr = QGuiApplication.primaryScreen().availableGeometry()
         self.move(scr.center() - self.rect().center())
@@ -62,7 +65,7 @@ class Splash(QWidget):
         pr = self.product
         fg = QColor(pr.tile_fg)
         # 오른쪽 아트워크 + 왼쪽 패널
-        paint_cover(p, art(pr.art), QRectF(PANEL, 0, W - PANEL, H), fx=0.5, fy=pr.art_fy)
+        paint_cover(p, art(pr.art), QRectF(PANEL, 0, self._w - PANEL, H), fx=0.5, fy=0.5)
         p.fillRect(QRectF(0, 0, PANEL, H), _panel_color(pr.tile_bg))
         x, wtxt = 30, PANEL - 56
         # 앱 타일 + 이름

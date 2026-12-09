@@ -37,6 +37,18 @@ class App:
         from app.auth_online import make_accounts
         self.accounts = make_accounts(self.conn)
         self.accounts.count()          # 온라인이면 서버 연결 확인
+        self._resume()
+
+    def _resume(self):
+        """Readystart Hub(또는 다른 앱)에서 이미 로그인했으면 그대로 이어서 사용."""
+        from app.auth import AuthError
+        self.resumed, self.resume_note = None, ""
+        try:
+            self.resumed = self.accounts.resume()
+        except AuthError as e:
+            self.resume_note = str(e)
+        except Exception:
+            pass
 
     def _preload(self):
         import app.main_window  # noqa: F401  (BOM 화면 모듈 미리 불러오기)
@@ -60,7 +72,12 @@ class App:
         from app.ui.login import LoginWindow
         self.login = LoginWindow(self.accounts, VERSION)
         self.login.logged_in.connect(self._on_login)
-        self.login.show()
+        if self.resumed:                     # 한 번 로그인: 로그인 화면 없이 바로 시작
+            self._on_login(self.resumed)
+        else:
+            if self.resume_note:
+                self.login.show_msg(self.resume_note)
+            self.login.show()
         self.splash.close()
 
     def _on_login(self, user):

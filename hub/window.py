@@ -15,12 +15,13 @@ from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
-                               QStackedWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
+                               QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from app import theme, updates
 from app.products import APPS, HUB, REPO, Product
 from app.ui import icons
 from app.ui.brand import asset
+from app.ui import account
 from app.ui.spectrum import AppTile, ArtView, Avatar, IconButton, NavRail, ThinBar
 
 from .jobs import Job
@@ -45,6 +46,7 @@ class Model:
         self.installed: dict[str, dict | None] = {}
         self.jobs: dict[str, Job] = {}
         self.error = ""
+        self.can_use = lambda app_id: True     # 로그인 후 계정의 앱 권한으로 바뀜
 
     def refresh(self, online=True):
         if online:
@@ -135,9 +137,14 @@ class AppCard(QFrame):
         inst = self.model.installed.get(self.p.id)
         rel = self.model.latest.get(self.p.id)
         job = self.model.jobs.get(self.p.id)
+        allowed = self.model.can_use(self.p.id)
         self.bar.setVisible(st == "busy")
         primary = False
-        if st == "busy":
+        if not allowed and st != "busy":       # 관리자가 이 앱 사용을 허용하지 않음
+            self.status.setText("관리자 승인 필요")
+            text, act = "승인 필요", ""
+            self.btn.setToolTip(f"관리자에게 {self.p.name} 사용 권한을 요청하세요.")
+        elif st == "busy":
             self.status.setText(job.label())
             self.bar.setValue(job.percent / 100 if job.percent is not None else None)
             text, act = ("취소", "cancel") if job.can_cancel() else ("설치 중", "")
@@ -160,7 +167,7 @@ class AppCard(QFrame):
         self.btn.style().unpolish(self.btn)
         self.btn.style().polish(self.btn)
         self.menu.clear()
-        if inst:
+        if inst and allowed:
             self.menu.addAction("열기", lambda: self.action.emit(self.p.id, "open"))
             if st == "update":
                 self.menu.addAction("업데이트", lambda: self.action.emit(self.p.id, "update"))
@@ -176,7 +183,8 @@ class AppCard(QFrame):
         QFrame#card {{ background:{k['panel']}; border:1px solid {k['line']}; border-radius:10px; }}
         QFrame#card:hover {{ border-color:{k['line2']}; }}
         QLabel#cname {{ color:{k['ink']}; font-weight:bold; font-size:10.5pt; background:transparent; }}
-        QLabel#cstat {{ color:{k['acc'] if st in ('busy', 'update') else k['sub']}; font-size:8.5pt;
+        QLabel#cstat {{ color:{k['acc'] if st in ('busy', 'update') else (k['neg'] if not allowed else k['sub'])};
+                        font-size:8.5pt;
                         background:transparent; }}
         QLabel#cdesc {{ color:{k['mut']}; font-size:9pt; background:transparent; }}
         QToolButton#more {{ border:none; border-radius:13px; background:transparent; }}
@@ -297,6 +305,7 @@ class HubWindow(QMainWindow):
     def __init__(self, user, accounts, model: Model, auto_install: str | None = None):
         super().__init__()
         self.user, self.accounts, self.model = user, accounts, model
+        model.can_use = accounts.can_use       # 앱별 사용 승인 (관리자가 회원 관리에서 부여)
         self.settings = QSettings("WorkManager", "NexusHub")
         self.setWindowTitle("Readystart Hub")
         self.setWindowIcon(QIcon(asset("hub.ico")))
@@ -332,6 +341,12 @@ class HubWindow(QMainWindow):
         self.rail.add("apps", "앱")
         self.upd_btn = self.rail.add("update", "업데이트")
         self.rail.add("gear", "설정", bottom=True)
+        self.members = None
+        if getattr(user, "is_admin", False):    # 관리자: 회원 승인 · 앱별 사용 권한
+            from app.ui.members import MembersTab
+            self.members = MembersTab(accounts, user)
+            self.members_btn = self.rail.add("people", "회원", bottom=True)
+            self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
         body.addWidget(self.rail)
         self.stack = QStackedWidget(objectName="stage")
         self.home = QWidget()
@@ -340,6 +355,8 @@ class HubWindow(QMainWindow):
         self.setp = QWidget()
         for w in (self.home, self.apps, self.upd, self.setp):
             self.stack.addWidget(w)
+        if self.members:
+            self.stack.addWidget(self.members)
         body.addWidget(self.stack, 1)
         v.addLayout(body, 1)
         self.setCentralWidget(central)
@@ -400,22 +417,7 @@ class HubWindow(QMainWindow):
             h.addWidget(b)
         h.addSpacing(4)
         self.avatar = Avatar(self.user.display or self.user.username, 32)
-        am = QMenu(self)
-        card = QWidget()
-        cl = QHBoxLayout(card)
-        cl.setContentsMargins(12, 10, 12, 10)
-        cl.setSpacing(10)
-        cl.addWidget(Avatar(self.user.display or self.user.username, 40))
-        role = "관리자" if self.user.role == "admin" else "회원"
-        self.acc_lbl = QLabel(f"<b style='font-size:11pt'>{self.user.display}</b><br>{self.user.username} · {role}")
-        cl.addWidget(self.acc_lbl)
-        wa = QWidgetAction(am)
-        wa.setDefaultWidget(card)
-        am.addAction(wa)
-        am.addSeparator()
-        am.addAction("로그아웃", self.request_logout)
-        self.avatar.setMenu(am)
-        self.avatar.setPopupMode(QToolButton.InstantPopup)
+        account.attach(self.avatar, self._account_panel)
         h.addWidget(self.avatar)
         self.top = top
         return top
@@ -476,6 +478,8 @@ class HubWindow(QMainWindow):
         for b in (self.b_menu, self.b_theme, self.b_help, self.b_bell):
             b.restyle()
         self.rail.restyle()
+        if self.members:
+            self.members.apply_theme()
         n = len(self.model.updatable())
         if n:
             from app.ui.icons import badge_icon as _badge_icon
@@ -784,6 +788,9 @@ class HubWindow(QMainWindow):
 
     def do(self, pid: str, act: str):
         p = next(x for x in APPS if x.id == pid)
+        if act in ("open", "install", "update") and not self.model.can_use(pid):
+            self.toast(f"{p.name} 사용 승인이 필요합니다. 관리자에게 요청하세요.", error=True)
+            return
         if act == "open":
             if not updates.launch(p):
                 self.toast(f"{p.name} 을(를) 실행할 수 없습니다. 다시 설치해 보세요.", error=True)
@@ -884,6 +891,31 @@ class HubWindow(QMainWindow):
 
     def about(self):
         QMessageBox.about(self, "Readystart Hub", f"Readystart Hub v{VERSION}\n\nNexus 앱을 설치 · 업데이트 · 실행하는 런처")
+
+    def _account_panel(self):
+        """계정 창 (Creative Cloud 계정 메뉴 구성)."""
+        pnl = account.AccountPanel(self.user, self)
+        if hasattr(self.accounts, "change_own_password"):
+            pnl.head_link("비밀번호 변경", lambda: account.change_password(self, self.accounts, self.user))
+        pnl.sep(0, 4)
+        pnl.section("계정")
+        ok = [p.name for p in APPS if self.model.can_use(p.id)]
+        pnl.row("내 앱", lambda: self.go(1), arrow=True, sub=f"사용 가능 {len(ok)}개")
+        if self.members is not None:
+            pnl.row("회원 관리", lambda: self.go(self.stack.indexOf(self.members)), arrow=True)
+        pnl.section("Readystart Hub")
+        new = self.model.hub_update()
+        pnl.card("apps", f"Readystart Hub {VERSION}",
+                 [("지금 업데이트" if new else "업데이트 확인", self.update_hub if new else self.check_updates),
+                  ("한 번 로그인하면 승인된 모든 앱을 로그인 없이 사용할 수 있습니다.", None)],
+                 ext=lambda: self.go(2))
+        pnl.sep()
+        pnl.row("환경 설정", lambda: self.go(3))
+        pnl.row("라이트 모드" if theme.dark_mode else "다크 모드", self.toggle_theme)
+        pnl.row("도움말", self.help)
+        pnl.sep()
+        pnl.row("로그아웃", self.request_logout, danger=True)
+        return pnl
 
     def request_logout(self):
         if QMessageBox.question(self, "로그아웃", "로그아웃할까요?") != QMessageBox.Yes:

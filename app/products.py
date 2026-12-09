@@ -31,7 +31,6 @@ class Product:
     exe: str
     category: str = "업무"
     art: str = "art_nexus.jpg"
-    art_fy: float = 0.0     # 세로 그림이라 위쪽(글자·얼굴)이 보이게 자른다
     icon: str = ""          # 그림 아이콘(있으면 두 글자 타일 대신 사용)
     credits: list[str] = field(default_factory=list)
 
@@ -41,8 +40,8 @@ NEXUS = Product(
     summary="모든 업무 데이터의 중심지",
     desc="모든 업무 데이터를 하나의 공간에서 관리하세요.",
     tag="v", asset="Nexus_Setup_v", appid="{7C6B9E21-4F3A-4B8E-9D5C-2A1E6F0B3D47}", exe="Nexus.exe",
-    art="art_nexus.jpg",
-    credits=["BOM 구성", "원자재 단가", "물성표", "KS / ISO 규격", "업체 리스트", "전자 문서", "계산 양식",
+    art="art_nexus.jpg", icon="app.png",
+    credits=["BOM 구성", "원자재 단가", "KS / ISO 규격", "업체 리스트", "전자 문서", "계산 양식",
              "구글 캘린더 일정", "온라인 회원 관리", "하나은행 환율 연동", "엑셀 가져오기 · 내보내기",
              "도면(DWG · PDF) 개체 삽입"],
 )

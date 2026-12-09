@@ -156,30 +156,21 @@ def nexus_icon(size=256):
 
 
 def wizard_image(name: str, w: int, h: int):
-    """설치 프로그램 왼쪽 세로 그림. 사용자가 준 그림(assets/art_*.jpg)에서 만든다.
+    """설치 프로그램 왼쪽 세로 그림. 사용자가 준 그림(assets/art_*.jpg)으로 칸을 꽉 채운다.
 
-    글자(NEXUS / READY START HUB)가 잘리지 않게 폭에 맞춰 아래에 두고,
-    위에 남는 곳은 그림 맨 위 색을 이어 가는 그라데이션으로 채운다.
+    세로가 꽉 차게 키우고, 양옆은 그림마다 정한 위치(WIZ_FX)를 기준으로 잘라 낸다.
     """
     from PIL import Image
     src = Image.open(os.path.join(ROOT, "assets", f"art_{name}.jpg")).convert("RGB")
     sw, sh = src.size
-    fg = src.resize((w, int(sh * w / sw)), Image.LANCZOS)
-    top = h - fg.height
-    # 위쪽 빈 곳: 그림 맨 위 색을 하늘처럼 위로 이어 가며 조금씩 짙게
-    strip = fg.crop((0, 0, w, max(2, fg.height // 40))).resize((1, 1), Image.BOX)
-    r0, g0, b0 = strip.getpixel((0, 0))
-    r1, g1, b1 = int(r0 * .55), int(g0 * .55), int(b0 * .62)
-    bg = Image.new("RGB", (w, h), (r0, g0, b0))
-    for y in range(max(0, top)):
-        t = 1 - y / max(1, top)
-        bg.paste((int(r0 + (r1 - r0) * t), int(g0 + (g1 - g0) * t), int(b0 + (b1 - b0) * t)), (0, y, w, y + 1))
-    mask = Image.new("L", fg.size, 255)
-    fade = int(fg.height * 0.10)
-    for i in range(fade):          # 그림 위쪽을 부드럽게 녹여서 이어 붙임
-        mask.paste(int(255 * (i / fade) ** 1.2), (0, i, fg.width, i + 1))
-    bg.paste(fg, (0, max(0, top)), mask)
-    return bg
+    scale = max(w / sw, h / sh)
+    cw, ch = w / scale, h / scale
+    fx = WIZ_FX.get(name, .5)
+    x, y = (sw - cw) * fx, (sh - ch) * .5
+    return src.resize((w, h), Image.LANCZOS, box=(x, y, x + cw, y + ch))
+
+
+WIZ_FX = {"nexus": .5, "hub": .45}
 
 
 def main():
@@ -198,8 +189,7 @@ def main():
     for name in ("nexus", "hub"):
         for sw, sh in ((164, 314), (410, 785)):
             wizard_image(name, sw, sh).save(os.path.join(ROOT, "installer", f"{name}_wizard_{sw}.bmp"), "BMP")
-    nexus_icon()
-    # Readystart Hub 아이콘(assets/hub.png · hub.ico)은 사용자가 준 로고 그림에서 만든 것을 그대로 쓴다.
+    # 앱 아이콘(assets/app.png·hub.png)은 사용자가 준 그림으로 tools/make_icons.py 가 만든다.
     png = os.path.join(ROOT, "assets", "hub.png")
     # 설치 프로그램 작은 그림 (오른쪽 위, 투명 PNG) + 전체 배경 그림 (497:360 비율)
     for name, src in (("nexus", os.path.join(ROOT, "assets", "app.png")), ("hub", png)):
