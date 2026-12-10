@@ -14,7 +14,7 @@ from app.products import APPS, HUB
 from app.ui import icons
 from app.ui.spectrum import AppTile, ThinBar
 
-from .catalog import INFO
+from .catalog import DETAIL_BANNER, INFO
 from .widgets import (AppCard, ArtThumb, BannerCard, Card, Link, SoonCard, chip, clear, icon_label, pal, pill,
                       size_text, text)
 
@@ -273,8 +273,9 @@ class DetailPage(QWidget):
         # 오른쪽 -----------------------------------------------------------
         right = QVBoxLayout()
         right.setSpacing(16)
-        hero = ArtThumb(p.hero_art or p.art, radius=12, fy=0.34)
-        hero.setMinimumHeight(260)
+        hero = ArtThumb(DETAIL_BANNER.get(p.id, p.hero_art or p.art), radius=12, fy=0.4)
+        hero.setMinimumHeight(240)
+        hero.setMaximumHeight(300)
         right.addWidget(hero)
         if info:
             right.addSpacing(8)

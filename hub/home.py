@@ -19,7 +19,7 @@ from app.ui import icons
 from app.ui.spectrum import paint_product
 
 from . import recent
-from .catalog import GALLERY, INFO
+from .catalog import GALLERY, HOME_BANNER, INFO
 from .widgets import ArtThumb, Card, Link, chip, clear, icon_label, pal, pill, text
 
 
@@ -157,32 +157,34 @@ class HomePage(QWidget):
     def _featured(self, cv):
         k = pal()
         win = self.win
-        hero = Card("card", 14, False)
-        hl = QHBoxLayout(hero)
-        hl.setContentsMargins(16, 16, 22, 16)
-        hl.setSpacing(22)
-        a = ArtThumb("art_hub_hero.jpg", radius=10, fy=0.12)
-        a.setFixedSize(200, 150)
-        hl.addWidget(a)
-        col = QVBoxLayout()
-        col.setSpacing(6)
+        # 가로 배너 (사용자 작품 W_Design_02) 위에 인사말과 버튼
+        hero = ArtThumb(HOME_BANNER, radius=12, fy=0.5, shade=210)
+        hero.setFixedHeight(230)
+        hl = QVBoxLayout(hero)
+        hl.setContentsMargins(28, 24, 28, 22)
+        hl.setSpacing(6)
         name = win.user.display or win.user.username
-        col.addWidget(text(f"안녕하세요, {name}님", "h2"))
-        col.addWidget(text("Readystart Hub 에서 앱을 설치하고, 항상 최신 상태로 유지하고, 바로 실행하세요. "
-                           "새 앱과 업데이트 소식도 여기에서 가장 먼저 만나 볼 수 있습니다.", "p", wrap=True))
-        col.addStretch(1)
+        t = QLabel(f"안녕하세요, {name}님")
+        t.setStyleSheet("color:white;background:transparent;font-size:18pt;font-weight:bold;")
+        hl.addWidget(t)
+        d = QLabel("Readystart Hub 에서 앱을 설치하고, 항상 최신 상태로 유지하고,<br>바로 실행하세요.")
+        d.setStyleSheet("color:white;background:transparent;font-size:10pt;")
+        hl.addWidget(d)
+        hl.addStretch(1)
         br = QHBoxLayout()
         br.setSpacing(8)
-        b1 = pill("앱 둘러보기", "dark", small=False)
+        b1 = pill("앱 둘러보기", "white", small=False)
         b1.clicked.connect(lambda: win.go("apps"))
         br.addWidget(b1)
         n = len(win.model.updatable())
-        b2 = pill(f"업데이트 {n}개 설치" if n else "업데이트 확인", "outline")
+        b2 = QPushButton(f"업데이트 {n}개 설치" if n else "업데이트 확인")
+        b2.setCursor(Qt.PointingHandCursor)
+        b2.setStyleSheet("QPushButton{background:transparent;color:white;border:2px solid white;border-radius:14px;"
+                         "padding:4px 16px;font-weight:bold;} QPushButton:hover{background:rgba(255,255,255,40);}")
         b2.clicked.connect(win.update_all if n else win.check_updates)
         br.addWidget(b2)
         br.addStretch(1)
-        col.addLayout(br)
-        hl.addLayout(col, 1)
+        hl.addLayout(br)
         wrap = Card("soft", 14, False)
         wl = QVBoxLayout(wrap)
         wl.setContentsMargins(16, 14, 16, 16)

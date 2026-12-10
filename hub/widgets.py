@@ -142,9 +142,10 @@ class ArtThumb(QWidget):
     """그림 썸네일 (모서리 둥글게, 비율 유지하며 꽉 채움)."""
     clicked = Signal()
 
-    def __init__(self, name: str, radius=10, fx=0.5, fy=0.25, corners="all", parent=None):
+    def __init__(self, name: str, radius=10, fx=0.5, fy=0.25, corners="all", shade=0, parent=None):
         super().__init__(parent)
         self.name, self.radius, self.fx, self.fy, self.corners = name, radius, fx, fy, corners
+        self.shade = shade      # 왼쪽에서 오른쪽으로 옅어지는 검은 그늘 (글자를 올릴 때)
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -165,6 +166,11 @@ class ArtThumb(QWidget):
         path.setFillRule(Qt.WindingFill)
         p.setClipPath(path.simplified())
         paint_cover(p, art(self.name), r, self.fx, self.fy)
+        if self.shade:
+            g = QLinearGradient(r.topLeft(), r.topRight())
+            g.setColorAt(0, QColor(0, 0, 0, self.shade))
+            g.setColorAt(0.6, QColor(0, 0, 0, 0))
+            p.fillRect(r, g)
 
 
 class BannerCard(QFrame):

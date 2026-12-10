@@ -20,7 +20,10 @@ class UpdateDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        hero = ArtView(pr.update_art or pr.art, fx=0.5, fy=0.25, shade=190)
+        # Readystart Hub 는 가로 배너 그림(사용자 작품 W_Design_04)을, 다른 앱은 앱 그림을 쓴다
+        wide = getattr(pr, "id", "") == "hub"
+        hero = ArtView("banner_04.jpg" if wide else (pr.update_art or pr.art), fx=0.5, fy=0.35 if wide else 0.25,
+                       shade=170)
         hero.setFixedHeight(150)
         hl = QHBoxLayout(hero)
         hl.setContentsMargins(28, 0, 28, 0)
