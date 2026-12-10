@@ -1,0 +1,88 @@
+"""Hub 화면에만 쓰는 앱 소개 내용 (제품 세부 정보 · 학습 카드 · 추천 배너).
+
+app/products.py 는 Nexus 저장소와 같이 쓰는 파일이라 건드리지 않고, Hub 전용 내용은 여기에 둔다.
+그림은 모두 Readystart 아트워크(assets/art_*.jpg)만 쓴다.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Info:
+    long_desc: str
+    uses: list[tuple[str, str]]                 # 주요 용도: (제목, 설명)
+    learn: list[tuple[str, str, str]]           # 학습 카드: (제목, 보조 글, 그림)
+    banner: tuple[str, str, str]                # 추천 배너: (문구, 버튼, 그림)
+    languages: str = "한국어"
+    platform: str = "Windows 10 / 11 (64비트)"
+    quick: list[tuple[str, str]] = field(default_factory=list)   # 빠른 작업: (아이콘, 이름)
+
+
+INFO = {
+    "nexus": Info(
+        long_desc=("Nexus 는 BOM 구성, 원자재 단가, KS / ISO 규격, 업체 리스트, 전자 문서와 계산 양식까지 "
+                   "모든 업무 데이터를 하나의 공간에서 관리하는 데스크탑 앱입니다. 엑셀 가져오기 · 내보내기와 "
+                   "도면(DWG · PDF) 개체 삽입, 하나은행 환율 연동, 구글 캘린더 일정까지 한 화면에서 다룹니다."),
+        uses=[
+            ("BOM 을 한 화면에서 구성하고 관리", "부품 · 조립품을 계층으로 정리하고 단가와 수량을 바로 계산합니다. "
+             "작업 기록이 남아 언제든 이전 상태로 되돌릴 수 있습니다."),
+            ("원자재 단가와 환율", "원자재 단가표와 하나은행 환율을 연동해 견적을 최신 값으로 유지합니다."),
+            ("규격 · 업체 · 문서", "KS / ISO 규격, 업체 리스트, 전자 문서를 한곳에서 찾아봅니다."),
+            ("엑셀과 도면", "엑셀로 가져오고 내보내며, DWG · PDF 도면을 개체로 삽입합니다."),
+        ],
+        learn=[
+            ("BOM 구성 시작하기", "기능 소개 · 3분", "art_nexus_hero.jpg"),
+            ("원자재 단가와 환율 연동", "기능 소개 · 4분", "art_nexus_login.jpg"),
+            ("엑셀 가져오기 · 내보내기", "기능 소개 · 2분", "art_nexus_update.jpg"),
+            ("도면(DWG · PDF) 개체 삽입", "기능 소개 · 3분", "art_nexus.jpg"),
+        ],
+        banner=("Nexus 에서 모든 업무 데이터를 하나의 공간에 모아 보세요.", "시작하기", "art_nexus_login.jpg"),
+        quick=[("layers", "새 BOM 만들기"), ("import", "엑셀 가져오기"), ("rate", "환율 확인"), ("calendar", "일정 보기")],
+    ),
+    "vectorflow": Info(
+        long_desc=("VectorFlow 는 정적 구조 · 진동(모달) · 열전달 · 유동을 초보자도 단계별로 해석할 수 있는 데스크탑 앱입니다. "
+                   "재질 물성표와 볼트 · 피로 · 베어링 · 좌굴 손계산, STEP · IGES 불러오기를 함께 제공합니다."),
+        uses=[
+            ("정적 구조 해석", "하중과 구속 조건을 단계별로 정하고 응력 · 변위를 색으로 확인합니다."),
+            ("진동(모달) 해석", "고유 진동수와 모드 형상을 계산해 공진 위험을 미리 살펴봅니다."),
+            ("열전달 · 유동 미리보기", "온도 분포와 흐름을 빠르게 미리 봅니다."),
+            ("손계산과 물성표", "볼트 · 피로 · 베어링 · 좌굴 손계산과 재질 물성표를 바로 씁니다."),
+        ],
+        learn=[
+            ("정적 구조 해석 시작하기", "기능 소개 · 4분", "art_vectorflow_flow.jpg"),
+            ("진동(모달) 해석", "기능 소개 · 3분", "art_vectorflow_flow.jpg"),
+            ("STEP · IGES 불러오기", "기능 소개 · 2분", "art_vectorflow_flow.jpg"),
+            ("볼트 · 피로 손계산", "기능 소개 · 3분", "art_vectorflow_flow.jpg"),
+        ],
+        banner=("VectorFlow 로 힘과 흐름을 한눈에 해석해 보세요.", "시작하기", "art_vectorflow_flow.jpg"),
+    ),
+}
+
+# 가로 배너 그림 (사용자 작품 W_Design_02/04/05/06, 1200 x 350). 넓은 영역에는 세로 그림 대신 이것을 쓴다.
+HOME_BANNER = "banner_02.jpg"                       # 홈 '추천 항목' 맨 위
+DETAIL_BANNER = {"nexus": "banner_05.jpg", "vectorflow": "banner_06.jpg"}   # 제품 세부 정보 큰 그림
+GALLERY_BANNER = "banner_01.jpg"                    # 홈 '추천 항목' 아래 갤러리 (W_Design_01)
+BANNERS = ["banner_01.jpg", "banner_02.jpg", "banner_04.jpg", "banner_05.jpg", "banner_06.jpg"]
+
+# 앱 화면 아래 'Readystart 갤러리' (사용자 작품). (그림, 제목)
+GALLERY = [("art_hub_login.jpg", "Sticky Notes"), ("art_hub_hero.jpg", "On the Way"),
+           ("art_hub_4.jpg", "Red Scarf"), ("art_nexus_hero.jpg", "Garden"), ("art_nexus_update.jpg", "Black Cat")]
+
+# 도움말 (설치 프로그램 · Hub 공통). (질문, 답)
+FAQ = [
+    ("Readystart Hub 는 무엇인가요?",
+     "Readystart Hub 는 Nexus 같은 Readystart 앱을 한곳에서 설치하고, 항상 최신 버전으로 유지하고, "
+     "바로 실행하는 데스크탑 앱입니다."),
+    ("내 계정에 대해 질문이 있습니다.",
+     "Readystart Hub 계정은 Nexus 와 같은 계정입니다. 새로 가입하면 관리자가 승인한 뒤 사용할 수 있고, "
+     "비밀번호는 오른쪽 위 사용자 원 → '비밀번호 변경'에서 바꿀 수 있습니다."),
+    ("앱이 '승인 필요'로 표시됩니다.",
+     "관리자가 회원마다 사용할 수 있는 앱을 정합니다. 관리자에게 해당 앱 사용 권한을 요청하세요."),
+    ("나중에 내 앱을 어디에서 다운로드할 수 있습니까?",
+     "Readystart Hub 의 '앱' 화면에서 언제든 설치 · 업데이트 · 제거할 수 있습니다."),
+    ("업데이트하면 작업 데이터가 지워지나요?",
+     "아니요. 앱을 업데이트하거나 다시 설치해도 BOM 등 작업 데이터는 그대로 유지됩니다."),
+    ("두 번째 컴퓨터에도 설치할 수 있나요?",
+     "네. 다른 컴퓨터에 Readystart Hub 를 설치하고 같은 계정으로 로그인하면 승인된 앱을 설치할 수 있습니다."),
+]

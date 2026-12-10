@@ -1,0 +1,435 @@
+"""앱 화면 · 제품 세부 정보 화면 (Creative Cloud 데스크탑 '앱' 구성).
+
+앱 화면: 분류 칩 + '업데이트 관리' / 이 기기에 설치됨 / 추천 앱(큰 배너 카드 + 앱 카드)
+세부 정보: 왼쪽 정보 카드(아이콘 · 플랫폼 · 설명 · 작동 · 언어 · 버전 · 설치 상태) +
+          오른쪽 큰 그림 · 주요 용도 · 둘러보기 · 함께 사용하면 좋은 항목 · 추가 리소스
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                               QToolButton, QVBoxLayout, QWidget)
+
+from app.products import APPS, HUB
+from app.ui import icons
+from app.ui.spectrum import AppTile, ThinBar
+
+from .catalog import DETAIL_BANNER, INFO
+from .widgets import (AppCard, ArtThumb, BannerCard, Card, Link, SoonCard, chip, clear, icon_label, pal, pill,
+                      size_text, text)
+
+
+def _scroll(page: QWidget, margins=(40, 18, 40, 30)) -> QVBoxLayout:
+    outer = QVBoxLayout(page)
+    outer.setContentsMargins(0, 0, 0, 0)
+    sa = QScrollArea()
+    sa.setWidgetResizable(True)
+    sa.setFrameShape(QFrame.NoFrame)
+    inner = QWidget(objectName="inner")
+    sa.setWidget(inner)
+    outer.addWidget(sa)
+    v = QVBoxLayout(inner)
+    v.setContentsMargins(*margins)
+    v.setSpacing(14)
+    page.scroll = sa
+    return v
+
+
+class AppsPage(QWidget):
+    COLS = 4
+
+    def __init__(self, win):
+        super().__init__(objectName="page")
+        self.win = win
+        self.filter = "내 앱"
+        self.query = ""
+        self.cards: list[AppCard] = []
+        self.v = _scroll(self)
+
+    def set_filter(self, f):
+        self.filter = f
+        self.query = ""
+        self.refresh()
+
+    def search(self, q: str):
+        self.query = q.strip()
+        self.refresh()
+
+    def refresh(self):
+        k = pal()
+        win, m = self.win, self.win.model
+        v = self.v
+        clear(v)
+        self.cards = []
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
+        cats = [("내 앱", "bookmark"), ("모든 앱", "apps")] + [(c, None) for c in sorted({p.category for p in APPS})]
+        for name, ic in cats:
+            b = chip(name, name == self.filter and not self.query, ic)
+            b.clicked.connect(lambda _=False, n=name: self.set_filter(n))
+            bar.addWidget(b)
+        bar.addStretch(1)
+        um = QPushButton("  업데이트 관리")
+        um.setProperty("kind", "ghost")
+        um.setIcon(icons.icon("sliders", k["ink"], 18))
+        um.setIconSize(QSize(18, 18))
+        um.setCursor(Qt.PointingHandCursor)
+        um.clicked.connect(lambda: win.go("updates"))
+        bar.addWidget(um)
+        v.addLayout(bar)
+        v.addSpacing(6)
+        if self.query:
+            q = self.query.lower()
+            found = [p for p in APPS if q in (p.name + p.desc + p.summary + " ".join(p.credits)).lower()]
+            v.addWidget(text(f"'{self.query}' 검색 결과", "h2"))
+            if found:
+                self._grid(v, [self._card(p) for p in found])
+            else:
+                v.addWidget(text("검색 결과가 없습니다. 다른 단어로 찾아보세요.", "p"))
+        elif self.filter == "내 앱":
+            v.addWidget(text("이 기기에 설치됨", "h2"))
+            inst = [p for p in APPS if m.installed.get(p.id)]
+            if inst:
+                self._grid(v, [self._card(p, installed_view=True) for p in inst])
+            else:
+                e = Card("card", 14, True)
+                el = QHBoxLayout(e)
+                el.setContentsMargins(20, 18, 20, 18)
+                el.addWidget(icon_label("desktop", 26, k["sub"]))
+                el.addWidget(text("아직 이 기기에 설치한 앱이 없습니다. 아래 추천 앱에서 설치해 보세요.", "p"), 1)
+                v.addWidget(e)
+            v.addSpacing(16)
+            v.addWidget(text("추천 앱", "h2"))
+            items = []
+            # 배너: 아직 설치하지 않은 앱을 먼저 소개
+            first = next((p for p in APPS if not m.installed.get(p.id) and p.id in INFO), APPS[0] if APPS else None)
+            if first and first.id in INFO:
+                b = INFO[first.id].banner
+                ban = BannerCard(first, b[0], b[1], b[2], fy=0.15)
+                ban.clicked.connect(lambda: win.do(first.id, "detail"))
+                items.append((ban, 2))
+            for p in APPS:
+                items.append((self._card(p), 1))
+            items.append((SoonCard(), 1))
+            self._grid(v, items)
+        else:
+            sel = APPS if self.filter == "모든 앱" else [p for p in APPS if p.category == self.filter]
+            v.addWidget(text(self.filter, "h2"))
+            self._grid(v, [self._card(p) for p in sel] + [SoonCard()])
+        v.addStretch(1)
+
+    def _card(self, p, installed_view=False):
+        c = AppCard(p, self.win.model, installed_view)
+        c.action.connect(self.win.do)
+        self.cards.append(c)
+        return c
+
+    def _grid(self, v, items):
+        g = QGridLayout()
+        g.setHorizontalSpacing(16)
+        g.setVerticalSpacing(16)
+        r = c = 0
+        for it in items:
+            w, span = it if isinstance(it, tuple) else (it, 1)
+            if c + span > self.COLS:
+                r, c = r + 1, 0
+            g.addWidget(w, r, c, 1, span)
+            c += span
+        for i in range(self.COLS):
+            g.setColumnStretch(i, 1)
+        v.addLayout(g)
+
+    def refresh_jobs(self):
+        for c in self.cards:
+            c.refresh()
+
+
+class DetailPage(QWidget):
+    def __init__(self, win):
+        super().__init__(objectName="page")
+        self.win = win
+        self.pid = None
+        self.expanded = False
+        self.use_idx = 0
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 0, 12, 12)
+        lay.setSpacing(0)
+        self.head = Card("card", 0, False)
+        self.head.setFixedHeight(46)
+        hh = QHBoxLayout(self.head)
+        hh.setContentsMargins(14, 0, 14, 0)
+        self.back = QToolButton()
+        self.back.setFixedSize(30, 30)
+        self.back.setCursor(Qt.PointingHandCursor)
+        self.back.setToolTip("뒤로")
+        self.back.clicked.connect(win.back)
+        hh.addWidget(self.back)
+        self.title = QLabel()
+        self.title.setAlignment(Qt.AlignCenter)
+        hh.addWidget(self.title, 1)
+        hh.addSpacing(30)
+        lay.addWidget(self.head)
+        body = QWidget(objectName="detailbody")
+        lay.addWidget(body, 1)
+        self.v = _scroll(body, (36, 24, 36, 30))
+        self.status_box = None
+
+    def show_product(self, pid):
+        if pid != self.pid:
+            self.expanded, self.use_idx = False, 0
+        self.pid = pid
+        self.refresh()
+        self.scroll_top()
+
+    def scroll_top(self):
+        sa = self.findChild(QScrollArea)
+        if sa:
+            sa.verticalScrollBar().setValue(0)
+
+    def refresh(self):
+        k = pal()
+        p = next((x for x in APPS if x.id == self.pid), None)
+        if p is None:
+            return
+        info = INFO.get(p.id)
+        m = self.win.model
+        self.head.update()
+        self.back.setIcon(icons.icon("chevron_l", k["ink"], 20))
+        self.back.setStyleSheet(f"QToolButton{{border:none;border-radius:15px;background:transparent;}}"
+                                f"QToolButton:hover{{background:{k['hover']};}}")
+        self.title.setText(p.name)
+        self.title.setStyleSheet(f"color:{k['ink']};font-size:11pt;")
+        self.findChild(QWidget, "detailbody").setStyleSheet(f"QWidget#detailbody{{background:{k['card']};}}"
+                                                            f"QWidget#inner{{background:{k['card']};}}")
+        v = self.v
+        self._busy = None
+        clear(v)
+        row = QHBoxLayout()
+        row.setSpacing(28)
+        # 왼쪽 정보 카드 ----------------------------------------------------
+        card = Card("card", 12, True)
+        card.setFixedWidth(330)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(24, 24, 24, 20)
+        cl.setSpacing(12)
+        top = QHBoxLayout()
+        top.setSpacing(18)
+        top.addWidget(AppTile(p, 56))
+        nm = QLabel(p.name)
+        nm.setStyleSheet(f"color:{k['ink']};font-size:17pt;font-weight:bold;")
+        top.addWidget(nm, 1)
+        cl.addLayout(top)
+        cl.addSpacing(4)
+        tabs = QHBoxLayout()
+        tabs.setSpacing(0)
+        for ic, label, on in (("desktop", "데스크탑", True), ("phone", "모바일 및 태블릿", False), ("web", "웹", False)):
+            t = QVBoxLayout()
+            t.setSpacing(2)
+            il = icon_label(ic, 16, k["ink"] if on else k["sub"])
+            t.addWidget(il, 0, Qt.AlignHCenter)
+            lab = QLabel(label)
+            lab.setAlignment(Qt.AlignCenter)
+            lab.setStyleSheet(f"color:{k['ink'] if on else k['sub']};font-size:8pt;")
+            t.addWidget(lab)
+            line = QFrame()
+            line.setFixedHeight(2)
+            line.setStyleSheet(f"background:{k['ink'] if on else k['line']};border:none;")
+            t.addWidget(line)
+            w = QWidget()
+            w.setLayout(t)
+            w.setToolTip("" if on else "준비 중입니다")
+            tabs.addWidget(w, 1)
+        cl.addLayout(tabs)
+        desc = info.long_desc if info else p.desc
+        short = desc if self.expanded or len(desc) < 90 else desc[:88].rstrip() + "…"
+        d = text(short, "ink", wrap=True)
+        d.setStyleSheet("line-height:140%;")
+        cl.addWidget(d)
+        if len(desc) >= 90:
+            more = Link("간단히 보기" if self.expanded else "자세히 보기", bold=False, color=k["link"])
+            more.clicked.connect(self._toggle_desc)
+            cl.addWidget(more, 0, Qt.AlignLeft)
+        cl.addSpacing(4)
+        rel = m.latest.get(p.id)
+        inst = m.installed.get(p.id)
+        ver = (rel.version if rel else (inst["version"] if inst else "-"))
+        for ic, col, label in (("check_circle", k["ok"], "이 디바이스에서 작동"),
+                               ("globe", k["ink"], info.languages if info else "한국어"),
+                               ("clock", k["ink"], f"버전 {ver}" + (f"  ·  {size_text(rel)}" if rel else ""))):
+            r = QHBoxLayout()
+            r.setSpacing(10)
+            r.addWidget(icon_label(ic, 18, col))
+            r.addWidget(text(label, "ink"), 1)
+            cl.addLayout(r)
+        cl.addSpacing(6)
+        self.status_box = QVBoxLayout()
+        self.status_box.setSpacing(8)
+        cl.addLayout(self.status_box)
+        self._fill_status()
+        lcol = QVBoxLayout()
+        lcol.addWidget(card)
+        lcol.addStretch(1)
+        row.addLayout(lcol)
+        # 오른쪽 -----------------------------------------------------------
+        right = QVBoxLayout()
+        right.setSpacing(16)
+        hero = ArtThumb(DETAIL_BANNER.get(p.id, p.hero_art or p.art), radius=12, fy=0.4)
+        hero.setMinimumHeight(240)
+        hero.setMaximumHeight(300)
+        right.addWidget(hero)
+        if info:
+            right.addSpacing(8)
+            right.addWidget(text("주요 용도", "h2"))
+            uc = Card("card", 12, True)
+            ul = QHBoxLayout(uc)
+            ul.setContentsMargins(0, 0, 0, 0)
+            ul.setSpacing(0)
+            lst = QVBoxLayout()
+            lst.setContentsMargins(24, 24, 24, 24)
+            lst.setSpacing(12)
+            for i, (t, body) in enumerate(info.uses):
+                on = i == self.use_idx
+                item = QHBoxLayout()
+                item.setSpacing(12)
+                bar = QFrame()
+                bar.setFixedWidth(2)
+                bar.setStyleSheet(f"background:{k['ink'] if on else 'transparent'};border:none;")
+                item.addWidget(bar)
+                col = QVBoxLayout()
+                col.setSpacing(6)
+                tl = Link(t, bold=on, size=10)
+                tl.setStyleSheet(f"color:{k['ink'] if on else k['mut']};font-size:10pt;"
+                                 f"font-weight:{'bold' if on else 'normal'};background:transparent;")
+                tl.clicked.connect(lambda i=i: self._set_use(i))
+                col.addWidget(tl)
+                if on:
+                    col.addWidget(text(body, "p", wrap=True))
+                item.addLayout(col, 1)
+                lst.addLayout(item)
+            lst.addStretch(1)
+            ul.addLayout(lst, 1)
+            arts = [x[2] for x in info.learn] or [p.art]
+            ua = ArtThumb(arts[(self.use_idx + 1) % len(arts)], radius=12, fy=0.2, corners="right")
+            ua.setMinimumSize(260, 270)
+            ul.addWidget(ua, 1)
+            right.addWidget(uc)
+            right.addSpacing(8)
+            head = QHBoxLayout()
+            head.addWidget(text(f"{p.name} 둘러보기", "h2"))
+            head.addStretch(1)
+            lk = Link("새로운 기능 보기 ↗", bold=False)
+            lk.clicked.connect(lambda: self.win.do(p.id, "notes"))
+            head.addWidget(lk)
+            right.addLayout(head)
+            g = QGridLayout()
+            g.setSpacing(16)
+            for i, (t, sub, art_name) in enumerate(info.learn):
+                c = Card("card", 10, True)
+                c.setFixedHeight(130)
+                h = QHBoxLayout(c)
+                h.setContentsMargins(0, 0, 14, 0)
+                h.setSpacing(16)
+                th = ArtThumb(art_name, radius=10, fy=0.18, corners="left")
+                th.setFixedWidth(150)
+                h.addWidget(th)
+                col = QVBoxLayout()
+                col.setContentsMargins(0, 16, 0, 14)
+                col.addWidget(text(t, "h3", wrap=True))
+                col.addStretch(1)
+                col.addWidget(text(sub, "sub"))
+                h.addLayout(col, 1)
+                g.addWidget(c, i // 2, i % 2)
+            right.addLayout(g)
+        right.addSpacing(8)
+        right.addWidget(text("함께 사용하면 좋은 항목", "h2"))
+        g = QHBoxLayout()
+        g.setSpacing(16)
+        for q in [HUB] + [x for x in APPS if x.id != p.id]:
+            c = Card("card", 12, True)
+            c.setFixedHeight(120)
+            cv = QVBoxLayout(c)
+            cv.setContentsMargins(16, 14, 16, 14)
+            t = QHBoxLayout()
+            t.setSpacing(10)
+            t.addWidget(AppTile(q, 30))
+            t.addWidget(text(q.name, "h3"), 1)
+            cv.addLayout(t)
+            cv.addWidget(text(q.desc, "p", wrap=True))
+            cv.addStretch(1)
+            g.addWidget(c, 1)
+        g.addStretch(1) if len(APPS) < 2 else None
+        right.addLayout(g)
+        right.addSpacing(8)
+        right.addWidget(text("추가 리소스", "h2"))
+        for label, fn in (("새로운 기능 · 릴리스 노트", lambda: self.win.do(p.id, "notes")),
+                          ("Readystart Hub 도움말", self.win.show_help),
+                          ("다운로드 폴더 열기", self.win.open_downloads)):
+            lk = Link(label + "  ↗", bold=False, color=k["link"], size=9.5)
+            lk.clicked.connect(fn)
+            right.addWidget(lk, 0, Qt.AlignLeft)
+        row.addLayout(right, 1)
+        v.addLayout(row)
+        v.addStretch(1)
+
+    def _toggle_desc(self):
+        self.expanded = not self.expanded
+        self.refresh()
+
+    def _set_use(self, i):
+        self.use_idx = i
+        self.refresh()
+
+    def _fill_status(self):
+        """설치 상태 줄: 설치 / 대기 중… 취소 / 설치 중 78% / 열기 · 제거."""
+        if self.status_box is None:
+            return
+        k = pal()
+        p = next((x for x in APPS if x.id == self.pid), None)
+        if p is None:
+            return
+        m = self.win.model
+        st = m.state(p)
+        job = m.jobs.get(p.id)
+        busy = getattr(self, "_busy", None)
+        if job is not None and busy and busy[0] is job and busy[3] == job.can_cancel():   # 진행률만 갱신
+            busy[1].setText(job.label())
+            busy[2].setValue(job.overall)
+            return
+        self._busy = None
+        clear(self.status_box)
+        if not m.can_use(p.id) and st != "busy":
+            self.status_box.addWidget(text("관리자 승인이 필요합니다. 관리자에게 사용 권한을 요청하세요.", "p", wrap=True))
+            return
+        if st == "busy":
+            r = QHBoxLayout()
+            lab = text(job.label(), "ink")
+            r.addWidget(lab, 1)
+            if job.can_cancel():
+                c = Link("취소", bold=False)
+                c.clicked.connect(lambda: self.win.do(p.id, "cancel"))
+                r.addWidget(c)
+            self.status_box.addLayout(r)
+            bar = ThinBar(height=4)
+            bar.setValue(job.overall)
+            self.status_box.addWidget(bar)
+            self._busy = (job, lab, bar, job.can_cancel())
+            return
+        r = QHBoxLayout()
+        r.setSpacing(10)
+        label, act, kind = {"update": ("업데이트", "update", "primary"), "installed": ("열기", "open", "primary"),
+                            "none": ("설치", "install", "primary")}.get(st, ("설치", "", "primary"))
+        b = pill(label, kind, small=False)
+        b.setEnabled(bool(act))
+        b.clicked.connect(lambda: self.win.do(p.id, act))
+        r.addWidget(b)
+        r.addStretch(1)
+        if m.installed.get(p.id):
+            rm = Link("제거", bold=False, color=k["mut"])
+            rm.clicked.connect(lambda: self.win.do(p.id, "remove"))
+            r.addWidget(rm)
+        self.status_box.addLayout(r)
+        if st == "offline":
+            self.status_box.addWidget(text("서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.", "sub", wrap=True))
+
+    def refresh_jobs(self):
+        self._fill_status()

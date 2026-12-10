@@ -20,7 +20,10 @@ class UpdateDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        hero = ArtView(pr.update_art or pr.art, fx=0.5, fy=0.25, shade=190)
+        # Readystart Hub 는 가로 배너 그림(사용자 작품 W_Design_04)을, 다른 앱은 앱 그림을 쓴다
+        wide = getattr(pr, "id", "") == "hub"
+        hero = ArtView("banner_04.jpg" if wide else (pr.update_art or pr.art), fx=0.5, fy=0.35 if wide else 0.25,
+                       shade=170)
         hero.setFixedHeight(150)
         hl = QHBoxLayout(hero)
         hl.setContentsMargins(28, 0, 28, 0)
@@ -102,7 +105,8 @@ class UpdateDialog(QDialog):
         self.head.setText("설치를 시작합니다")
         self.state.setText(f"{self.rel.product.name}이(가) 잠시 닫혔다가 새 버전으로 다시 열립니다.")
         QApplication.processEvents()
-        subprocess.Popen([path, *updates.setup_args(relaunch=True, silent=False)], close_fds=True)
+        subprocess.Popen([path, *updates.setup_args(relaunch=True, silent=False)], close_fds=True,
+                         env=updates.clean_env())
         app = QApplication.instance()
         app.closeAllWindows()
         app.quit()

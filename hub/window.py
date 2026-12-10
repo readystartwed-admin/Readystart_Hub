@@ -1,50 +1,49 @@
 """Readystart Hub 메인 창 (Creative Cloud 데스크탑 구성).
 
-위: 메뉴 · 검색 · 도움말 · 테마 · 사용자
-왼쪽: 홈 / 앱 / 업데이트 / 설정
-앱 화면: 분류 칩 + 앱 카드 격자 + 오른쪽 '설치된 앱' 패널
+위: 메뉴 · 통합 검색 · 도움말 · 알림 · 활동(구름) · 사용자
+왼쪽: 홈 / 앱 / 업데이트 / (회원) / 설정
+홈: 빠른 실행 줄 + 탭(추천 항목 / 앱별) + 최근 파일
+앱: 이 기기에 설치됨 / 추천 앱 → 제품 세부 정보
+처음 실행하면 환영 창과 안내 말풍선이 나온다.
 """
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
+import time
 import webbrowser
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
-                               QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
+                               QMessageBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from app import theme, updates
 from app.products import APPS, HUB, REPO, Product
-from app.ui import icons
+from app.ui import account, icons
 from app.ui.brand import asset
-from app.ui import account
-from app.ui.spectrum import AppTile, ArtView, Avatar, IconButton, NavRail, ThinBar
+from app.ui.spectrum import AppTile, Avatar, IconButton, NavRail
 
+from . import style
+from .apps import AppsPage, DetailPage, _scroll
+from .home import HomePage
 from .jobs import Job
+from .popups import ActivityPanel, HelpPanel, SearchPopup
 from .version import VERSION
+from .widgets import Card, clear, pal, pill, text
 
-
-def _clear(layout):
-    while layout.count():
-        it = layout.takeAt(0)
-        if it.widget():
-            it.widget().hide()
-            it.widget().deleteLater()
-        elif it.layout():
-            _clear(it.layout())
+ONBOARD_KEY = "onboarded_v2"
 
 
 class Model:
-    """앱별 최신 Release · 설치 정보 · 진행 중 작업."""
+    """앱별 최신 Release · 설치 정보 · 진행 중 작업 · 최근 활동."""
 
     def __init__(self):
         self.latest: dict[str, updates.Release | None] = {}
         self.installed: dict[str, dict | None] = {}
         self.jobs: dict[str, Job] = {}
+        self.history: list[tuple[float, str, str, bool]] = []    # (시각, 앱 이름, 문구, 성공)
         self.error = ""
         self.can_use = lambda app_id: True     # 로그인 후 계정의 앱 권한으로 바뀜
 
@@ -78,233 +77,14 @@ class Model:
         return rel if rel and updates.is_newer(rel.version, VERSION) else None
 
 
-# 앱 목록 아래를 채우는 그림 (나중에 실제 콘텐츠로 바꿀 자리). (그림 이름, 세로 기준 위치)
-GALLERY = [("art_hub_login.jpg", 0.25), ("art_hub_hero.jpg", 0.3), ("art_hub_4.jpg", 0.3)]
+PAGES = ["home", "apps", "updates", "settings", "members", "detail"]
+RAIL = {"home": 0, "apps": 1, "updates": 2, "settings": 3, "members": 4, "detail": 1}
 
 
-# 카드 -----------------------------------------------------------------------
-class AppCard(QFrame):
-    action = Signal(str, str)      # product id, 동작(install/update/open/cancel/remove/notes)
-
-    def __init__(self, p: Product, model: Model):
-        super().__init__()
-        self.p, self.model = p, model
-        self.setObjectName("card")
-        self.setFixedHeight(184)
-        self.setMinimumWidth(230)
-        v = QVBoxLayout(self)
-        v.setContentsMargins(18, 16, 16, 14)
-        v.setSpacing(8)
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        top.addWidget(AppTile(p, 38), 0, Qt.AlignTop)
-        names = QVBoxLayout()
-        names.setSpacing(1)
-        self.name = QLabel(p.name, objectName="cname")
-        names.addWidget(self.name)
-        self.status = QLabel(objectName="cstat")
-        names.addWidget(self.status)
-        top.addLayout(names, 1)
-        self.plat = QLabel()
-        self.plat.setToolTip("Windows 데스크탑 앱")
-        top.addWidget(self.plat, 0, Qt.AlignTop)
-        v.addLayout(top)
-        self.bar = ThinBar(height=3)
-        self.bar.hide()
-        v.addWidget(self.bar)
-        self.desc = QLabel(p.desc, objectName="cdesc")
-        self.desc.setWordWrap(True)
-        self.desc.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        v.addWidget(self.desc, 1)
-        bot = QHBoxLayout()
-        self.more = QToolButton(objectName="more")
-        self.more.setPopupMode(QToolButton.InstantPopup)
-        self.more.setCursor(Qt.PointingHandCursor)
-        self.more.setFixedSize(30, 26)
-        self.menu = QMenu(self)
-        self.more.setMenu(self.menu)
-        bot.addWidget(self.more)
-        bot.addStretch(1)
-        self.btn = QPushButton()
-        self.btn.setCursor(Qt.PointingHandCursor)
-        self.btn.clicked.connect(self._click)
-        bot.addWidget(self.btn)
-        v.addLayout(bot)
-        self.refresh()
-
-    def _click(self):
-        self.action.emit(self.p.id, self.btn.property("act"))
-
-    def refresh(self):
-        k = theme.tokens
-        st = self.model.state(self.p)
-        inst = self.model.installed.get(self.p.id)
-        rel = self.model.latest.get(self.p.id)
-        job = self.model.jobs.get(self.p.id)
-        allowed = self.model.can_use(self.p.id)
-        self.bar.setVisible(st == "busy")
-        primary = False
-        if not allowed and st != "busy":       # 관리자가 이 앱 사용을 허용하지 않음
-            self.status.setText("관리자 승인 필요")
-            text, act = "승인 필요", ""
-            self.btn.setToolTip(f"관리자에게 {self.p.name} 사용 권한을 요청하세요.")
-        elif st == "busy":
-            self.status.setText(job.label())
-            self.bar.setValue(job.percent / 100 if job.percent is not None else None)
-            text, act = ("취소", "cancel") if job.can_cancel() else ("설치 중", "")
-        elif st == "update":
-            self.status.setText(f"업데이트 사용 가능 · v{rel.version}")
-            text, act, primary = "업데이트", "update", True
-        elif st == "installed":
-            self.status.setText(f"설치됨 · v{inst['version']}")
-            text, act = "열기", "open"
-        elif st == "none":
-            self.status.setText(f"v{rel.version} · {updates.mb(rel.size)}")
-            text, act = "설치", "install"
-        else:
-            self.status.setText("서버에 연결할 수 없음")
-            text, act = "설치", ""
-        self.btn.setText(text)
-        self.btn.setProperty("act", act)
-        self.btn.setProperty("primary", primary)
-        self.btn.setEnabled(bool(act))
-        self.btn.style().unpolish(self.btn)
-        self.btn.style().polish(self.btn)
-        self.menu.clear()
-        if inst and allowed:
-            self.menu.addAction("열기", lambda: self.action.emit(self.p.id, "open"))
-            if st == "update":
-                self.menu.addAction("업데이트", lambda: self.action.emit(self.p.id, "update"))
-        if rel:
-            self.menu.addAction("새로운 기능 보기", lambda: self.action.emit(self.p.id, "notes"))
-        if inst and st != "busy":
-            self.menu.addSeparator()
-            self.menu.addAction("제거…", lambda: self.action.emit(self.p.id, "remove"))
-        self.more.setVisible(bool(self.menu.actions()))
-        self.more.setIcon(icons.icon("more", k["mut"], 18))
-        self.plat.setPixmap(icons.pixmap("desktop", k["sub"], 16))
-        self.setStyleSheet(f"""
-        QFrame#card {{ background:{k['panel']}; border:1px solid {k['line']}; border-radius:10px; }}
-        QFrame#card:hover {{ border-color:{k['line2']}; }}
-        QLabel#cname {{ color:{k['ink']}; font-weight:bold; font-size:10.5pt; background:transparent; }}
-        QLabel#cstat {{ color:{k['acc'] if st in ('busy', 'update') else (k['neg'] if not allowed else k['sub'])};
-                        font-size:8.5pt;
-                        background:transparent; }}
-        QLabel#cdesc {{ color:{k['mut']}; font-size:9pt; background:transparent; }}
-        QToolButton#more {{ border:none; border-radius:13px; background:transparent; }}
-        QToolButton#more:hover {{ background:{k['hover']}; }}
-        QToolButton#more::menu-indicator {{ image:none; width:0; }}
-        """)
-
-
-class PromoCard(QFrame):
-    """Express 배너 자리: 최신 Nexus 소식 (아트워크 + 버튼)."""
-    clicked = Signal()
-
-    def __init__(self, p: Product, rel: updates.Release | None, state: str):
-        super().__init__()
-        self.setFixedHeight(184)
-        self.setMinimumWidth(230)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        art = ArtView(p.art, radius=10, fx=0.5, fy=0.3, shade=200)
-        lay.addWidget(art)
-        v = QVBoxLayout(art)
-        v.setContentsMargins(20, 18, 20, 16)
-        v.addWidget(AppTile(p, 30, outline=True))
-        v.addSpacing(4)
-        ver = f" v{rel.version}" if rel else ""
-        t = QLabel(f"<b style='font-size:12pt'>{p.name}{ver}</b><br>"
-                   f"<span style='font-size:9pt'>{p.summary}. 새로운 디자인과 기능을 만나 보세요.</span>")
-        t.setWordWrap(True)
-        t.setStyleSheet("color:white;background:transparent;")
-        v.addWidget(t)
-        v.addStretch(1)
-        b = QPushButton({"update": "지금 업데이트", "installed": "열기", "none": "시작하기"}.get(state, "자세히"))
-        b.setCursor(Qt.PointingHandCursor)
-        b.setStyleSheet("QPushButton{background:white;color:#131313;border:none;border-radius:14px;padding:5px 16px;"
-                        "font-weight:bold;} QPushButton:hover{background:#e9e9e9;}")
-        b.clicked.connect(self.clicked.emit)
-        v.addWidget(b, 0, Qt.AlignLeft)
-
-
-# 오른쪽 패널 -------------------------------------------------------------------
-class InstalledPanel(QFrame):
-    open_app = Signal(str)
-    update_all = Signal()
-    show_updates = Signal()
-
-    def __init__(self, model: Model):
-        super().__init__()
-        self.model = model
-        self.setObjectName("side")
-        self.setFixedWidth(290)
-        self.v = QVBoxLayout(self)
-        self.v.setContentsMargins(20, 22, 20, 20)
-        self.v.setSpacing(10)
-
-    def refresh(self):
-        k = theme.tokens
-        _clear(self.v)
-        t = QLabel("설치된 앱", objectName="stitle")
-        self.v.addWidget(t)
-        row = QHBoxLayout()
-        b1 = QPushButton("업데이트 보기")
-        b1.clicked.connect(self.show_updates.emit)
-        b2 = QPushButton("모두 업데이트")
-        b2.clicked.connect(self.update_all.emit)
-        n = len(self.model.updatable())
-        b2.setEnabled(n > 0)
-        b1.setEnabled(any(self.model.installed.values()))
-        for b in (b1, b2):
-            b.setCursor(Qt.PointingHandCursor)
-            row.addWidget(b)
-        self.v.addLayout(row)
-        self.v.addSpacing(6)
-        apps = [p for p in APPS if self.model.installed.get(p.id)]
-        if not apps:
-            self.v.addStretch(1)
-            ic = QLabel()
-            ic.setPixmap(icons.pixmap("desktop", k["sub"], 44))
-            ic.setAlignment(Qt.AlignCenter)
-            self.v.addWidget(ic)
-            e = QLabel("설치된 데스크탑 앱이 여기에 표시됩니다.", objectName="sempty")
-            e.setWordWrap(True)
-            e.setAlignment(Qt.AlignCenter)
-            self.v.addWidget(e)
-            self.v.addStretch(2)
-        for p in apps:
-            r = QHBoxLayout()
-            r.setSpacing(10)
-            r.addWidget(AppTile(p, 30))
-            inst = self.model.installed[p.id]
-            st = self.model.state(p)
-            sub = "업데이트 사용 가능" if st == "update" else f"v{inst['version']}"
-            lab = QLabel(f"<b>{p.name}</b><br><span style='color:{k['acc'] if st == 'update' else k['sub']};"
-                         f"font-size:8.5pt'>{sub}</span>")
-            r.addWidget(lab, 1)
-            ob = QToolButton(objectName="openb")
-            ob.setIcon(icons.icon("external", k["mut"], 16))
-            ob.setToolTip("열기")
-            ob.setCursor(Qt.PointingHandCursor)
-            ob.clicked.connect(lambda _=False, pid=p.id: self.open_app.emit(pid))
-            r.addWidget(ob)
-            self.v.addLayout(r)
-        if apps:
-            self.v.addStretch(1)
-        self.setStyleSheet(f"""
-        QFrame#side {{ background:{k['base']}; border:none; border-left:1px solid {k['line']}; }}
-        QLabel {{ color:{k['ink']}; background:transparent; }}
-        QLabel#stitle {{ font-size:11.5pt; font-weight:bold; }}
-        QLabel#sempty {{ color:{k['sub']}; }}
-        QToolButton#openb {{ border:none; border-radius:14px; padding:5px; background:transparent; }}
-        QToolButton#openb:hover {{ background:{k['hover']}; }}
-        """)
-
-
-# 메인 창 ---------------------------------------------------------------------
 class HubWindow(QMainWindow):
     logout_requested = Signal()
+    jobs_tick = Signal(str)        # 진행률이 바뀜 (product id)
+    jobs_changed = Signal()        # 작업이 시작 / 끝남
 
     def __init__(self, user, accounts, model: Model, auto_install: str | None = None):
         super().__init__()
@@ -313,13 +93,13 @@ class HubWindow(QMainWindow):
         self.settings = QSettings("WorkManager", "NexusHub")
         self.setWindowTitle("Readystart Hub")
         self.setWindowIcon(QIcon(asset("hub.png")))
-        self.resize(1240, 800)
-        self.setMinimumSize(980, 640)
+        self.resize(1320, 840)
+        self.setMinimumSize(1060, 680)
         self._logging_out = False
-        self.filter = "모든 앱"
-        self.cards: dict[str, AppCard] = {}
+        self.page = "home"
+        self.prev = "apps"
 
-        central = QWidget()
+        central = QWidget(objectName="central")
         v = QVBoxLayout(central)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
@@ -329,10 +109,7 @@ class HubWindow(QMainWindow):
         bl.setContentsMargins(18, 8, 12, 8)
         self.banner_lbl = QLabel()
         bl.addWidget(self.banner_lbl, 1)
-        self.banner_btn = QPushButton("지금 업데이트")
-        self.banner_btn.setCursor(Qt.PointingHandCursor)
-        self.banner_btn.setStyleSheet("QPushButton{background:white;color:#131313;border:none;border-radius:14px;"
-                                      "padding:4px 16px;font-weight:bold;} QPushButton:hover{background:#e9e9e9;}")
+        self.banner_btn = pill("지금 업데이트", "white")
         self.banner_btn.clicked.connect(self.update_hub)
         bl.addWidget(self.banner_btn)
         self.banner.hide()
@@ -341,6 +118,7 @@ class HubWindow(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
         self.rail = NavRail(72)
+        self.rail.setObjectName("hubrail")
         self.rail.add("home", "홈")
         self.rail.add("apps", "앱")
         self.upd_btn = self.rail.add("update", "업데이트")
@@ -353,457 +131,312 @@ class HubWindow(QMainWindow):
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
         body.addWidget(self.rail)
         self.stack = QStackedWidget(objectName="stage")
-        self.home = QWidget()
-        self.apps = QWidget()
-        self.upd = QWidget()
-        self.setp = QWidget()
-        for w in (self.home, self.apps, self.upd, self.setp):
-            self.stack.addWidget(w)
+        self.home = HomePage(self)
+        self.apps = AppsPage(self)
+        self.upd = QWidget(objectName="page")
+        self.setp = QWidget(objectName="page")
+        self.detail = DetailPage(self)
+        self.pages = {"home": self.home, "apps": self.apps, "updates": self.upd, "settings": self.setp,
+                      "detail": self.detail}
         if self.members:
-            self.stack.addWidget(self.members)
+            self.pages["members"] = self.members
+        for w in self.pages.values():
+            self.stack.addWidget(w)
         body.addWidget(self.stack, 1)
         v.addLayout(body, 1)
         self.setCentralWidget(central)
-        self.rail.changed.connect(self.stack.setCurrentIndex)
-        self._build_apps()
+        self.rail.changed.connect(self._rail_clicked)
+        self.upd_v = _scroll(self.upd, (40, 24, 40, 30))
+        self.set_v = _scroll(self.setp, (40, 24, 40, 30))
+        self.search_pop = SearchPopup(self, self.search)
+        self.jobs_tick.connect(self._tick)
         self.rebuild()
-        self.rail.select(1)
-        self.stack.setCurrentIndex(1)
+        self.go("home")
         geo = self.settings.value("geometry")
         if geo:
             self.restoreGeometry(geo)
-        self.statusBar().hide()
         if model.error:
             QTimer.singleShot(400, lambda: self.toast(model.error, error=True))
         if auto_install:
             QTimer.singleShot(600, lambda: self._auto(auto_install))
-        self._timer = QTimer(self, interval=30 * 60 * 1000, timeout=self.check_updates)   # 30분마다 확인
+        elif self.settings.value(ONBOARD_KEY, "") != "1":
+            QTimer.singleShot(500, self.start_tour)
+        self._timer = QTimer(self, interval=30 * 60 * 1000, timeout=lambda: self.check_updates(quiet=True))
         self._timer.start()
 
     # 머리글 ---------------------------------------------------------------
     def _make_top(self):
         top = QFrame(objectName="top")
-        top.setFixedHeight(56)
+        top.setFixedHeight(64)
         h = QHBoxLayout(top)
-        h.setContentsMargins(14, 0, 14, 0)
+        h.setContentsMargins(16, 0, 18, 0)
         h.setSpacing(6)
         self.b_menu = IconButton("menu", "메뉴")
         mm = QMenu(self)
         mm.addAction("업데이트 확인", self.check_updates)
-        mm.addAction("다운로드 폴더 열기", lambda: _open_path(updates.download_dir()))
+        mm.addAction("다운로드 폴더 열기", self.open_downloads)
+        mm.addAction("라이트 / 다크 모드", self.toggle_theme)
+        mm.addAction("시작 안내 다시 보기", self.start_tour)
         mm.addSeparator()
         mm.addAction("Readystart Hub 정보", self.about)
         mm.addAction("종료", self.close)
         self.b_menu.setMenu(mm)
         self.b_menu.setPopupMode(QToolButton.InstantPopup)
         h.addWidget(self.b_menu)
-        h.addSpacing(4)
-        h.addWidget(AppTile(HUB, 26))
-        self.title = QLabel("Readystart Hub", objectName="apptitle")
-        h.addWidget(self.title)
         h.addStretch(1)
         self.search = QLineEdit(objectName="search")
         self.search.setPlaceholderText("Readystart Hub 검색")
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedWidth(440)
+        self.search.setFixedWidth(480)
         self.search.setFocusPolicy(Qt.ClickFocus)
         self.search_act = self.search.addAction(QIcon(), QLineEdit.LeadingPosition)
-        self.search.textChanged.connect(self._on_search)
+        self.search.textEdited.connect(self._on_search)
+        self.search.returnPressed.connect(self._search_enter)
+        self.search.installEventFilter(self)
         h.addWidget(self.search)
         h.addStretch(1)
-        self.b_theme = IconButton("moon", "라이트 / 다크 모드")
-        self.b_theme.clicked.connect(self.toggle_theme)
         self.b_help = IconButton("help", "도움말")
-        self.b_help.clicked.connect(self.help)
-        self.b_bell = IconButton("bell", "업데이트")
-        self.b_bell.clicked.connect(lambda: self.go(2))
-        for b in (self.b_theme, self.b_help, self.b_bell):
+        self.b_help.clicked.connect(lambda: self.show_help())
+        self.b_bell = IconButton("bell", "알림 · 업데이트")
+        self.b_bell.clicked.connect(lambda: self.go("updates"))
+        self.b_cloud = IconButton("cloud", "활동")
+        self.b_cloud.clicked.connect(self.show_activity)
+        for b in (self.b_help, self.b_bell, self.b_cloud):
             h.addWidget(b)
-        h.addSpacing(4)
+        h.addSpacing(6)
         self.avatar = Avatar(self.user.display or self.user.username, 32)
         account.attach(self.avatar, self._account_panel)
         h.addWidget(self.avatar)
         self.top = top
         return top
 
-    # 화면 구성 -------------------------------------------------------------
-    def _scroll(self, page: QWidget) -> QVBoxLayout:
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(0, 0, 0, 0)
-        sa = QScrollArea()
-        sa.setWidgetResizable(True)
-        sa.setFrameShape(QFrame.NoFrame)
-        inner = QWidget(objectName="inner")
-        sa.setWidget(inner)
-        outer.addWidget(sa)
-        v = QVBoxLayout(inner)
-        v.setContentsMargins(32, 26, 32, 28)
-        v.setSpacing(14)
-        return v
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if obj is self.search:
+            if ev.type() == QEvent.FocusIn:
+                QTimer.singleShot(0, self.search_pop.open)
+            elif ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Escape:
+                self.search_pop.hide()
+                self.search.clearFocus()
+        return super().eventFilter(obj, ev)
 
-    def _build_apps(self):
-        h = QHBoxLayout(self.apps)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(0)
-        left = QWidget()
-        h.addWidget(left, 1)
-        self.apps_v = self._scroll(left)
-        self.side = InstalledPanel(self.model)
-        self.side.open_app.connect(lambda pid: self.do(pid, "open"))
-        self.side.update_all.connect(self.update_all)
-        self.side.show_updates.connect(lambda: self.go(2))
-        h.addWidget(self.side)
-        self.home_v = self._scroll(self.home)
-        self.upd_v = self._scroll(self.upd)
-        self.set_v = self._scroll(self.setp)
+    def _on_search(self, t):
+        if not self.search_pop.isVisible():
+            self.search_pop.open()
+        else:
+            self.search_pop.fill(t)
 
+    def _search_enter(self):
+        self.search_pop.hide()
+        self.apps.search(self.search.text())
+        self.go("apps", refresh=False)
+
+    # 화면 -----------------------------------------------------------------
     def rebuild(self):
         """모든 화면을 현재 상태로 다시 그린다."""
-        k = theme.tokens
-        self.setStyleSheet(f"""
-        QFrame#top {{ background:{k['base']}; border:none; border-bottom:1px solid {k['line']}; }}
-        QLabel#apptitle {{ color:{k['ink']}; font-size:11.5pt; font-weight:bold; }}
-        QLineEdit#search {{ background:{k['raised']}; border:1px solid {k['line']}; border-radius:16px;
-                            padding:6px 12px; color:{k['ink']}; }}
-        QLineEdit#search:focus {{ border:2px solid {k['acc']}; padding:5px 11px; }}
-        QStackedWidget#stage, QWidget#inner, QScrollArea {{ background:{k['bg']}; }}
-        QLabel#h1 {{ color:{k['ink']}; font-size:17pt; font-weight:bold; background:transparent; }}
-        QLabel#h2 {{ color:{k['ink']}; font-size:12pt; font-weight:bold; background:transparent; }}
-        QLabel#p {{ color:{k['mut']}; background:transparent; }}
-        QPushButton#chip {{ border:1px solid {k['line2']}; border-radius:8px; padding:5px 14px; font-weight:normal;
-                            color:{k['ink']}; background:transparent; }}
-        QPushButton#chip:checked {{ background:{k['ink']}; color:{k['bg']}; border-color:{k['ink']};
-                                    font-weight:bold; }}
-        QFrame#banner {{ background:{k['acc']}; }}
-        QFrame#banner QLabel {{ color:white; font-weight:bold; }}
-        """)
-        self.search_act.setIcon(icons.icon("search", k["sub"], 16))
-        self.b_theme.icon_name = "sun" if theme.dark_mode else "moon"
-        for b in (self.b_menu, self.b_theme, self.b_help, self.b_bell):
+        k = pal()
+        self.setStyleSheet(style.sheet())
+        self.search_act.setIcon(icons.icon("search", k["mut"], 18))
+        for b in (self.b_menu, self.b_help, self.b_bell, self.b_cloud):
             b.restyle()
         self.rail.restyle()
+        self.rail.setStyleSheet(self.rail.styleSheet() +
+                                f"QFrame#rail, QFrame#hubrail {{ background:{k['stage']}; border:none; }}")
         if self.members:
             self.members.apply_theme()
-        n = len(self.model.updatable())
-        if n:
-            from app.ui.icons import badge_icon as _badge_icon
-            self.b_bell.setIcon(_badge_icon(k["mut"]))
-            ic = _badge_icon(k["mut"], "update", 22)
-            ic.addPixmap(_badge_icon(k["ink"], "update", 22).pixmap(22, 22), QIcon.Normal, QIcon.On)
+        if self.model.updatable():
+            self.b_bell.setIcon(icons.badge_icon(k["mut"]))
+            ic = icons.badge_icon(k["mut"], "update", 22)
+            ic.addPixmap(icons.badge_icon(k["ink"], "update", 22).pixmap(22, 22), QIcon.Normal, QIcon.On)
             self.upd_btn.setIcon(ic)
+        self._cloud_icon()
         hub_rel = self.model.hub_update()
         self.banner.setVisible(bool(hub_rel))
         if hub_rel:
             self.banner_lbl.setText(f"새 버전의 Readystart Hub (v{hub_rel.version})를 사용할 수 있습니다.")
-        self._fill_apps()
-        self._fill_home()
+        self.home.refresh()
+        self.apps.refresh()
+        if self.detail.pid:
+            self.detail.refresh()
         self._fill_updates()
         self._fill_settings()
-        self.side.refresh()
 
-    def _chips(self, v):
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        grp = QButtonGroup(self)
-        cats = ["모든 앱"] + sorted({p.category for p in APPS})
-        for c in cats:
-            b = QPushButton(c, objectName="chip")
-            b.setCheckable(True)
-            b.setChecked(c == self.filter)
-            b.setCursor(Qt.PointingHandCursor)
-            if c == "모든 앱":
-                b.setIcon(icons.icon("apps", theme.t("bg") if c == self.filter else theme.t("ink"), 14))
-            b.clicked.connect(lambda _=False, c=c: self._set_filter(c))
-            grp.addButton(b)
-            row.addWidget(b)
-        row.addStretch(1)
-        v.addLayout(row)
+    def _cloud_icon(self):
+        k = pal()
+        if self.model.jobs:
+            self.b_cloud.setIcon(icons.badge_icon(k["mut"], "cloud", 20))
+        else:
+            self.b_cloud.setIcon(icons.icon("cloud", k["mut"], 20))
 
-    def _set_filter(self, c):
-        self.filter = c
-        self._fill_apps()
+    def _rail_clicked(self, i):
+        name = {v: k for k, v in RAIL.items() if k != "detail"}.get(i, "home")
+        self.go(name)
 
-    def _on_search(self, text):
-        if self.stack.currentIndex() != 1:
-            self.go(1)
-        self._fill_apps()
+    def go(self, name: str, refresh=True):
+        if name not in self.pages:
+            return
+        if name != "detail" and self.page != "detail":
+            self.prev = self.page
+        if name == "apps" and refresh and self.apps.query:
+            self.apps.query = ""
+            self.search.clear()
+            self.apps.refresh()
+        self.page = name
+        self.stack.setCurrentWidget(self.pages[name])
+        self.rail.select(RAIL[name])
 
-    def _visible_apps(self):
-        q = self.search.text().strip().lower()
-        out = []
-        for p in APPS:
-            if self.filter != "모든 앱" and p.category != self.filter:
-                continue
-            if q and q not in (p.name + p.desc + p.summary).lower():
-                continue
-            out.append(p)
-        return out
+    def back(self):
+        self.go(self.prev if self.prev in self.pages and self.prev != "detail" else "apps")
 
-    def _fill_apps(self):
-        v = self.apps_v
-        _clear(v)
-        self.cards.clear()
-        self._chips(v)
-        v.addSpacing(6)
-        t = QLabel("내 Nexus 앱", objectName="h2")
-        v.addWidget(t)
-        grid = QGridLayout()
-        grid.setSpacing(16)
-        cols = 3
-        items = []
-        for p in self._visible_apps():
-            c = AppCard(p, self.model)
-            c.action.connect(self.do)
-            self.cards[p.id] = c
-            items.append(c)
-        if APPS and not self.search.text():
-            promo = PromoCard(APPS[0], self.model.latest.get(APPS[0].id), self.model.state(APPS[0]))
-            promo.clicked.connect(lambda: self._promo(APPS[0]))
-            items.insert(min(1, len(items)), promo)
-        items.append(self._soon_card())
-        for i, w in enumerate(items):
-            grid.addWidget(w, i // cols, i % cols)
-        for c in range(cols):
-            grid.setColumnStretch(c, 1)
-        v.addLayout(grid)
-        if not self._visible_apps():
-            e = QLabel(f"'{self.search.text()}' 에 해당하는 앱이 없습니다.", objectName="p")
-            v.addWidget(e)
-        if not self.search.text():
-            v.addSpacing(18)
-            v.addWidget(QLabel("Readystart 갤러리", objectName="h2"))
-            v.addWidget(QLabel("Readystart 의 작품을 둘러보세요.", objectName="p"))
-            row = QHBoxLayout()
-            row.setSpacing(16)
-            for name, fy in GALLERY:
-                a = ArtView(name, radius=10, fx=0.5, fy=fy)
-                a.setMinimumHeight(300)
-                a.setMinimumWidth(180)
-                row.addWidget(a, 1)
-            v.addLayout(row)
-        v.addStretch(1)
-
-    def _soon_card(self):
-        k = theme.tokens
-        f = QFrame(objectName="soon")
-        f.setFixedHeight(184)
-        f.setMinimumWidth(270)
-        f.setStyleSheet(f"QFrame#soon{{border:2px dashed {k['line2']};border-radius:10px;background:transparent;}}"
-                        f"QLabel{{color:{k['sub']};background:transparent;border:none;}}")
-        v = QVBoxLayout(f)
-        v.addStretch(1)
-        ic = QLabel()
-        ic.setPixmap(icons.pixmap("apps", k["sub"], 30))
-        ic.setAlignment(Qt.AlignCenter)
-        v.addWidget(ic)
-        l = QLabel("새 앱이 출시되면 여기에 표시됩니다")
-        l.setAlignment(Qt.AlignCenter)
-        v.addWidget(l)
-        v.addStretch(1)
-        return f
-
-    def _fill_home(self):
-        k = theme.tokens
-        v = self.home_v
-        _clear(v)
-        hero = ArtView(HUB.hero_art or HUB.art, radius=12, fx=0.5, fy=0.25, shade=170)
-        hero.setFixedHeight(230)
-        hl = QVBoxLayout(hero)
-        hl.setContentsMargins(34, 30, 34, 28)
-        hl.addStretch(1)
-        name = self.user.display or self.user.username
-        t = QLabel(f"<span style='font-size:22pt;font-weight:bold'>안녕하세요, {name}님</span><br>"
-                   f"<span style='font-size:10.5pt'>Readystart Hub 에서 앱을 설치하고 항상 최신 상태로 유지하세요.</span>")
-        t.setStyleSheet("color:white;background:transparent;")
-        hl.addWidget(t)
-        hl.addSpacing(8)
-        b = QPushButton("앱 둘러보기")
-        b.setCursor(Qt.PointingHandCursor)
-        b.setStyleSheet("QPushButton{background:white;color:#131313;border:none;border-radius:15px;padding:6px 18px;"
-                        "font-weight:bold;} QPushButton:hover{background:#e9e9e9;}")
-        b.clicked.connect(lambda: self.go(1))
-        hl.addWidget(b, 0, Qt.AlignLeft)
-        v.addWidget(hero)
-        v.addSpacing(8)
-        v.addWidget(QLabel("빠른 실행", objectName="h2"))
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        inst = [p for p in APPS if self.model.installed.get(p.id)]
-        for p in inst:
-            q = QToolButton(objectName="quick")
-            q.setText(p.name)
-            q.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-            from app.ui.spectrum import paint_product
-            from PySide6.QtGui import QPainter, QPixmap
-            from PySide6.QtCore import QRectF
-            pm = QPixmap(96, 96)
-            pm.setDevicePixelRatio(2)
-            pm.fill(Qt.transparent)
-            pp = QPainter(pm)
-            paint_product(pp, QRectF(0, 0, 48, 48), p)
-            pp.end()
-            q.setIcon(QIcon(pm))
-            q.setIconSize(QSize(48, 48))
-            q.setFixedSize(96, 92)
-            q.setCursor(Qt.PointingHandCursor)
-            q.clicked.connect(lambda _=False, pid=p.id: self.do(pid, "open"))
-            q.setStyleSheet(f"QToolButton#quick{{border:1px solid {k['line']};border-radius:10px;"
-                            f"background:{k['panel']};color:{k['ink']};padding:8px;}}"
-                            f"QToolButton#quick:hover{{border-color:{k['line2']};background:{k['hover']};}}")
-            row.addWidget(q)
-        if not inst:
-            row.addWidget(QLabel("아직 설치된 앱이 없습니다. '앱' 화면에서 Nexus 를 설치해 보세요.", objectName="p"))
-        row.addStretch(1)
-        v.addLayout(row)
-        v.addSpacing(8)
-        v.addWidget(QLabel("새로운 소식", objectName="h2"))
-        for p in APPS:
-            rel = self.model.latest.get(p.id)
-            if not rel:
-                continue
-            card = QFrame(objectName="news")
-            card.setStyleSheet(f"QFrame#news{{background:{k['panel']};border:1px solid {k['line']};"
-                               f"border-radius:10px;}} QLabel{{background:transparent;border:none;}}")
-            cl = QHBoxLayout(card)
-            cl.setContentsMargins(18, 16, 18, 16)
-            cl.setSpacing(14)
-            cl.addWidget(AppTile(p, 40), 0, Qt.AlignTop)
-            items = "".join(f"<li>{n.lstrip('-• ').strip()}</li>" for n in rel.notes.splitlines()[:6] if n.strip())
-            lab = QLabel(f"<b style='font-size:11pt'>{p.name} v{rel.version}</b>"
-                         f"&nbsp;&nbsp;<span style='color:{k['sub']}'>{rel.date}</span>"
-                         f"<ul style='margin-left:-20px;color:{k['mut']}'>{items}</ul>")
-            lab.setWordWrap(True)
-            cl.addWidget(lab, 1)
-            v.addWidget(card)
-        v.addStretch(1)
+    def show_detail(self, pid):
+        if self.page != "detail":
+            self.prev = self.page
+        self.detail.show_product(pid)
+        self.page = "detail"
+        self.stack.setCurrentWidget(self.detail)
+        self.rail.select(RAIL["detail"])
 
     def _fill_updates(self):
-        k = theme.tokens
+        k = pal()
         v = self.upd_v
-        _clear(v)
+        clear(v)
         head = QHBoxLayout()
-        head.addWidget(QLabel("업데이트", objectName="h1"))
+        head.addWidget(text("업데이트 관리", "h1"))
         head.addStretch(1)
-        chk = QPushButton("업데이트 확인")
-        chk.setCursor(Qt.PointingHandCursor)
+        chk = pill("업데이트 확인", "outline", small=False)
         chk.clicked.connect(self.check_updates)
         head.addWidget(chk)
         ups = self.model.updatable()
-        allb = QPushButton("모두 업데이트")
-        allb.setProperty("primary", True)
+        allb = pill("모두 업데이트", "primary", small=False)
         allb.setEnabled(bool(ups))
-        allb.setCursor(Qt.PointingHandCursor)
         allb.clicked.connect(self.update_all)
         head.addWidget(allb)
         v.addLayout(head)
-        if not ups:
+        hub_rel = self.model.hub_update()
+        if hub_rel:
+            v.addWidget(self._update_card(HUB, VERSION, hub_rel, self.update_hub))
+        if not ups and not hub_rel:
             v.addStretch(1)
             ic = QLabel()
-            ic.setPixmap(icons.pixmap("check", k["ok"], 56))
+            ic.setPixmap(icons.pixmap("check_circle", k["ok"], 56))
             ic.setAlignment(Qt.AlignCenter)
             v.addWidget(ic)
-            l1 = QLabel("모든 앱이 최신 상태입니다", objectName="h2")
+            l1 = text("모든 앱이 최신 상태입니다", "h2")
             l1.setAlignment(Qt.AlignCenter)
             v.addWidget(l1)
-            l2 = QLabel("새 버전이 나오면 여기와 알림 아이콘에 표시됩니다.", objectName="p")
+            l2 = text("새 버전이 나오면 여기와 알림 아이콘에 표시됩니다.", "p")
             l2.setAlignment(Qt.AlignCenter)
             v.addWidget(l2)
             v.addStretch(2)
             return
-        v.addWidget(QLabel(f"{len(ups)}개 앱의 새 버전을 사용할 수 있습니다.", objectName="p"))
+        if ups:
+            v.addWidget(text(f"{len(ups)}개 앱의 새 버전을 사용할 수 있습니다.", "p"))
         for p in ups:
             rel, inst = self.model.latest[p.id], self.model.installed[p.id]
-            card = QFrame(objectName="ucard")
-            card.setStyleSheet(f"QFrame#ucard{{background:{k['panel']};border:1px solid {k['line']};"
-                               f"border-radius:10px;}} QLabel{{background:transparent;border:none;}}")
-            cl = QHBoxLayout(card)
-            cl.setContentsMargins(18, 16, 18, 16)
-            cl.setSpacing(14)
-            cl.addWidget(AppTile(p, 40), 0, Qt.AlignTop)
-            items = "".join(f"<li>{n.lstrip('-• ').strip()}</li>" for n in rel.notes.splitlines()[:8] if n.strip())
-            lab = QLabel(f"<b style='font-size:11pt'>{p.name}</b>&nbsp;&nbsp;"
-                         f"<span style='color:{k['sub']}'>v{inst['version']} → </span>"
-                         f"<b style='color:{k['acc']}'>v{rel.version}</b>"
-                         f"<ul style='margin-left:-20px;color:{k['mut']}'>{items}</ul>")
-            lab.setWordWrap(True)
-            cl.addWidget(lab, 1)
-            job = self.model.jobs.get(p.id)
-            b = QPushButton(job.label() if job else "업데이트")
-            b.setProperty("primary", not job)
-            b.setEnabled(not job)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, pid=p.id: self.do(pid, "update"))
-            cl.addWidget(b, 0, Qt.AlignTop)
-            v.addWidget(card)
+            v.addWidget(self._update_card(p, inst["version"], rel, lambda pid=p.id: self.do(pid, "update")))
         v.addStretch(1)
 
+    def _update_card(self, p, cur, rel, fn):
+        k = pal()
+        card = Card("card", 14, True)
+        cl = QHBoxLayout(card)
+        cl.setContentsMargins(20, 18, 20, 18)
+        cl.setSpacing(16)
+        cl.addWidget(AppTile(p, 44), 0, Qt.AlignTop)
+        items = "".join(f"<li>{n.lstrip('-• ').strip()}</li>" for n in rel.notes.splitlines()[:8] if n.strip())
+        lab = QLabel(f"<b style='font-size:11pt'>{p.name}</b>&nbsp;&nbsp;"
+                     f"<span style='color:{k['sub']}'>v{cur} → </span>"
+                     f"<b style='color:{k['acc']}'>v{rel.version}</b>"
+                     f"<ul style='margin-left:-20px;color:{k['mut']}'>{items}</ul>")
+        lab.setWordWrap(True)
+        cl.addWidget(lab, 1)
+        job = self.model.jobs.get(p.id)
+        b = pill(job.label() if job else "업데이트", "primary")
+        b.setEnabled(not job)
+        b.clicked.connect(fn)
+        cl.addWidget(b, 0, Qt.AlignTop)
+        return card
+
     def _fill_settings(self):
-        k = theme.tokens
         v = self.set_v
-        _clear(v)
-        v.addWidget(QLabel("설정", objectName="h1"))
+        clear(v)
+        v.addWidget(text("설정", "h1"))
         v.addSpacing(6)
-        v.addWidget(QLabel("모양", objectName="h2"))
+        for title, build in (("모양", self._set_look), ("Readystart Hub", self._set_hub), ("계정", self._set_acct)):
+            c = Card("card", 14, True)
+            cl = QVBoxLayout(c)
+            cl.setContentsMargins(22, 18, 22, 18)
+            cl.setSpacing(10)
+            cl.addWidget(text(title, "h3"))
+            build(cl)
+            v.addWidget(c)
+        v.addStretch(1)
+
+    def _set_look(self, cl):
+        from .widgets import chip
         row = QHBoxLayout()
-        for text, dark in (("라이트", False), ("다크", True)):
-            b = QPushButton(text, objectName="chip")
-            b.setCheckable(True)
-            b.setChecked(theme.dark_mode == dark)
-            b.setIcon(icons.icon("moon" if dark else "sun",
-                                 theme.t("bg") if theme.dark_mode == dark else theme.t("ink"), 14))
+        for label, dark in (("라이트", False), ("다크", True)):
+            b = chip(label, theme.dark_mode == dark, "moon" if dark else "sun")
             b.clicked.connect(lambda _=False, d=dark: self.set_dark(d))
             row.addWidget(b)
         row.addStretch(1)
-        v.addLayout(row)
-        v.addSpacing(10)
-        v.addWidget(QLabel("Readystart Hub", objectName="h2"))
+        cl.addLayout(row)
+        b = pill("시작 안내 다시 보기", "outline")
+        b.clicked.connect(self.start_tour)
+        cl.addWidget(b, 0, Qt.AlignLeft)
+
+    def _set_hub(self, cl):
         rel = self.model.hub_update()
-        info = QLabel(f"버전 v{VERSION}" + (f"   ·   새 버전 v{rel.version} 사용 가능" if rel else "   ·   최신 버전"),
-                      objectName="p")
-        v.addWidget(info)
+        cl.addWidget(text(f"버전 v{VERSION}" + (f"   ·   새 버전 v{rel.version} 사용 가능" if rel else "   ·   최신 버전"),
+                          "p"))
         row = QHBoxLayout()
-        b = QPushButton("Hub 업데이트" if rel else "업데이트 확인")
-        b.setProperty("primary", bool(rel))
+        b = pill("Hub 업데이트" if rel else "업데이트 확인", "primary" if rel else "outline")
         b.clicked.connect(self.update_hub if rel else self.check_updates)
         row.addWidget(b)
-        b2 = QPushButton("다운로드 폴더 열기")
-        b2.clicked.connect(lambda: _open_path(updates.download_dir()))
+        b2 = pill("다운로드 폴더 열기", "outline")
+        b2.clicked.connect(self.open_downloads)
         row.addWidget(b2)
-        b3 = QPushButton("릴리스 페이지")
+        b3 = pill("릴리스 페이지", "outline")
         b3.clicked.connect(lambda: webbrowser.open(f"https://github.com/{REPO}/releases"))
         row.addWidget(b3)
         row.addStretch(1)
-        v.addLayout(row)
-        v.addSpacing(10)
-        v.addWidget(QLabel("계정", objectName="h2"))
+        cl.addLayout(row)
+
+    def _set_acct(self, cl):
         role = "관리자" if self.user.role == "admin" else "회원"
-        v.addWidget(QLabel(f"{self.user.display} ({self.user.username}) · {role}"
-                           f"   ·   Nexus 와 같은 계정을 사용합니다.", objectName="p"))
-        lo = QPushButton("로그아웃")
+        cl.addWidget(text(f"{self.user.display} ({self.user.username}) · {role}"
+                          f"   ·   Nexus 와 같은 계정을 사용합니다.", "p"))
+        lo = pill("로그아웃", "outline")
         lo.clicked.connect(self.request_logout)
-        v.addWidget(lo, 0, Qt.AlignLeft)
-        v.addStretch(1)
+        cl.addWidget(lo, 0, Qt.AlignLeft)
+
+    # 처음 실행 안내 ------------------------------------------------------------
+    def start_tour(self):
+        from .onboard import Tour
+        self.go("home")
+        self.home.tab = "추천 항목"
+        self.home.refresh()
+        self._tour = Tour(self, self._tour_done)
+
+    def _tour_done(self):
+        self.settings.setValue(ONBOARD_KEY, "1")
+        self._tour = None
 
     # 동작 -----------------------------------------------------------------
-    def go(self, i):
-        self.rail.select(i)
-        self.stack.setCurrentIndex(i)
-
     def _auto(self, pid):
         p = next((x for x in APPS if x.id == pid), None)
         if not p:
             return
         st = self.model.state(p)
-        self.go(1)
+        self.go("apps")
         if st in ("none", "update"):
             self.do(pid, "install" if st == "none" else "update")
 
-    def _promo(self, p):
-        st = self.model.state(p)
-        self.do(p.id, {"update": "update", "installed": "open", "none": "install"}.get(st, "notes"))
-
     def do(self, pid: str, act: str):
         p = next(x for x in APPS if x.id == pid)
+        if act == "detail":
+            self.show_detail(pid)
+            return
         if act in ("open", "install", "update") and not self.model.can_use(pid):
             self.toast(f"{p.name} 사용 승인이 필요합니다. 관리자에게 요청하세요.", error=True)
             return
@@ -840,20 +473,24 @@ class HubWindow(QMainWindow):
                 return
             job = Job(p, rel, parent=self)
         self.model.jobs[pid] = job
-        job.changed.connect(lambda pid=pid: self._job_changed(pid))
+        job.changed.connect(lambda pid=pid: self.jobs_tick.emit(pid))
         job.finished.connect(lambda ok, msg, pid=pid: self._job_done(pid, ok, msg))
         job.start()
         self.rebuild()
+        self.jobs_changed.emit()
 
-    def _job_changed(self, pid):
-        c = self.cards.get(pid)
-        if c:
-            c.refresh()
+    def _tick(self, pid):
+        self.apps.refresh_jobs()
+        if self.page == "detail" and self.detail.pid == pid:
+            self.detail.refresh_jobs()
 
     def _job_done(self, pid, ok, msg):
+        p = next(x for x in APPS if x.id == pid)
         self.model.jobs.pop(pid, None)
-        self.model.installed[pid] = updates.installed(next(x for x in APPS if x.id == pid))
+        self.model.installed[pid] = updates.installed(p)
+        self.model.history.append((time.time(), p.name, msg or ("완료" if ok else "실패"), ok))
         self.rebuild()
+        self.jobs_changed.emit()
         if msg:
             self.toast(msg, error=not ok)
 
@@ -861,13 +498,15 @@ class HubWindow(QMainWindow):
         for p in self.model.updatable():
             self.do(p.id, "update")
 
-    def check_updates(self):
+    def check_updates(self, quiet=False):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.model.refresh()
         finally:
             QApplication.restoreOverrideCursor()
         self.rebuild()
+        if quiet:
+            return
         if self.model.error:
             self.toast(self.model.error, error=True)
         else:
@@ -880,6 +519,33 @@ class HubWindow(QMainWindow):
             return
         from app.ui.updater import UpdateDialog
         UpdateDialog(rel, VERSION, self).exec()
+
+    def show_activity(self):
+        pnl = ActivityPanel(self)
+        pnl.setAttribute(Qt.WA_DeleteOnClose)
+        pnl.popup_under(self.b_cloud)
+
+    def show_help(self, select: str | None = None):
+        pnl = HelpPanel(self, select if isinstance(select, str) else None,
+                        extra=[("시작 안내 다시 보기", self.start_tour),
+                               ("릴리스 페이지", lambda: webbrowser.open(f"https://github.com/{REPO}/releases"))])
+        pnl.setAttribute(Qt.WA_DeleteOnClose)
+        pnl.popup_under(self.b_help)
+
+    def open_account(self):
+        self.avatar.click()
+
+    def open_downloads(self):
+        self.open_path(updates.download_dir())
+
+    def open_path(self, path):
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(path)
+            else:
+                subprocess.Popen(["xdg-open", path])
+        except OSError as e:
+            self.toast(f"열 수 없습니다: {e}", error=True)
 
     def toast(self, msg, error=False):
         """화면 아래쪽에 잠깐 나타나는 알림 (Spectrum Toast)."""
@@ -902,16 +568,8 @@ class HubWindow(QMainWindow):
         self.settings.setValue("theme", "dark" if on else "light")
         self.rebuild()
 
-    def help(self):
-        QMessageBox.information(self, "Readystart Hub 도움말", (
-            "• 앱: Nexus 앱을 설치하거나 열 수 있습니다.\n"
-            "• 업데이트: 새 버전이 나오면 알림 아이콘에 파란 점이 표시됩니다. '모두 업데이트'로 한 번에 설치합니다.\n"
-            "• 앱 카드의 ⋯ 버튼: 새로운 기능 보기, 제거\n"
-            "• 앱을 업데이트해도 BOM 등 작업 데이터는 그대로 유지됩니다.\n"
-            "• 로그인 계정은 Nexus 와 같습니다. 새 회원은 관리자 승인 후 사용할 수 있습니다."))
-
     def about(self):
-        QMessageBox.about(self, "Readystart Hub", f"Readystart Hub v{VERSION}\n\nNexus 앱을 설치 · 업데이트 · 실행하는 런처")
+        QMessageBox.about(self, "Readystart Hub", f"Readystart Hub v{VERSION}\n\nReadystart 앱을 설치 · 업데이트 · 실행하는 런처")
 
     def _account_panel(self):
         """계정 창 (Creative Cloud 계정 메뉴 구성)."""
@@ -921,19 +579,19 @@ class HubWindow(QMainWindow):
         pnl.sep(0, 4)
         pnl.section("계정")
         ok = [p.name for p in APPS if self.model.can_use(p.id)]
-        pnl.row("내 앱", lambda: self.go(1), arrow=True, sub=f"사용 가능 {len(ok)}개")
+        pnl.row("내 앱", lambda: self.go("apps"), arrow=True, sub=f"사용 가능 {len(ok)}개")
         if self.members is not None:
-            pnl.row("회원 관리", lambda: self.go(self.stack.indexOf(self.members)), arrow=True)
+            pnl.row("회원 관리", lambda: self.go("members"), arrow=True)
         pnl.section("Readystart Hub")
         new = self.model.hub_update()
         pnl.card("apps", f"Readystart Hub {VERSION}",
                  [("지금 업데이트" if new else "업데이트 확인", self.update_hub if new else self.check_updates),
                   ("한 번 로그인하면 승인된 모든 앱을 로그인 없이 사용할 수 있습니다.", None)],
-                 ext=lambda: self.go(2))
+                 ext=lambda: self.go("updates"))
         pnl.sep()
-        pnl.row("환경 설정", lambda: self.go(3))
+        pnl.row("환경 설정", lambda: self.go("settings"))
         pnl.row("라이트 모드" if theme.dark_mode else "다크 모드", self.toggle_theme)
-        pnl.row("도움말", self.help)
+        pnl.row("도움말", self.show_help)
         pnl.sep()
         pnl.row("로그아웃", self.request_logout, danger=True)
         return pnl
@@ -956,10 +614,3 @@ class HubWindow(QMainWindow):
         super().closeEvent(e)
         if self._logging_out:
             self.logout_requested.emit()
-
-
-def _open_path(p):
-    if sys.platform.startswith("win"):
-        os.startfile(p)
-    else:
-        subprocess.Popen(["xdg-open", p])

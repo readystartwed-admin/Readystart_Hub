@@ -27,12 +27,22 @@ class Job(QObject):
             return int(self.got * 100 / self.total)
         return None
 
+    @property
+    def overall(self) -> float | None:
+        """전체 진행률 0~1 (다운로드가 80%, 설치가 나머지). 설치 단계는 None(진행률 모름)."""
+        if self.phase == "download" and self.total:
+            return self.got / self.total * 0.8
+        if self.phase == "wait":
+            return 0.0
+        return None
+
     def label(self) -> str:
+        """Creative Cloud 처럼: 대기 중… / 설치 중…(78%) / 구성 요소 추가 중"""
         if self.phase == "download":
             p = self.percent
-            return f"다운로드 중 ({p}%)" if p is not None else "다운로드 중…"
+            return f"설치 중…({int(p * 0.8)}%)" if p is not None else "설치 중…"
         if self.phase == "install":
-            return "설치 중…"
+            return f"{self.product.name} 구성 요소 추가 중"
         if self.phase == "remove":
             return "제거 중…"
         return "대기 중…"
@@ -75,6 +85,11 @@ class Job(QObject):
     def _run(self, cmd):
         self.changed.emit()
         self.proc = QProcess(self)
+        from PySide6.QtCore import QProcessEnvironment
+        env = QProcessEnvironment()
+        for k, v in updates.clean_env().items():
+            env.insert(k, v)
+        self.proc.setProcessEnvironment(env)
         self.proc.finished.connect(self._on_proc)
         self.proc.errorOccurred.connect(lambda e: e == QProcess.FailedToStart and
                                         self._end(False, "설치 프로그램을 실행하지 못했습니다."))
