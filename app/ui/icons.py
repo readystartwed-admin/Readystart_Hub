@@ -690,3 +690,16 @@ def _edit(p, c):            # 연필 (프로필 사진 바꾸기)
 
 
 _ICONS.update({"edit": _edit})
+
+
+def _dots9(p, c):           # 9점 격자 (모든 종류)
+    p.save()
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(c))
+    for x in (6, 12, 18):
+        for y in (6, 12, 18):
+            p.drawEllipse(QPointF(x, y), 1.7, 1.7)
+    p.restore()
+
+
+_ICONS.update({"dots9": _dots9})

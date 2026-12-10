@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
+from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
                                QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from app import theme
@@ -395,16 +395,27 @@ class RecentPanel(Card):
         self.v.addLayout(head)
         tools = QHBoxLayout()
         tools.setSpacing(4)
-        cb = QComboBox()
-        cb.addItems(recent.FILTERS)
-        cb.setCurrentText(self.filter)
-        cb.setFixedWidth(150)
+        # 분류 고르기: 9점 아이콘 + 이름 + 아래 화살표가 든 둥근 상자 (누르면 목록)
+        cb = QPushButton(self.filter)
+        cb.setIcon(icons.icon("dots9", k["ink"], 18))
+        cb.setIconSize(QSize(18, 18))
+        cb.setFixedSize(160, 32)
         cb.setCursor(Qt.PointingHandCursor)
-        cb.setStyleSheet(f"QComboBox{{background:{k['chip']};border:none;border-radius:8px;padding:6px 10px;"
-                         f"color:{k['ink']};}} QComboBox::drop-down{{border:none;width:22px;}}"
-                         f"QComboBox QAbstractItemView{{background:{k['card']};color:{k['ink']};"
-                         f"selection-background-color:{k['hover']};selection-color:{k['ink']};}}")
-        cb.currentTextChanged.connect(self._set_filter)
+        cb.setStyleSheet(f"QPushButton{{background:{k['chip']};border:none;border-radius:8px;padding:0 10px;"
+                         f"text-align:left;color:{k['ink']};font-weight:normal;}}"
+                         f"QPushButton:hover{{background:{k['line2']};}}")
+        arrow = QLabel(cb)
+        arrow.setPixmap(icons.pixmap("chevron_d", k["ink"], 16))
+        arrow.setAttribute(Qt.WA_TransparentForMouseEvents)
+        arrow.setStyleSheet("background:transparent;")
+        arrow.move(160 - 26, 8)
+        menu = QMenu(cb)
+        for f in recent.FILTERS:
+            act = menu.addAction(f)
+            act.setCheckable(True)
+            act.setChecked(f == self.filter)
+            act.triggered.connect(lambda _=False, f=f: self._set_filter(f))
+        cb.clicked.connect(lambda: menu.exec(cb.mapToGlobal(cb.rect().bottomLeft())))
         tools.addWidget(cb)
         tools.addStretch(1)
         lb = _icon_btn("grid" if self.as_list else "list", "격자로 보기" if self.as_list else "목록으로 보기")
