@@ -55,15 +55,14 @@ INFO = {
             ("STEP · IGES 불러오기", "기능 소개 · 2분", "art_vectorflow_flow.jpg"),
             ("볼트 · 피로 손계산", "기능 소개 · 3분", "art_vectorflow_flow.jpg"),
         ],
-        banner=("VectorFlow 로 힘과 흐름을 한눈에 해석해 보세요.", "시작하기", "art_vectorflow_flow.jpg"),
+        banner=("VectorFlow 로 힘과 흐름을 한눈에 해석해 보세요.", "시작하기", "art_vectorflow_banner.jpg"),
     ),
 }
 
 # 가로 배너 그림 (사용자 작품 W_Design_02/04/05/06, 1200 x 350). 넓은 영역에는 세로 그림 대신 이것을 쓴다.
-HOME_BANNER = "banner_02.jpg"                       # 홈 '추천 항목' 맨 위
+HOME_BANNER = "banner_01.jpg"                       # 홈 '추천 항목' 맨 위 (W_Design_01, 홈 배너는 이것 하나)
 DETAIL_BANNER = {"nexus": "banner_05.jpg", "vectorflow": "banner_06.jpg"}   # 제품 세부 정보 큰 그림
-GALLERY_BANNER = "banner_01.jpg"                    # 홈 '추천 항목' 아래 갤러리 (W_Design_01)
-BANNERS = ["banner_01.jpg", "banner_02.jpg", "banner_04.jpg", "banner_05.jpg", "banner_06.jpg"]
+BANNERS = ["banner_01.jpg", "banner_04.jpg", "banner_05.jpg", "banner_06.jpg"]
 
 # 앱 화면 아래 'Readystart 갤러리' (사용자 작품). (그림, 제목)
 GALLERY = [("art_hub_login.jpg", "Sticky Notes"), ("art_hub_hero.jpg", "On the Way"),
@@ -72,11 +71,9 @@ GALLERY = [("art_hub_login.jpg", "Sticky Notes"), ("art_hub_hero.jpg", "On the W
 # 도움말 (설치 프로그램 · Hub 공통). (질문, 답)
 FAQ = [
     ("Readystart Hub 는 무엇인가요?",
-     "Readystart Hub 는 Nexus 같은 Readystart 앱을 한곳에서 설치하고, 항상 최신 버전으로 유지하고, "
-     "바로 실행하는 데스크탑 앱입니다."),
+     "Readystart Hub는 Readystart에서 개발한 앱을 한곳에서 설치하고, 항상 최신 버전으로 유지하며 바로 실행할 수 있는 데스크톱 앱입니다."),
     ("내 계정에 대해 질문이 있습니다.",
-     "Readystart Hub 계정은 Nexus 와 같은 계정입니다. 새로 가입하면 관리자가 승인한 뒤 사용할 수 있고, "
-     "비밀번호는 오른쪽 위 사용자 원 → '비밀번호 변경'에서 바꿀 수 있습니다."),
+     "Readystart Hub 계정은 가입 신청 후 관리자 승인을 거쳐 사용할 수 있습니다. 비밀번호는 Hub 앱 오른쪽 상단에서 변경할 수 있습니다."),
     ("앱이 '승인 필요'로 표시됩니다.",
      "관리자가 회원마다 사용할 수 있는 앱을 정합니다. 관리자에게 해당 앱 사용 권한을 요청하세요."),
     ("나중에 내 앱을 어디에서 다운로드할 수 있습니까?",

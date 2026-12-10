@@ -12,9 +12,10 @@ class Job(QObject):
     changed = Signal()            # 진행률/상태가 바뀜
     finished = Signal(bool, str)  # 성공 여부, 메시지
 
-    def __init__(self, product: Product, rel: updates.Release | None = None, uninstall=False, parent=None):
+    def __init__(self, product: Product, rel: updates.Release | None = None, uninstall=False, update=False, parent=None):
         super().__init__(parent)
         self.product, self.rel, self.uninstall = product, rel, uninstall
+        self.verb = "업데이트" if update else "설치"     # 이미 설치된 앱이면 '업데이트 중'
         self.phase = "wait"       # download / install / remove / done / failed
         self.got = self.total = 0
         self.dl = None
@@ -40,9 +41,9 @@ class Job(QObject):
         """Creative Cloud 처럼: 대기 중… / 설치 중…(78%) / 구성 요소 추가 중"""
         if self.phase == "download":
             p = self.percent
-            return f"설치 중…({int(p * 0.8)}%)" if p is not None else "설치 중…"
+            return f"{self.verb} 중…({int(p * 0.8)}%)" if p is not None else f"{self.verb} 중…"
         if self.phase == "install":
-            return f"{self.product.name} 구성 요소 추가 중"
+            return f"{self.product.name} 구성 요소 추가 중" if self.verb == "설치" else f"{self.product.name} 업데이트 적용 중"
         if self.phase == "remove":
             return "제거 중…"
         return "대기 중…"
@@ -97,7 +98,7 @@ class Job(QObject):
 
     def _on_proc(self, code, status):
         if code == 0 and status == QProcess.NormalExit:
-            what = "제거했습니다." if self.uninstall else "설치했습니다."
+            what = "제거했습니다." if self.uninstall else f"{self.verb}했습니다."
             self._end(True, f"{self.product.name}을(를) {what}")
         else:
             if self.uninstall:

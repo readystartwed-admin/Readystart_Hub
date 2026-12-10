@@ -275,10 +275,8 @@ begin
   UiHelpClose := UiLabel(900, 66, 24, 22, '✕', 10, False, MUTED);
   UiHelpClose.Cursor := crHand;
   UiHelpClose.OnClick := @UiHelpCloseClick;
-  UiFaqA[0] := 'Readystart Hub 는 Nexus 같은 Readystart 앱을 한곳에서 설치하고, 항상 최신 버전으로 유지하고, ' +
-    '바로 실행하는 데스크탑 앱입니다.';
-  UiFaqA[1] := 'Readystart Hub 계정은 Nexus 와 같은 계정입니다. 새로 가입하면 관리자가 승인한 뒤 사용할 수 있습니다. ' +
-    '비밀번호는 Hub 오른쪽 위 사용자 원 → 비밀번호 변경에서 바꿀 수 있습니다.';
+  UiFaqA[0] := 'Readystart Hub는 Readystart에서 개발한 앱을 한곳에서 설치하고, 항상 최신 버전으로 유지하며 바로 실행할 수 있는 데스크톱 앱입니다.';
+  UiFaqA[1] := 'Readystart Hub 계정은 가입 신청 후 관리자 승인을 거쳐 사용할 수 있습니다. 비밀번호는 Hub 앱 오른쪽 상단에서 변경할 수 있습니다.';
   UiFaqA[2] := '설치가 끝나면 Readystart Hub 의 ''앱'' 화면에서 언제든 앱을 설치 · 업데이트 · 제거할 수 있습니다.';
   UiFaqA[3] := '네. 다른 컴퓨터에 Readystart Hub 를 설치하고 같은 계정으로 로그인하면 승인된 앱을 설치할 수 있습니다.';
   UiFaqA[4] := '관리자 권한 없이 내 사용자 폴더(AppData\Local\Programs)에 설치됩니다. 설치 위치는 처음 설치할 때 바꿀 수 있습니다.';

@@ -49,7 +49,7 @@ def change_password(parent, accounts, user):
         except AuthError as ex:
             QMessageBox.warning(parent, "비밀번호 변경", str(ex))
             continue
-        QMessageBox.information(parent, "비밀번호 변경", "비밀번호를 바꿨습니다.")
+        QMessageBox.information(parent, "비밀번호 변경", "비밀번호 변경이 완료되었습니다.")
         break
 
 
