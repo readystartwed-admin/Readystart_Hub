@@ -315,7 +315,7 @@ class AppCard(Card):
             text_, act = "승인 필요", ""
         elif st == "busy":
             status, color, spin = job.label(), k["ink"], True
-            text_, act = ("취소", "cancel") if job.can_cancel() else ("설치 중", "")
+            text_, act = ("취소", "cancel") if job.can_cancel() else (f"{job.verb} 중", "")
         elif st == "update":
             status, color = f"업데이트 사용 가능 · v{rel.version}", k["acc"]
             text_, act, kind = "업데이트", "update", "primary"

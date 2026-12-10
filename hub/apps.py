@@ -2,7 +2,7 @@
 
 앱 화면: 분류 칩 + '업데이트 관리' / 이 기기에 설치됨 / 추천 앱(큰 배너 카드 + 앱 카드)
 세부 정보: 왼쪽 정보 카드(아이콘 · 플랫폼 · 설명 · 작동 · 언어 · 버전 · 설치 상태) +
-          오른쪽 큰 그림 · 주요 용도 · 둘러보기 · 함께 사용하면 좋은 항목 · 추가 리소스
+          오른쪽 큰 그림 · 주요 용도 · 함께 사용하면 좋은 항목 · 추가 리소스
 """
 from __future__ import annotations
 
@@ -222,7 +222,8 @@ class DetailPage(QWidget):
         cl.addSpacing(4)
         tabs = QHBoxLayout()
         tabs.setSpacing(0)
-        for ic, label, on in (("desktop", "데스크탑", True), ("phone", "모바일 및 태블릿", False), ("web", "웹", False)):
+        # 데스크톱(Windows) 전용: 모바일 · 태블릿 · 웹 탭은 두지 않고 아래 한 줄로 안내
+        for ic, label, on in (("desktop", "데스크톱 (Windows)", True),):
             t = QVBoxLayout()
             t.setSpacing(2)
             il = icon_label(ic, 16, k["ink"] if on else k["sub"])
@@ -238,8 +239,10 @@ class DetailPage(QWidget):
             w = QWidget()
             w.setLayout(t)
             w.setToolTip("" if on else "준비 중입니다")
-            tabs.addWidget(w, 1)
+            tabs.addWidget(w)
+        tabs.addStretch(1)
         cl.addLayout(tabs)
+        cl.addWidget(text("Windows 데스크톱 전용 앱입니다. 모바일 · 태블릿 · 웹은 지원하지 않습니다.", "sub", wrap=True))
         desc = info.long_desc if info else p.desc
         short = desc if self.expanded or len(desc) < 90 else desc[:88].rstrip() + "…"
         d = text(short, "ink", wrap=True)
@@ -313,33 +316,6 @@ class DetailPage(QWidget):
             ua.setMinimumSize(260, 270)
             ul.addWidget(ua, 1)
             right.addWidget(uc)
-            right.addSpacing(8)
-            head = QHBoxLayout()
-            head.addWidget(text(f"{p.name} 둘러보기", "h2"))
-            head.addStretch(1)
-            lk = Link("새로운 기능 보기 ↗", bold=False)
-            lk.clicked.connect(lambda: self.win.do(p.id, "notes"))
-            head.addWidget(lk)
-            right.addLayout(head)
-            g = QGridLayout()
-            g.setSpacing(16)
-            for i, (t, sub, art_name) in enumerate(info.learn):
-                c = Card("card", 10, True)
-                c.setFixedHeight(130)
-                h = QHBoxLayout(c)
-                h.setContentsMargins(0, 0, 14, 0)
-                h.setSpacing(16)
-                th = ArtThumb(art_name, radius=10, fy=0.18, corners="left")
-                th.setFixedWidth(150)
-                h.addWidget(th)
-                col = QVBoxLayout()
-                col.setContentsMargins(0, 16, 0, 14)
-                col.addWidget(text(t, "h3", wrap=True))
-                col.addStretch(1)
-                col.addWidget(text(sub, "sub"))
-                h.addLayout(col, 1)
-                g.addWidget(c, i // 2, i % 2)
-            right.addLayout(g)
         right.addSpacing(8)
         right.addWidget(text("함께 사용하면 좋은 항목", "h2"))
         g = QHBoxLayout()

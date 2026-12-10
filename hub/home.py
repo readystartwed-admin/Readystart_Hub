@@ -2,7 +2,7 @@
 
 위: 설치된 앱 빠른 실행 줄 + ⋯ + '업데이트 관리'
 가운데: 탭(추천 항목 / 앱별) 카드
-  - 추천 항목: 환영 카드(아트워크) · 빠른 작업 · 갤러리 배너
+  - 추천 항목: 가로 배너(인사말) · 빠른 작업
   - 앱 탭: 버전 · 열기 / 새로운 기능 / 학습 카드
 오른쪽: 최근 파일
 """
@@ -19,7 +19,7 @@ from app.ui import icons
 from app.ui.spectrum import paint_product
 
 from . import recent
-from .catalog import GALLERY_BANNER, HOME_BANNER, INFO
+from .catalog import HOME_BANNER
 from .widgets import ArtThumb, Card, Link, chip, clear, icon_label, pal, pill, text
 
 
@@ -157,9 +157,9 @@ class HomePage(QWidget):
     def _featured(self, cv):
         k = pal()
         win = self.win
-        # 가로 배너 (사용자 작품 W_Design_02) 위에 인사말과 버튼
-        hero = ArtThumb(HOME_BANNER, radius=12, fy=0.5, shade=210)
-        hero.setFixedHeight(230)
+        # 가로 배너 한 장 (사용자 작품 W_Design_01, 잘리지 않게 비율 유지) 위에 인사말과 버튼
+        hero = ArtThumb(HOME_BANNER, radius=12, fy=0.5, shade=200, ratio=350 / 1200)
+        hero.setFixedHeight(240)
         hl = QVBoxLayout(hero)
         hl.setContentsMargins(28, 24, 28, 22)
         hl.setSpacing(6)
@@ -226,16 +226,11 @@ class HomePage(QWidget):
         ql.addLayout(g)
         cv.addWidget(quick)
 
-        # 갤러리: 사용자 가로 배너(W_Design_01) 한 장, 제목·설명 없음
-        gal = ArtThumb(GALLERY_BANNER, radius=12, fy=0.5, ratio=350 / 1200)
-        gal.setFixedHeight(240)
-        cv.addWidget(gal)
 
     # 앱 탭 -------------------------------------------------------------------
     def _app_tab(self, cv, p):
         k = pal()
         win, m = self.win, self.win.model
-        info = INFO.get(p.id)
         body = QHBoxLayout()
         body.setSpacing(22)
         left = QVBoxLayout()
@@ -305,34 +300,6 @@ class HomePage(QWidget):
             row.addWidget(c, 1)
         nl.addLayout(row)
         right.addWidget(news)
-        # 학습
-        if info:
-            learn = Card("soft", 14, False)
-            ll = QVBoxLayout(learn)
-            ll.setContentsMargins(16, 14, 16, 16)
-            ll.setSpacing(10)
-            head = QHBoxLayout()
-            head.addWidget(text(f"{p.name} 학습", "h3"))
-            head.addStretch(1)
-            more = Link("더 보기 ↗", bold=False)
-            more.clicked.connect(lambda: win.do(p.id, "detail"))
-            head.addWidget(more)
-            ll.addLayout(head)
-            row = QHBoxLayout()
-            row.setSpacing(12)
-            for title, sub, art_name in info.learn[:3]:
-                c = QVBoxLayout()
-                c.setSpacing(6)
-                t = ArtThumb(art_name, radius=10, fy=0.18)
-                t.setMinimumHeight(118)
-                t.setCursor(Qt.PointingHandCursor)
-                t.clicked.connect(lambda: win.do(p.id, "detail"))
-                c.addWidget(t)
-                c.addWidget(text(title, "ink", wrap=True))
-                c.addWidget(text(sub, "sub"))
-                row.addLayout(c, 1)
-            ll.addLayout(row)
-            right.addWidget(learn)
         body.addLayout(right, 1)
         cv.addLayout(body)
 

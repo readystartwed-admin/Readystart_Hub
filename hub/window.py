@@ -1,6 +1,6 @@
 """Readystart Hub 메인 창 (Creative Cloud 데스크탑 구성).
 
-위: 메뉴 · 통합 검색 · 도움말 · 알림 · 활동(구름) · 사용자
+위: 메뉴 · 통합 검색 · 도움말 · 알림 · 사용자
 왼쪽: 홈 / 앱 / 업데이트 / (회원) / 설정
 홈: 빠른 실행 줄 + 탭(추천 항목 / 앱별) + 최근 파일
 앱: 이 기기에 설치됨 / 추천 앱 → 제품 세부 정보
@@ -29,7 +29,7 @@ from . import style
 from .apps import AppsPage, DetailPage, _scroll
 from .home import HomePage
 from .jobs import Job
-from .popups import ActivityPanel, HelpPanel, SearchPopup
+from .popups import HelpPanel, SearchPopup
 from .version import VERSION
 from .widgets import Card, clear, pal, pill, text
 
@@ -199,9 +199,7 @@ class HubWindow(QMainWindow):
         self.b_help.clicked.connect(lambda: self.show_help())
         self.b_bell = IconButton("bell", "알림 · 업데이트")
         self.b_bell.clicked.connect(lambda: self.go("updates"))
-        self.b_cloud = IconButton("cloud", "활동")
-        self.b_cloud.clicked.connect(self.show_activity)
-        for b in (self.b_help, self.b_bell, self.b_cloud):
+        for b in (self.b_help, self.b_bell):
             h.addWidget(b)
         h.addSpacing(6)
         self.avatar = Avatar(self.user.display or self.user.username, 32)
@@ -237,7 +235,7 @@ class HubWindow(QMainWindow):
         k = pal()
         self.setStyleSheet(style.sheet())
         self.search_act.setIcon(icons.icon("search", k["mut"], 18))
-        for b in (self.b_menu, self.b_help, self.b_bell, self.b_cloud):
+        for b in (self.b_menu, self.b_help, self.b_bell):
             b.restyle()
         self.rail.restyle()
         self.rail.setStyleSheet(self.rail.styleSheet() +
@@ -249,7 +247,6 @@ class HubWindow(QMainWindow):
             ic = icons.badge_icon(k["mut"], "update", 22)
             ic.addPixmap(icons.badge_icon(k["ink"], "update", 22).pixmap(22, 22), QIcon.Normal, QIcon.On)
             self.upd_btn.setIcon(ic)
-        self._cloud_icon()
         hub_rel = self.model.hub_update()
         self.banner.setVisible(bool(hub_rel))
         if hub_rel:
@@ -260,13 +257,6 @@ class HubWindow(QMainWindow):
             self.detail.refresh()
         self._fill_updates()
         self._fill_settings()
-
-    def _cloud_icon(self):
-        k = pal()
-        if self.model.jobs:
-            self.b_cloud.setIcon(icons.badge_icon(k["mut"], "cloud", 20))
-        else:
-            self.b_cloud.setIcon(icons.icon("cloud", k["mut"], 20))
 
     def _rail_clicked(self, i):
         name = {v: k for k, v in RAIL.items() if k != "detail"}.get(i, "home")
@@ -405,7 +395,7 @@ class HubWindow(QMainWindow):
     def _set_acct(self, cl):
         role = "관리자" if self.user.role == "admin" else "회원"
         cl.addWidget(text(f"{self.user.display} ({self.user.username}) · {role}"
-                          f"   ·   Nexus 와 같은 계정을 사용합니다.", "p"))
+                          f"   ·   Readystart 앱 공통 계정입니다.", "p"))
         lo = pill("로그아웃", "outline")
         lo.clicked.connect(self.request_logout)
         cl.addWidget(lo, 0, Qt.AlignLeft)
@@ -471,7 +461,7 @@ class HubWindow(QMainWindow):
             if not rel:
                 self.toast("설치 파일 정보를 가져오지 못했습니다. 인터넷 연결을 확인하세요.", error=True)
                 return
-            job = Job(p, rel, parent=self)
+            job = Job(p, rel, update=bool(self.model.installed.get(pid)), parent=self)
         self.model.jobs[pid] = job
         job.changed.connect(lambda pid=pid: self.jobs_tick.emit(pid))
         job.finished.connect(lambda ok, msg, pid=pid: self._job_done(pid, ok, msg))
@@ -519,11 +509,6 @@ class HubWindow(QMainWindow):
             return
         from app.ui.updater import UpdateDialog
         UpdateDialog(rel, VERSION, self).exec()
-
-    def show_activity(self):
-        pnl = ActivityPanel(self)
-        pnl.setAttribute(Qt.WA_DeleteOnClose)
-        pnl.popup_under(self.b_cloud)
 
     def show_help(self, select: str | None = None):
         pnl = HelpPanel(self, select if isinstance(select, str) else None,
