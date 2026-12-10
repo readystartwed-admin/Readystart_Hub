@@ -193,7 +193,7 @@ begin
     UiTitle.Caption := 'Readystart Hub 설치 완료';
     UiHead.Caption := '설치가 끝났습니다';
     UiBody.Caption := '완료를 누르면 Readystart Hub 가 실행됩니다. 가입된 계정으로 로그인하면 사용할 수 있는 앱 목록이 나타납니다.' + #13#10#13#10 +
-      '앱 업데이트하거나 다시 설치해도 작업 데이터는 그대로 유지됩니다.';
+      '앱을 업데이트하거나 다시 설치해도 작업 데이터는 그대로 유지됩니다.';
     UiBtn.Caption := '완료';
   end;
 end;
