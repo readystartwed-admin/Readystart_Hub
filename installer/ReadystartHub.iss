@@ -58,15 +58,15 @@ Type: files; Name: "{app}\NexusHub.exe"
 Type: files; Name: "{autoprograms}\Nexus Hub.lnk"
 Type: files; Name: "{autodesktop}\Nexus Hub.lnk"
 
-[Tasks]
-Name: "desktopicon"; Description: "바탕화면에 바로가기 만들기"; GroupDescription: "바로가기:"
-
 [Files]
 Source: "..\dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+; 설치 화면 배경 (setup_ui.iss 에서 사용, 설치 폴더에는 복사하지 않음)
+Source: "hub_setup_start.bmp"; Flags: dontcopy
+Source: "hub_setup_progress.bmp"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Check: UiWantDesktop
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{#AppName} 실행"; Flags: nowait postinstall skipifsilent
@@ -74,4 +74,4 @@ Filename: "{app}\{#AppExe}"; Flags: nowait; Check: ShouldRelaunch
 
 #include "relaunch.iss"
 #include "closeapp.iss"
-#include "artfit.iss"
+#include "setup_ui.iss"

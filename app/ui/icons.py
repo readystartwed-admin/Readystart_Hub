@@ -579,3 +579,103 @@ def _close_small(p, c):
 _ICONS.update({"history": _history, "info": _info, "layers": _layers, "sliders": _sliders, "grip": _grip,
                "panel": _panel_right, "x": _close_small})
 _ICONS.update({"grip_h": _grip_h, "fold_r": _fold_r, "fold_l": _fold_l, "expand_ws": _expand_ws, "shrink": _shrink})
+
+
+# Readystart Hub 2.0 (Creative Cloud 데스크탑 구성) -----------------------------------
+def _chevron_l(p, c):
+    path = QPainterPath(); path.moveTo(15, 5.5); path.lineTo(8.5, 12); path.lineTo(15, 18.5)
+    p.drawPath(path)
+
+
+def _chevron_d(p, c):
+    path = QPainterPath(); path.moveTo(5.5, 9); path.lineTo(12, 15.5); path.lineTo(18.5, 9)
+    p.drawPath(path)
+
+
+def _globe(p, c):
+    p.drawEllipse(QPointF(12, 12), 8, 8)
+    p.drawEllipse(QPointF(12, 12), 3.6, 8)
+    p.drawLine(QPointF(4, 12), QPointF(20, 12))
+
+
+def _clock(p, c):
+    p.drawEllipse(QPointF(12, 12), 8, 8)
+    path = QPainterPath(); path.moveTo(12, 7.5); path.lineTo(12, 12); path.lineTo(15.5, 14)
+    p.drawPath(path)
+
+
+def _grid(p, c):
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(c))
+    for y in (6, 12, 18):
+        for x in (6, 12, 18):
+            p.drawEllipse(QPointF(x, y), 1.7, 1.7)
+
+
+def _list(p, c):
+    for y in (7, 12, 17):
+        p.drawLine(QPointF(9, y), QPointF(20, y))
+        p.drawPoint(QPointF(4.5, y))
+
+
+def _bookmark(p, c):
+    path = QPainterPath(); path.moveTo(7, 4.5); path.lineTo(17, 4.5); path.lineTo(17, 19.5)
+    path.lineTo(12, 15.5); path.lineTo(7, 19.5); path.closeSubpath()
+    p.drawPath(path)
+
+
+def _arrow_ne(p, c):
+    p.drawLine(QPointF(7, 17), QPointF(17, 7))
+    path = QPainterPath(); path.moveTo(9.5, 7); path.lineTo(17, 7); path.lineTo(17, 14.5)
+    p.drawPath(path)
+
+
+def _check_circle(p, c):
+    p.drawEllipse(QPointF(12, 12), 8, 8)
+    path = QPainterPath(); path.moveTo(8.3, 12.2); path.lineTo(11, 14.8); path.lineTo(15.8, 9.6)
+    p.drawPath(path)
+
+
+def _monitor_ok(p, c):      # 모니터 + 오른쪽 아래 초록 체크 (최근 설치됨)
+    p.drawRoundedRect(QRectF(3.5, 5, 15, 11), 1.5, 1.5)
+    p.drawLine(QPointF(8, 19.5), QPointF(13.5, 19.5))
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor("#2d9d78"))
+    p.drawEllipse(QPointF(18, 17), 4.6, 4.6)
+    p.setPen(_pen("#ffffff", 1.6))
+    path = QPainterPath(); path.moveTo(15.9, 17.1); path.lineTo(17.4, 18.6); path.lineTo(20.1, 15.6)
+    p.drawPath(path)
+
+
+def _web(p, c):             # 브라우저 창
+    p.drawRoundedRect(QRectF(3.5, 5, 17, 14), 2, 2)
+    p.drawLine(QPointF(3.5, 9), QPointF(20.5, 9))
+
+
+def _phone(p, c):
+    p.drawRoundedRect(QRectF(7.5, 3.5, 9, 17), 2, 2)
+    p.drawLine(QPointF(11, 17.5), QPointF(13, 17.5))
+
+
+def _play(p, c):
+    p.drawEllipse(QPointF(12, 12), 8, 8)
+    path = QPainterPath(); path.moveTo(10, 8.5); path.lineTo(15.5, 12); path.lineTo(10, 15.5); path.closeSubpath()
+    p.drawPath(path)
+
+
+def _wand(p, c):            # 빠른 작업
+    p.drawLine(QPointF(5, 19), QPointF(15, 9))
+    for (x, y) in ((17, 4), (20, 7), (13.5, 5.5), (19, 11)):
+        p.drawLine(QPointF(x - 1.2, y), QPointF(x + 1.2, y)); p.drawLine(QPointF(x, y - 1.2), QPointF(x, y + 1.2))
+
+
+def _chat(p, c):
+    path = QPainterPath(); path.addRoundedRect(QRectF(4, 5, 16, 11), 3, 3)
+    p.drawPath(path)
+    path = QPainterPath(); path.moveTo(8, 16); path.lineTo(7.5, 19.5); path.lineTo(11.5, 16)
+    p.drawPath(path)
+
+
+_ICONS.update({"chevron_l": _chevron_l, "chevron_d": _chevron_d, "globe": _globe, "clock": _clock, "grid": _grid,
+               "list": _list, "bookmark": _bookmark, "arrow_ne": _arrow_ne, "check_circle": _check_circle,
+               "monitor_ok": _monitor_ok, "web": _web, "phone": _phone, "play": _play, "wand": _wand, "chat": _chat})
