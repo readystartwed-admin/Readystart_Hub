@@ -168,12 +168,13 @@ class OnlineAccounts:
         self.offline_user = None
         return u
 
-    def _load_apps(self):
+    def _load_apps(self, u: User | None = None):
         try:
             apps = self.sb.rpc("my_apps") or []
         except CloudError as e:
-            if e.status == 404 or "my_apps" in str(e):   # 서버에 앱 권한 기능이 아직 없음 → 모두 허용
-                self.apps = None
+            if e.status == 404 or "my_apps" in str(e):
+                # 서버에 앱 권한 기능이 아직 없음 → 관리자만 모든 앱, 회원은 승인 전까지 사용 불가 (사용자 결정 2026-12-10)
+                self.apps = None if (u is not None and u.role == "admin") else set()
                 return
             raise AuthError(str(e)) from None
         self.apps = None if "*" in apps else set(apps)
@@ -182,7 +183,7 @@ class OnlineAccounts:
         return app_id == "hub" or self.apps is None or app_id in self.apps
 
     def _check_app(self, u: User):
-        self._load_apps()
+        self._load_apps(u)
         if not self.can_use(self.app_id):
             from .products import by_id
             p = by_id(self.app_id)
