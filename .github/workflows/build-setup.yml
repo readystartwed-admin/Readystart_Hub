@@ -10,6 +10,7 @@ name: Build Readystart Hub Setup.exe
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**']   # GitHub Pages(홈페이지·개인정보처리방침·약관)만 바뀌면 빌드 안 함
   workflow_dispatch:
 
 permissions:
