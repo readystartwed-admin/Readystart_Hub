@@ -16,6 +16,11 @@ public class W {
 }
 "@
 $script:cnt = 0
+# 예전 Readystart Hub(PyInstaller 앱)에서 설치 파일을 실행한 상황을 흉내 낸다: 지워진 임시 폴더 정보가 넘어온 상태
+$inst = Join-Path $env:LOCALAPPDATA "Programs\Readystart Hub\ReadystartHub.exe"
+$env:_PYI_APPLICATION_HOME_DIR = Join-Path $env:TEMP "_MEI999999"
+$env:_PYI_ARCHIVE_FILE = $inst
+$env:_PYI_PARENT_PROCESS_LEVEL = "1"
 $proc = Start-Process $Setup -PassThru
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 120 -and $h -eq [IntPtr]::Zero; $i++) {
@@ -79,5 +84,13 @@ Start-Sleep -Milliseconds 300
 Shot "3_progress"
 for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 500 }
 Shot "4_done"
+Click 802 479
+Start-Sleep -Seconds 12
+$hub = Get-Process -Name ReadystartHub -ErrorAction SilentlyContinue
+$wins = (Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.ProcessName)=$($_.MainWindowTitle)" }) -join "; "
+Write-Host "::notice title=after finish::ReadystartHub 프로세스 $(@($hub).Count)개 / 창: $wins"
+$h = [IntPtr]::Zero
+$t = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName -like "ReadystartHub*") } | Select-Object -First 1
+if ($t) { $h = $t.MainWindowHandle; Shot "5_after_finish" }
 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
 Get-Process | Where-Object { $_.ProcessName -like "*.tmp" -or $_.ProcessName -like "ReadystartHub*" } | Stop-Process -Force -ErrorAction SilentlyContinue

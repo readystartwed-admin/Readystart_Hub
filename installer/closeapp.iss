@@ -33,3 +33,22 @@ begin
   Sleep(800);
   Result := True;
 end;
+
+// 이 설치 파일이 PyInstaller 앱(예전 Readystart Hub 등)에서 실행됐으면 그 앱의 임시 폴더(_MEI…) 정보가
+// 환경 변수로 넘어온다. 그대로 두면 설치 후 다시 연 Readystart Hub 가 이미 지워진 폴더를 찾다가
+// 'Failed to load Python DLL … python312.dll' 오류가 난다 → 시작할 때 지우고 새로 시작하라고 표시한다.
+function CloseAppSetEnv(Name: String; Value: String): Boolean; external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+function CloseAppDelEnv(Name: String; Value: Cardinal): Boolean; external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
+<event('InitializeSetup')>
+function CloseAppInitializeSetup(): Boolean;
+begin
+  CloseAppDelEnv('_PYI_APPLICATION_HOME_DIR', 0);
+  CloseAppDelEnv('_PYI_ARCHIVE_FILE', 0);
+  CloseAppDelEnv('_PYI_PARENT_PROCESS_LEVEL', 0);
+  CloseAppDelEnv('_PYI_SPLASH_IPC', 0);
+  CloseAppDelEnv('_PYI_ONEDIR_MODE', 0);
+  CloseAppDelEnv('_MEIPASS2', 0);
+  CloseAppSetEnv('PYINSTALLER_RESET_ENVIRONMENT', '1');
+  Result := True;
+end;

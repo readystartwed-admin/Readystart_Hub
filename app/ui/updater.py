@@ -102,7 +102,8 @@ class UpdateDialog(QDialog):
         self.head.setText("설치를 시작합니다")
         self.state.setText(f"{self.rel.product.name}이(가) 잠시 닫혔다가 새 버전으로 다시 열립니다.")
         QApplication.processEvents()
-        subprocess.Popen([path, *updates.setup_args(relaunch=True, silent=False)], close_fds=True)
+        subprocess.Popen([path, *updates.setup_args(relaunch=True, silent=False)], close_fds=True,
+                         env=updates.clean_env())
         app = QApplication.instance()
         app.closeAllWindows()
         app.quit()

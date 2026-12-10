@@ -85,6 +85,11 @@ class Job(QObject):
     def _run(self, cmd):
         self.changed.emit()
         self.proc = QProcess(self)
+        from PySide6.QtCore import QProcessEnvironment
+        env = QProcessEnvironment()
+        for k, v in updates.clean_env().items():
+            env.insert(k, v)
+        self.proc.setProcessEnvironment(env)
         self.proc.finished.connect(self._on_proc)
         self.proc.errorOccurred.connect(lambda e: e == QProcess.FailedToStart and
                                         self._end(False, "설치 프로그램을 실행하지 못했습니다."))
