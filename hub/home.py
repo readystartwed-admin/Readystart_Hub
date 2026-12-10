@@ -2,7 +2,7 @@
 
 위: 설치된 앱 빠른 실행 줄 + ⋯ + '업데이트 관리'
 가운데: 탭(추천 항목 / 앱별) 카드
-  - 추천 항목: 가로 배너(인사말) · 빠른 작업
+  - 추천 항목: 가로 배너(인사말) · 빠른 작업 · 제안됨
   - 앱 탭: 버전 · 열기 / 새로운 기능 / 학습 카드
 오른쪽: 최근 파일
 """
@@ -14,12 +14,12 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout, QHBo
                                QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from app import theme
-from app.products import APPS
+from app.products import APPS, HUB
 from app.ui import icons
-from app.ui.spectrum import paint_product
+from app.ui.spectrum import AppTile, paint_product
 
 from . import recent
-from .catalog import HOME_BANNER
+from .catalog import HOME_BANNER, INFO
 from .widgets import ArtThumb, Card, Link, chip, clear, icon_label, pal, pill, text
 
 
@@ -225,6 +225,72 @@ class HomePage(QWidget):
             g.addWidget(b, i // 3, i % 3)
         ql.addLayout(g)
         cv.addWidget(quick)
+        self._suggested(cv)
+
+    # 제안됨 (Creative Cloud 홈의 '제안됨': 3열 카드, 아이콘 · 굵은 제목 · 짧은 설명 · 오른쪽 아래 동작 버튼)
+    def _suggestions(self):
+        win, m = self.win, self.win.model
+        out = [(HUB, "내 계정에서 사용할 수 있는 앱 보기",
+                "관리자가 승인한 Readystart 앱을 한곳에서 설치하고 항상 최신 버전으로 유지하세요.",
+                "앱 찾아보기", lambda: win.go("apps"))]
+        ups = m.updatable()
+        if ups:
+            out.append((ups[0], f"업데이트 {len(ups)}개를 설치하세요",
+                        ", ".join(p.name for p in ups) + " 의 새 버전을 사용할 수 있습니다.",
+                        "업데이트", lambda: win.go("updates")))
+        for p in APPS:
+            info = INFO.get(p.id)
+            st = m.state(p)
+            if not m.can_use(p.id):
+                out.append((p, f"{p.name} 사용 승인 요청하기",
+                            f"관리자가 {p.name} 사용을 승인하면 바로 설치해서 쓸 수 있습니다.",
+                            "자세히", lambda pid=p.id: win.show_detail(pid)))
+                continue
+            if st in ("installed", "update"):
+                out.append((p, f"{p.name} 에서 작업 이어서 하기", p.desc, f"{p.name} 열기",
+                            lambda pid=p.id: win.do(pid, "open")))
+            elif st != "busy":
+                out.append((p, f"{p.name} 시작하기", p.desc, "설치", lambda pid=p.id: win.do(pid, "install")))
+            if info and info.uses:
+                t, d = info.uses[0]
+                out.append((p, f"{p.name} 로 {t}", d, "자세히 알아보기", lambda pid=p.id: win.show_detail(pid)))
+        out.append((HUB, "궁금한 점이 있으신가요?",
+                    "설치 · 계정 · 업데이트에 대해 자주 묻는 질문과 답을 확인하세요.", "도움말 보기", win.show_help))
+        return out[:9]
+
+    def _suggested(self, cv):
+        k = pal()
+        box = Card("soft", 14, False)
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(16, 14, 16, 16)
+        bl.setSpacing(10)
+        bl.addWidget(text("제안됨", "h3"))
+        g = QGridLayout()
+        g.setSpacing(12)
+        for i, (p, title, desc, btn, fn) in enumerate(self._suggestions()):
+            c = Card("card", 10, False)
+            c.setMinimumHeight(150)
+            v = QVBoxLayout(c)
+            v.setContentsMargins(16, 14, 14, 12)
+            v.setSpacing(6)
+            v.addWidget(AppTile(p, 24), 0, Qt.AlignLeft)
+            v.addSpacing(2)
+            v.addWidget(text(title, "h3", wrap=True))
+            d = text(desc, "p", wrap=True)
+            d.setStyleSheet(d.styleSheet() + f"color:{k['mut']};")
+            v.addWidget(d)
+            v.addStretch(1)
+            r = QHBoxLayout()
+            r.addStretch(1)
+            b = pill(btn, "chip")
+            b.clicked.connect(fn)
+            r.addWidget(b)
+            v.addLayout(r)
+            g.addWidget(c, i // 3, i % 3)
+        for col in range(3):
+            g.setColumnStretch(col, 1)
+        bl.addLayout(g)
+        cv.addWidget(box)
 
 
     # 앱 탭 -------------------------------------------------------------------
