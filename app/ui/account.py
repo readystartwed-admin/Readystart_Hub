@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QFrame, Q
 
 from .. import theme
 from . import icons
-from .spectrum import Avatar
+from .spectrum import Avatar, avatar_path
 
 
 class PasswordDialog(QDialog):
@@ -92,7 +92,7 @@ class _Link(QLabel):
 class AccountPanel(QWidget):
     """사용자 원 아래로 떨어지는 계정 창."""
 
-    def __init__(self, user, parent=None, width=330):
+    def __init__(self, user, parent=None, width=330, on_photo: Callable | None = None):
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setFixedWidth(width)
@@ -105,9 +105,14 @@ class AccountPanel(QWidget):
         hh = QHBoxLayout(head)
         hh.setContentsMargins(20, 20, 20, 16)
         hh.setSpacing(16)
-        av = Avatar(user.display or user.username, 64)
-        av.setCursor(Qt.ArrowCursor)
-        av.setAttribute(Qt.WA_TransparentForMouseEvents)
+        av = Avatar(user.display or user.username, 64, username=user.username)
+        if on_photo is None:
+            av.setCursor(Qt.ArrowCursor)
+            av.setAttribute(Qt.WA_TransparentForMouseEvents)
+        else:                                   # 큰 사용자 원을 누르면 프로필 사진 바꾸기
+            av.badge = True
+            av.setToolTip("프로필 사진 변경")
+            av.clicked.connect(lambda: (self.close(), on_photo()))
         hh.addWidget(av, 0, Qt.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(2)
@@ -251,3 +256,39 @@ def attach(avatar, build: Callable[[], AccountPanel]):
     avatar.setMenu(None)
     avatar.setPopupMode(avatar.ToolButtonPopupMode.DelayedPopup)
     avatar.clicked.connect(open_panel)
+
+
+def edit_photo(parent, user, changed: Callable[[], None]) -> None:
+    """프로필 사진 바꾸기: 사진 고르기 / 기본 이미지(이름 첫 글자)로 되돌리기. 사진은 이 PC 에 저장된다."""
+    import os
+    from PySide6.QtGui import QCursor, QImage
+    from PySide6.QtWidgets import QFileDialog, QMenu
+    path = avatar_path(user.username)
+    m = QMenu(parent)
+    a_pick = m.addAction("사진 선택…")
+    a_reset = m.addAction("기본 이미지로 되돌리기")
+    a_reset.setEnabled(os.path.exists(path))
+    act = m.exec(QCursor.pos())
+    if act is a_pick:
+        fn, _ = QFileDialog.getOpenFileName(parent, "프로필 사진 선택", os.path.expanduser("~"),
+                                            "그림 파일 (*.png *.jpg *.jpeg *.bmp *.webp *.gif)")
+        if not fn:
+            return
+        img = QImage(fn)
+        if img.isNull():
+            QMessageBox.warning(parent, "프로필 사진", "그림 파일을 열 수 없습니다.")
+            return
+        side = min(img.width(), img.height())          # 가운데를 정사각형으로 잘라 256px 로
+        img = img.copy((img.width() - side) // 2, (img.height() - side) // 2, side, side)
+        img = img.scaled(256, 256, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if not img.save(path, "PNG"):
+            QMessageBox.warning(parent, "프로필 사진", "사진을 저장하지 못했습니다.")
+            return
+        changed()
+    elif act is a_reset:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        changed()

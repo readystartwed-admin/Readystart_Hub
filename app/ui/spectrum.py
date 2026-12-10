@@ -90,12 +90,23 @@ class AppTile(QWidget):
         paint_product(p, QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), self.product, self.outline)
 
 
-class Avatar(QToolButton):
-    """사용자 이름 첫 글자가 들어간 원 (오른쪽 위)."""
+def avatar_path(username: str) -> str:
+    """사용자가 고른 프로필 사진 파일 위치 (이 PC 의 사용자 폴더, 설치 폴더와 별개)."""
+    import os
+    import re
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    safe = re.sub(r"[^\w.-]", "_", username or "user")
+    return os.path.join(base, "Readystart", "avatars", f"{safe}.png")
 
-    def __init__(self, name: str, size=30, parent=None):
+
+class Avatar(QToolButton):
+    """사용자 원 (오른쪽 위). 프로필 사진이 있으면 사진을, 없으면 이름 첫 글자를 그린다."""
+
+    def __init__(self, name: str, size=30, parent=None, username: str = ""):
         super().__init__(parent)
         self.letter = (name or "?").strip()[:1].upper() or "?"
+        self.username = username
+        self.badge = False          # 오른쪽 아래 연필 표시 (사진 바꾸기)
         self.setFixedSize(size, size)
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet("QToolButton{border:none;background:transparent;}"
@@ -111,6 +122,15 @@ class Avatar(QToolButton):
         p.setPen(Qt.NoPen)
         p.setBrush(g)
         p.drawEllipse(r)
+        photo = QPixmap(avatar_path(self.username)) if self.username else QPixmap()
+        if not photo.isNull():
+            p.save()
+            clip = QPainterPath()
+            clip.addEllipse(r)
+            p.setClipPath(clip)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawPixmap(r, photo, QRectF(photo.rect()))
+            p.restore()
         if self.underMouse():
             p.setPen(QPen(QColor(theme.t("outline")), 2))
             p.setBrush(Qt.NoBrush)
@@ -120,7 +140,16 @@ class Avatar(QToolButton):
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor("white"))
-        p.drawText(r, Qt.AlignCenter, self.letter)
+        if photo.isNull():
+            p.drawText(r, Qt.AlignCenter, self.letter)
+        if self.badge:
+            d = max(18.0, r.width() * 0.34)
+            b = QRectF(r.right() - d + 2, r.bottom() - d + 2, d, d)
+            p.setPen(QPen(QColor("white"), 2))
+            p.setBrush(QColor("#3b63fb"))
+            p.drawEllipse(b)
+            ic = icons.icon("edit", "white", int(d * 0.6)).pixmap(int(d * 0.6), int(d * 0.6))
+            p.drawPixmap(int(b.center().x() - ic.width() / 2), int(b.center().y() - ic.height() / 2), ic)
 
 
 class ThinBar(QWidget):
