@@ -554,7 +554,8 @@ class HubWindow(QMainWindow):
         self.rebuild()
 
     def about(self):
-        QMessageBox.about(self, "Readystart Hub", f"Readystart Hub v{VERSION}\n\nReadystart 앱을 설치 · 업데이트 · 실행하는 런처")
+        from .about import AboutPanel
+        AboutPanel(self).open()
 
     def _account_panel(self):
         """계정 창 (Creative Cloud 계정 메뉴 구성)."""
