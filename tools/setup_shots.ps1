@@ -15,6 +15,7 @@ public class W {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
 }
 "@
+$script:cnt = 0
 $proc = Start-Process $Setup -PassThru
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 120 -and $h -eq [IntPtr]::Zero; $i++) {
@@ -44,18 +45,21 @@ function Shot([string]$name) {
   $bmp = New-Object System.Drawing.Bitmap $g[2], $g[3]
   $gr = [System.Drawing.Graphics]::FromImage($bmp)
   $gr.CopyFromScreen($g[0], $g[1], 0, 0, $bmp.Size)
-  $sc = 760.0 / $g[2]
+  $sc = 600.0 / $g[2]
   $small = New-Object System.Drawing.Bitmap $bmp, ([int]($g[2] * $sc)), ([int]($g[3] * $sc))
   $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" }
   $ep = New-Object System.Drawing.Imaging.EncoderParameters 1
-  $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 62L
+  $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 55L
   $ms = New-Object System.IO.MemoryStream
   $small.Save($ms, $enc, $ep)
   $b64 = [Convert]::ToBase64String($ms.ToArray())
-  $n = [Math]::Ceiling($b64.Length / 30000)
+  # 알림 한 개는 4096 자까지, 한 단계에 종류별 10 개까지 → 4000 자씩 나눠 notice/warning/error 를 돌려 쓴다
+  $n = [Math]::Ceiling($b64.Length / 4000)
   for ($k = 0; $k -lt $n; $k++) {
-    $part = $b64.Substring($k * 30000, [Math]::Min(30000, $b64.Length - $k * 30000))
-    Write-Host "::notice title=shot $name $($k + 1)/$n::$part"
+    $part = $b64.Substring($k * 4000, [Math]::Min(4000, $b64.Length - $k * 4000))
+    $kind = @("notice", "warning", "error")[$script:cnt % 3]
+    $script:cnt++
+    Write-Host "::$kind title=shot $name $($k + 1)/$n::$part"
   }
   Write-Host "찍음: $name ($($g[2])x$($g[3]))"
 }
