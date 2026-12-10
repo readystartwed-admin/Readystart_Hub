@@ -4,6 +4,7 @@ Creative Cloud 데스크탑 같은 런처. Nexus 계정으로 로그인 → 앱 
 
 - 진입점 `hub_main.py`, 코드 `hub/`, 버전과 변경 내역 `hub/version.py` (수정할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 추가)
 - **Nexus** (업무 통합 관리 프로그램) 는 별도 저장소 `readystartwed-admin/Nexus` 로 옮겼다.
+- **VectorFlow** (해석 앱) 는 별도 저장소 `readystartwed-admin/VectorFlow` 에서 관리한다. 이 저장소에는 Hub 앱 목록 등록(`app/products.py` 의 `VECTORFLOW`)과 카드 그림(`assets/vectorflow.png`, `assets/art_vectorflow.jpg`)만 있다. VectorFlow 는 이 저장소를 서브모듈로 불러 `app/` 공용 코드를 쓰므로, 공용 코드를 바꾸면 VectorFlow 도 확인할 것.
 - `app/` 에 남은 파일은 Hub 가 쓰는 Nexus 와의 공용 코드다 (로그인·회원 `auth*.py`·`cloud*.py`·`session.py`, 앱 목록 `products.py`, 업데이트 `updates.py`, 디자인 `theme.py`·`ui/`, 로컬 계정용 `db.py`). Nexus 저장소에도 같은 파일이 있으니 바꾸면 양쪽을 맞출 것.
 - 앱 목록: `app/products.py` (새 앱을 추가하면 Hub 에 카드가 생김)
 - 디자인: Adobe Spectrum 2 규칙 (`app/theme.py`, `app/ui/spectrum.py`, `app/ui/icons.py`), 아트워크는 `tools/make_art.py` 로 생성

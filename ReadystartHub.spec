@@ -6,7 +6,7 @@ a = Analysis(
     datas=[('assets/hub.ico', 'assets'), ('assets/hub.png', 'assets'), ('assets/logo.png', 'assets'),
            ('assets/app.png', 'assets'), ('assets/fonts', 'assets/fonts'), ('assets/art_hub.jpg', 'assets'), ('assets/art_nexus.jpg', 'assets'),
            ('assets/art_hub_login.jpg', 'assets'), ('assets/art_hub_hero.jpg', 'assets'), ('assets/art_hub_4.jpg', 'assets'),
-           ('assets/art_nexus_login.jpg', 'assets'), ('assets/art_nexus_hero.jpg', 'assets'), ('assets/art_nexus_update.jpg', 'assets')],
+           ('assets/art_nexus_login.jpg', 'assets'), ('assets/vectorflow.png', 'assets'), ('assets/art_vectorflow.jpg', 'assets'), ('assets/art_nexus_hero.jpg', 'assets'), ('assets/art_nexus_update.jpg', 'assets')],
     hiddenimports=['truststore'],
     excludes=['tkinter', 'numpy', 'openpyxl', 'PIL', 'pypdfium2', 'PySide6.QtWebEngineCore',
               'PySide6.QtWebEngineWidgets', 'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.Qt3DCore',
