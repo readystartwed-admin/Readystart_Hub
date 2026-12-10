@@ -186,13 +186,13 @@ def main():
         import illustration
         for name in ("nexus", "hub"):
             getattr(illustration, name)().save(os.path.join(ROOT, "assets", f"art_{name}.jpg"), "JPG", 90)
-    for name in ("nexus", "hub"):
+    for name in ("hub",):   # Nexus 설치 그림은 Nexus 저장소에서 만든다
         for sw, sh in ((236, 314), (589, 785)):   # 포스터 비율(3:4). 설치 창이 이 비율로 넓혀서 보여 줌 (artfit.iss)
             wizard_image(name, sw, sh).save(os.path.join(ROOT, "installer", f"{name}_wizard_{sh}.bmp"), "BMP")
     # 앱 아이콘(assets/app.png·hub.png)은 사용자가 준 그림으로 tools/make_icons.py 가 만든다.
     png = os.path.join(ROOT, "assets", "hub.png")
     # 설치 프로그램 작은 그림 (오른쪽 위, 투명 PNG) + 전체 배경 그림 (497:360 비율)
-    for name, src in (("nexus", os.path.join(ROOT, "assets", "app.png")), ("hub", png)):
+    for name, src in (("hub", png),):
         im = QImage(src)
         for sz in (55, 138):
             im.scaled(sz, sz, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(

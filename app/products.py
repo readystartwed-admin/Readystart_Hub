@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# 설치 파일은 배포 전용 저장소의 Release 에 올라간다. (코드는 Readystart_Hub 저장소)
+# 설치 파일은 배포 전용 저장소의 Release 에 올라간다.
+# (Nexus 코드는 Nexus 저장소, Readystart Hub 코드는 Readystart_Hub 저장소. 이 파일은 두 저장소에 같이 있으니 바꾸면 양쪽을 맞출 것)
 RELEASE_REPO = "readystartwed-admin/Readystart_Releases"
 # 예전 버전들이 보던 곳. 배포 저장소에서 못 찾을 때 여기서도 찾는다.
 FALLBACK_REPOS = ["readystartwed-admin/Readystart_Hub"]
