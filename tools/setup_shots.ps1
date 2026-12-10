@@ -17,8 +17,20 @@ public class W {
 "@
 $proc = Start-Process $Setup -PassThru
 $h = [IntPtr]::Zero
-for ($i = 0; $i -lt 120 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $h = [W]::FindWindow("TWizardForm", $null) }
-if ($h -eq [IntPtr]::Zero) { Write-Host "::warning::설치 창을 찾지 못함"; exit 0 }
+for ($i = 0; $i -lt 120 -and $h -eq [IntPtr]::Zero; $i++) {
+  Start-Sleep -Milliseconds 500
+  $h = [W]::FindWindow("TWizardForm", $null)
+  if ($h -eq [IntPtr]::Zero) {   # Inno 버전에 따라 창 이름이 달라서, 설치 프로세스(.tmp)의 주 창도 찾아본다
+    $t = Get-Process | Where-Object { $_.ProcessName -like "*Setup*" -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if ($t) { $h = $t.MainWindowHandle }
+  }
+}
+if ($h -eq [IntPtr]::Zero) {
+  $ps = (Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.ProcessName)=$($_.MainWindowTitle)" }) -join "; "
+  Write-Host "::warning::설치 창을 찾지 못함: $ps"
+  exit 0
+}
+Write-Host "설치 창: $h"
 Start-Sleep -Seconds 2
 [W]::SetForegroundWindow($h) | Out-Null
 
