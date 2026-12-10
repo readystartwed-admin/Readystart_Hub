@@ -31,7 +31,7 @@ var
   UiBack: TBitmapImage;
   UiStartBmp, UiProgBmp: String;
   UiBrandSub, UiTitle, UiHead, UiBody, UiDirLbl, UiDirLink, UiBtn, UiHelp: TLabel;
-  UiDesktop: TNewCheckBox;
+  UiDesktop, UiRunNow: TNewCheckBox;
   UiProgLbl, UiPctLbl, UiProgInfo: TLabel;
   UiFill: TBitmapImage;
   UiHelpBox: TBitmapImage;
@@ -81,7 +81,18 @@ end;
 
 procedure UiClickNext(Sender: TObject);
 begin
+  // 완료 화면: '바로 실행' 체크를 Inno 의 실행 목록(숨겨진 완료 페이지)에 옮긴 뒤 끝낸다
+  if UiFinished and (WizardForm.RunList.Items.Count > 0) then
+    WizardForm.RunList.Checked[0] := UiRunNow.Checked;
   WizardForm.NextButton.OnClick(WizardForm.NextButton);
+end;
+
+procedure UiRunNowClick(Sender: TObject);
+begin
+  if UiRunNow.Checked then
+    UiBtn.Caption := '지금 실행'
+  else
+    UiBtn.Caption := '닫기';
 end;
 
 procedure UiShowDir;
@@ -96,9 +107,31 @@ begin
   D := WizardForm.DirEdit.Text;
   if BrowseForFolder('Readystart Hub 를 설치할 폴더를 고르세요.', D, True) then
   begin
+    // 고른 폴더 안에 'Readystart Hub' 폴더를 만들어 설치 (다른 파일과 섞이지 않게)
+    if CompareText(ExtractFileName(RemoveBackslashUnlessRoot(D)), 'Readystart Hub') <> 0 then
+      D := AddBackslash(D) + 'Readystart Hub';
     WizardForm.DirEdit.Text := D;
     UiShowDir;
   end;
+end;
+
+// 이미 설치된 Hub 를 다른 폴더로 옮겨 설치했으면, 예전 폴더의 프로그램 파일만 지우고 빈 폴더면 폴더도 지운다.
+// (설정 · 로그인 정보는 설치 폴더가 아니라 사용자 설정에 있으므로 그대로 남는다. 조용한 자동 업데이트는 늘 예전 위치 그대로.)
+<event('CurStepChanged')>
+procedure UiMoveCurStepChanged(CurStep: TSetupStep);
+var
+  Old, New: String;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  Old := RemoveBackslashUnlessRoot(WizardForm.PrevAppDir);
+  New := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+  if (Old = '') or (CompareText(Old, New) = 0) or not DirExists(Old) then Exit;
+  DeleteFile(Old + '\ReadystartHub.exe');
+  DeleteFile(Old + '\NexusHub.exe');
+  DeleteFile(Old + '\unins000.exe');
+  DeleteFile(Old + '\unins000.dat');
+  DeleteFile(Old + '\unins000.msg');
+  RemoveDir(Old);
 end;
 
 function UiWantDesktop: Boolean;
@@ -160,8 +193,9 @@ begin
   UiBrandSub.Visible := Start;
   UiBtn.Visible := Start;
   UiDirLbl.Visible := Mode = 'start';
-  UiDirLink.Visible := (Mode = 'start') and (WizardForm.PrevAppDir = '');
+  UiDirLink.Visible := Mode = 'start';
   UiDesktop.Visible := Mode = 'start';
+  UiRunNow.Visible := Mode = 'done';
   UiProgLbl.Visible := Prog;
   UiPctLbl.Visible := Prog;
   UiProgInfo.Visible := Prog;
@@ -194,9 +228,9 @@ begin
     UiBody.Top := ScaleY(CARD_Y + 110);
     UiTitle.Caption := 'Readystart Hub 설치 완료';
     UiHead.Caption := '설치가 끝났습니다';
-    UiBody.Caption := '완료를 누르면 Readystart Hub 가 실행됩니다. 가입된 계정으로 로그인하면 사용할 수 있는 앱 목록이 나타납니다.' + #13#10#13#10 +
+    UiBody.Caption := '지금 실행을 누르면 Readystart Hub 가 바로 시작됩니다. 가입된 계정으로 로그인하면 사용할 수 있는 앱 목록이 나타납니다.' + #13#10#13#10 +
       '앱을 업데이트하거나 다시 설치해도 작업 데이터는 그대로 유지됩니다.';
-    UiBtn.Caption := '완료';
+    UiRunNowClick(nil);
   end;
 end;
 
@@ -255,6 +289,17 @@ begin
   UiDesktop.Font.Size := 9;
   UiDesktop.Font.Color := INK;
   UiDesktop.Checked := True;
+  UiRunNow := TNewCheckBox.Create(WizardForm);
+  UiRunNow.Parent := WizardForm;
+  UiRunNow.SetBounds(ScaleX(CARD_X + 32), ScaleY(CARD_Y + CARD_H - 62), ScaleX(240), ScaleY(22));
+  UiRunNow.Caption := 'Readystart Hub 바로 실행';
+  UiRunNow.Color := clWhite;
+  UiRunNow.Font.Name := 'Malgun Gothic';
+  UiRunNow.Font.Size := 9;
+  UiRunNow.Font.Color := INK;
+  UiRunNow.Checked := True;
+  UiRunNow.Visible := False;
+  UiRunNow.OnClick := @UiRunNowClick;
   UiBtn := UiLabel(CARD_X + CARD_W - 32 - BTN_W, CARD_Y + CARD_H - 32 - BTN_H + 7, BTN_W, BTN_H - 8, '', 10, True,
     clWhite);
   UiBtn.Alignment := taCenter;
@@ -279,7 +324,7 @@ begin
   UiFaqA[1] := 'Readystart Hub 계정은 가입 신청 후 관리자 승인을 거쳐 사용할 수 있습니다. 비밀번호는 Hub 앱 오른쪽 상단에서 변경할 수 있습니다.';
   UiFaqA[2] := '설치가 끝나면 Readystart Hub 의 ''앱'' 화면에서 언제든 앱을 설치 · 업데이트 · 제거할 수 있습니다.';
   UiFaqA[3] := '네. 다른 컴퓨터에 Readystart Hub 를 설치하고 같은 계정으로 로그인하면 승인된 앱을 설치할 수 있습니다.';
-  UiFaqA[4] := '관리자 권한 없이 내 사용자 폴더(AppData\Local\Programs)에 설치됩니다. 설치 위치는 처음 설치할 때 바꿀 수 있습니다.';
+  UiFaqA[4] := '관리자 권한 없이 내 사용자 폴더(AppData\Local\Programs)에 설치됩니다. 설치 위치는 설치 화면의 ''설치 위치 변경''에서 바꿀 수 있습니다.';
   for I := 0 to FAQ_N - 1 do
   begin
     UiFaq[I] := UiLabel(650, 108 + I * 44, 260, 40, '', 9, False, INK);
