@@ -182,6 +182,7 @@ begin
   begin
     UiTitle.Caption := 'Readystart Hub 설치 중';
     UiHead.Caption := '';
+    UiBody.Top := ScaleY(CARD_Y + 84);
     UiBody.Caption := 'Readystart Hub 데스크탑 앱 설치가 곧 완료됩니다. 설치가 끝나면 로그인하여 앱을 설치하고 ' +
       '관리할 수 있으며, 환경 설정에서 모양과 업데이트 방식을 바꿀 수 있습니다.';
     UiPctLbl.Caption := '0.0%';
@@ -190,6 +191,7 @@ begin
   end
   else
   begin
+    UiBody.Top := ScaleY(CARD_Y + 110);
     UiTitle.Caption := 'Readystart Hub 설치 완료';
     UiHead.Caption := '설치가 끝났습니다';
     UiBody.Caption := '완료를 누르면 Readystart Hub 가 실행됩니다. 가입된 계정으로 로그인하면 사용할 수 있는 앱 목록이 나타납니다.' + #13#10#13#10 +
