@@ -202,7 +202,7 @@ class HubWindow(QMainWindow):
         for b in (self.b_help, self.b_bell):
             h.addWidget(b)
         h.addSpacing(6)
-        self.avatar = Avatar(self.user.display or self.user.username, 32)
+        self.avatar = Avatar(self.user.display or self.user.username, 32, username=self.user.username)
         account.attach(self.avatar, self._account_panel)
         h.addWidget(self.avatar)
         self.top = top
@@ -554,11 +554,13 @@ class HubWindow(QMainWindow):
         self.rebuild()
 
     def about(self):
-        QMessageBox.about(self, "Readystart Hub", f"Readystart Hub v{VERSION}\n\nReadystart 앱을 설치 · 업데이트 · 실행하는 런처")
+        from .about import AboutPanel
+        AboutPanel(self).open()
 
     def _account_panel(self):
         """계정 창 (Creative Cloud 계정 메뉴 구성)."""
-        pnl = account.AccountPanel(self.user, self)
+        pnl = account.AccountPanel(self.user, self, on_photo=self.edit_photo)
+        pnl.head_link("프로필 사진 변경", self.edit_photo)
         if hasattr(self.accounts, "change_own_password"):
             pnl.head_link("비밀번호 변경", lambda: account.change_password(self, self.accounts, self.user))
         pnl.sep(0, 4)
@@ -580,6 +582,9 @@ class HubWindow(QMainWindow):
         pnl.sep()
         pnl.row("로그아웃", self.request_logout, danger=True)
         return pnl
+
+    def edit_photo(self):
+        account.edit_photo(self, self.user, self.avatar.update)
 
     def request_logout(self):
         if QMessageBox.question(self, "로그아웃", "로그아웃할까요?") != QMessageBox.Yes:

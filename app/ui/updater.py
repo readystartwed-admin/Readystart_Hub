@@ -24,7 +24,7 @@ class UpdateDialog(QDialog):
         wide = getattr(pr, "id", "") == "hub"
         hero = ArtView("banner_04.jpg" if wide else (pr.update_art or pr.art), fx=0.5, fy=0.35 if wide else 0.25,
                        shade=170)
-        hero.setFixedHeight(150)
+        hero.setFixedHeight(round(560 * 350 / 1200) if wide else 150)   # 가로 배너는 그림 전체(로고 포함)가 보이게
         hl = QHBoxLayout(hero)
         hl.setContentsMargins(28, 0, 28, 0)
         hl.setSpacing(16)

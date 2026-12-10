@@ -194,9 +194,14 @@ class LoginWindow(QWidget):
             ph = r.height()
             pw = ph * pm.width() / pm.height()
             pr = QRectF(r.right() - pw, 0, pw, ph)
-            if pr.left() < 480:                       # 창이 좁으면 카드 오른쪽부터
-                pr.moveLeft(480)
-            p.drawPixmap(pr, pm, QRectF(pm.rect()))
+            src = QRectF(pm.rect())
+            if pr.left() < 480:
+                # 창이 좁으면 카드 오른쪽부터 창 끝까지만 그린다. 그림의 오른쪽 끝(아래 READYSTART 글자 로고)은
+                # 잘리지 않게 두고, 모자라는 폭만큼 그림의 왼쪽을 덜어 낸다.
+                keep = max(0.0, r.right() - 480) / pw
+                src = QRectF(pm.width() * (1 - keep), 0, pm.width() * keep, pm.height())
+                pr = QRectF(480, 0, r.right() - 480, ph)
+            p.drawPixmap(pr, pm, src)
             g = QLinearGradient(pr.topLeft(), pr.topLeft() + QPointF(70, 0))   # 왼쪽 가장자리를 부드럽게
             g.setColorAt(0, QColor(0, 0, 0, 150))
             g.setColorAt(1, QColor(0, 0, 0, 0))

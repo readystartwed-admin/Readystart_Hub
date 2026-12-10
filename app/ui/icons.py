@@ -679,3 +679,14 @@ def _chat(p, c):
 _ICONS.update({"chevron_l": _chevron_l, "chevron_d": _chevron_d, "globe": _globe, "clock": _clock, "grid": _grid,
                "list": _list, "bookmark": _bookmark, "arrow_ne": _arrow_ne, "check_circle": _check_circle,
                "monitor_ok": _monitor_ok, "web": _web, "phone": _phone, "play": _play, "wand": _wand, "chat": _chat})
+
+
+def _edit(p, c):            # 연필 (프로필 사진 바꾸기)
+    path = QPainterPath()
+    path.moveTo(5, 19); path.lineTo(5.8, 15.2); path.lineTo(15.5, 5.5); path.lineTo(18.5, 8.5)
+    path.lineTo(8.8, 18.2); path.closeSubpath()
+    p.drawPath(path)
+    p.drawLine(QPointF(13.5, 7.5), QPointF(16.5, 10.5))
+
+
+_ICONS.update({"edit": _edit})

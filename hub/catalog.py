@@ -50,10 +50,11 @@ INFO = {
             ("손계산과 물성표", "볼트 · 피로 · 베어링 · 좌굴 손계산과 재질 물성표를 바로 씁니다."),
         ],
         learn=[
-            ("정적 구조 해석 시작하기", "기능 소개 · 4분", "art_vectorflow_flow.jpg"),
-            ("진동(모달) 해석", "기능 소개 · 3분", "art_vectorflow_flow.jpg"),
-            ("STEP · IGES 불러오기", "기능 소개 · 2분", "art_vectorflow_flow.jpg"),
-            ("볼트 · 피로 손계산", "기능 소개 · 3분", "art_vectorflow_flow.jpg"),
+            # 그림은 '주요 용도' 항목 순서대로 (사용자 작품 Design_25 / 23 / 21 / 20)
+            ("정적 구조 해석 시작하기", "기능 소개 · 4분", "art_vf_use_1.jpg"),
+            ("진동(모달) 해석", "기능 소개 · 3분", "art_vf_use_2.jpg"),
+            ("STEP · IGES 불러오기", "기능 소개 · 2분", "art_vf_use_3.jpg"),
+            ("볼트 · 피로 손계산", "기능 소개 · 3분", "art_vf_use_4.jpg"),
         ],
         banner=("VectorFlow 로 힘과 흐름을 한눈에 해석해 보세요.", "시작하기", "art_vectorflow_banner.jpg"),
     ),
