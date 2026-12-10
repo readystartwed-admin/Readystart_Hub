@@ -101,7 +101,8 @@ class AppsPage(QWidget):
             v.addSpacing(16)
             v.addWidget(text("추천 앱", "h2"))
             items = []
-            first = APPS[0] if APPS else None
+            # 배너: 아직 설치하지 않은 앱을 먼저 소개
+            first = next((p for p in APPS if not m.installed.get(p.id) and p.id in INFO), APPS[0] if APPS else None)
             if first and first.id in INFO:
                 b = INFO[first.id].banner
                 ban = BannerCard(first, b[0], b[1], b[2], fy=0.15)
