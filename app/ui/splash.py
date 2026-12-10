@@ -1,6 +1,6 @@
 """실행 시 로딩 화면 (Adobe 앱 스플래시 구성).
 
-왼쪽: 진한 패널(앱 타일, 앱 이름, 저작권, 작품 정보, 진행 상태, 크레딧, 아래쪽 Hub 표시)
+왼쪽: 진한 패널(앱 타일, 앱 이름, 저작권, 제작자, 진행 상태, 크레딧, 아래쪽 Hub 표시)
 오른쪽: 큰 아트워크
 """
 from __future__ import annotations
@@ -73,7 +73,7 @@ class Splash(QWidget):
         p.setFont(theme.brand_font(25, bold=False))
         p.setPen(fg)
         p.drawText(QRectF(x, 98, wtxt, 34), Qt.AlignLeft | Qt.AlignVCenter, pr.name)
-        # 저작권 / 작품 정보
+        # 저작권 / 제작자
         small = QFont(theme.UI_FONT)
         small.setFamilies([theme.LATIN_FONT, theme.UI_FONT])
         small.setPixelSize(10)
@@ -88,7 +88,7 @@ class Splash(QWidget):
         bold = QFont(small)
         bold.setBold(True)
         p.setFont(bold)
-        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, "Readystart 의 작품")
+        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, "제작: Readystart")
         y += 15
         p.setFont(small)
         p.setPen(dim)

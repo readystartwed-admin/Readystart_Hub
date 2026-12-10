@@ -66,8 +66,8 @@ VECTORFLOW = Product(
     summary="힘과 흐름을 한눈에 보는 해석",
     desc="정적 구조 · 진동 · 열전달 · 유동을 초보자도 단계별로 해석하세요.",
     tag="vf-v", asset="VectorFlow_Setup_v", appid="{9A4E7C12-5B3D-4F81-A6E2-7C0D9B1F3E58}", exe="VectorFlow.exe",
-    category="해석", art="art_vectorflow.jpg", icon="vectorflow.png", login_art="art_vectorflow.jpg",
-    hero_art="art_vectorflow.jpg", update_art="art_vectorflow.jpg",
+    category="해석", art="art_vectorflow.jpg", icon="vectorflow.png", login_art="art_vectorflow_flow.jpg",
+    hero_art="art_vectorflow_flow.jpg", update_art="art_vectorflow_flow.jpg",
     credits=["정적 구조 해석", "진동(모달) 해석", "열전달 해석", "유동 미리보기", "재질 물성표",
              "볼트 · 피로 · 베어링 · 좌굴 손계산", "STEP · IGES 불러오기"],
 )
