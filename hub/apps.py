@@ -318,9 +318,10 @@ class DetailPage(QWidget):
             lst.addStretch(1)
             ul.addLayout(lst, 1)
             arts = [x[2] for x in info.learn] or [p.art]
-            ua = ArtThumb(arts[(self.use_idx + 1) % len(arts)], radius=12, fy=0.2, corners="right")
-            ua.setMinimumSize(260, 270)
-            ul.addWidget(ua, 1)
+            # 고른 용도의 그림. 세로(3:4) 그림을 통째로 보여 줘 오른쪽 아래 READYSTART 로고가 잘리지 않게
+            ua = ArtThumb(arts[self.use_idx % len(arts)], radius=12, fy=0.5, corners="right")
+            ua.setFixedSize(300, 400)
+            ul.addWidget(ua)
             right.addWidget(uc)
         right.addSpacing(8)
         right.addWidget(text("함께 사용하면 좋은 항목", "h2"))

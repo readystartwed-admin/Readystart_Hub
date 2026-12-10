@@ -6,7 +6,7 @@ a = Analysis(
     datas=[('assets/hub.ico', 'assets'), ('assets/hub.png', 'assets'), ('assets/logo.png', 'assets'),
            ('assets/app.png', 'assets'), ('assets/fonts', 'assets/fonts'), ('assets/art_hub.jpg', 'assets'), ('assets/art_nexus.jpg', 'assets'),
            ('assets/art_hub_login.jpg', 'assets'), ('assets/art_hub_hero.jpg', 'assets'), ('assets/art_hub_4.jpg', 'assets'),
-           ('assets/art_nexus_login.jpg', 'assets'), ('assets/vectorflow.png', 'assets'), ('assets/art_vectorflow.jpg', 'assets'), ('assets/art_vectorflow_flow.jpg', 'assets'), ('assets/art_vectorflow_banner.jpg', 'assets'), ('assets/art_nexus_hero.jpg', 'assets'), ('assets/art_nexus_update.jpg', 'assets'),
+           ('assets/art_nexus_login.jpg', 'assets'), ('assets/vectorflow.png', 'assets'), ('assets/art_vectorflow.jpg', 'assets'), ('assets/art_vectorflow_flow.jpg', 'assets'), ('assets/art_vectorflow_banner.jpg', 'assets'), ('assets/art_vf_use_1.jpg', 'assets'), ('assets/art_vf_use_2.jpg', 'assets'), ('assets/art_vf_use_3.jpg', 'assets'), ('assets/art_vf_use_4.jpg', 'assets'), ('assets/art_nexus_hero.jpg', 'assets'), ('assets/art_nexus_update.jpg', 'assets'),
            ('assets/banner_01.jpg', 'assets'), ('assets/banner_04.jpg', 'assets'), ('assets/banner_05.jpg', 'assets'),
            ('assets/banner_06.jpg', 'assets')],
     hiddenimports=['truststore'],
