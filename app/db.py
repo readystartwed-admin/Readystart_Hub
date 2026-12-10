@@ -166,15 +166,26 @@ MIGRATIONS: list[str] = [
 ]
 
 
+# 예전 DB(v5) 마이그레이션용 기본 FINISH 목록. Nexus 와 같은 로컬 DB 파일을 쓰므로 그대로 둔다.
+_FINISHES = [
+    "POWDER COATING(POLYESTER_TEXTURED) AFTER CHROMATE(W) / (PAINTING THICKNESS : 55µm~250µm [EPOXY PRIMER : "
+    "20~30µm, [KCC / PX4332(S)-TX-URBAN GRAY OR EQUIVALENT MATERIALS, SEMI GLOSS, Ag PLATING 1µm(MIN) AFTER "
+    "Cu PLATING 7µm(MIN) AFTER ELECTROLESS Ni STRIKE 0.3µm(MIN)",
+    "SEMI GLOSS, Ag PLATING 1µm(MIN) AFTER Cu PLATING 7µm(MIN) AFTER ELECTROLESS Ni STRIKE 1µm(MIN)",
+    "SEMI GLOSS, Ag PLATING 1µm(MIN) AFTER Cu PLATING 2µm(MIN)",
+    "CHROMATE TREATMENT",
+    "PASSIVITY",
+]
+
+
 def _migrate_v5(conn: sqlite3.Connection) -> None:
-    from .bom.store import FINISHES
     conn.execute("""CREATE TABLE finish_list (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE,
         parts TEXT DEFAULT '',
         sort_order INTEGER DEFAULT 0)""")
     conn.executemany("INSERT INTO finish_list (name, parts, sort_order) VALUES (?,?,?)",
-                     [(n, "", i) for i, n in enumerate(FINISHES)])
+                     [(n, "", i) for i, n in enumerate(_FINISHES)])
     conn.execute("DELETE FROM fx_monthly")
 
 DEFAULT_MATERIALS = [
