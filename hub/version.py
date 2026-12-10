@@ -1,7 +1,10 @@
 """Readystart Hub 버전과 업데이트 내역. 수정할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 추가한다."""
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 CHANGELOG = [
+    ("1.3.1", "2026-12-10", [
+        "VectorFlow 카드의 로고(VF)와 그림 변경",
+    ]),
     ("1.3.0", "2026-12-10", [
         "새 앱 VectorFlow (구조 · 진동 · 열 · 유동 해석) 를 앱 목록에서 설치 · 실행",
     ]),
