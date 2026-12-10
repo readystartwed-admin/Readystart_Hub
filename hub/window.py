@@ -587,7 +587,8 @@ class HubWindow(QMainWindow):
         account.edit_photo(self, self.user, self.avatar.update)
 
     def request_logout(self):
-        if QMessageBox.question(self, "로그아웃", "로그아웃할까요?") != QMessageBox.Yes:
+        from .dialogs import confirm_logout
+        if not confirm_logout(self, [p.name for p in APPS]):
             return
         self._logging_out = True
         self.close()

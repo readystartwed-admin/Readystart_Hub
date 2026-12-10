@@ -2,7 +2,7 @@
 
 앱 화면: 분류 칩 + '업데이트 관리' / 이 기기에 설치됨 / 추천 앱(큰 배너 카드 + 앱 카드)
 세부 정보: 왼쪽 정보 카드(아이콘 · 플랫폼 · 설명 · 작동 · 언어 · 버전 · 설치 상태) +
-          오른쪽 큰 그림 · 주요 용도 · 함께 사용하면 좋은 항목 · 추가 리소스
+          오른쪽 큰 그림 · 주요 용도 · 함께 사용하면 좋은 추천 항목 · 추가 리소스
 """
 from __future__ import annotations
 
@@ -324,21 +324,38 @@ class DetailPage(QWidget):
             ul.addWidget(ua)
             right.addWidget(uc)
         right.addSpacing(8)
-        right.addWidget(text("함께 사용하면 좋은 항목", "h2"))
+        right.addWidget(text("함께 사용하면 좋은 추천 항목", "h2"))
         g = QHBoxLayout()
         g.setSpacing(16)
         for q in [HUB] + [x for x in APPS if x.id != p.id]:
             c = Card("card", 12, True)
-            c.setFixedHeight(120)
+            c.setFixedHeight(170)
             cv = QVBoxLayout(c)
-            cv.setContentsMargins(16, 14, 16, 14)
+            cv.setContentsMargins(18, 16, 18, 14)
+            cv.setSpacing(10)
             t = QHBoxLayout()
             t.setSpacing(10)
             t.addWidget(AppTile(q, 30))
             t.addWidget(text(q.name, "h3"), 1)
+            dk = icon_label("desktop", 16, k["sub"])        # 데스크톱 전용 표시
+            dk.setToolTip("Windows 데스크톱")
+            t.addWidget(dk, 0, Qt.AlignTop)
             cv.addLayout(t)
             cv.addWidget(text(q.desc, "p", wrap=True))
             cv.addStretch(1)
+            line = QFrame()
+            line.setFixedHeight(1)
+            line.setStyleSheet(f"background:{k['line']};border:none;")
+            cv.addWidget(line)
+            br = QHBoxLayout()
+            br.addStretch(1)
+            more = pill("자세히", "outline", small=False)
+            if q.id == HUB.id:                            # Hub 는 세부 정보 화면 대신 정보 창
+                more.clicked.connect(self.win.about)
+            else:
+                more.clicked.connect(lambda _=False, qid=q.id: self.win.show_detail(qid))
+            br.addWidget(more)
+            cv.addLayout(br)
             g.addWidget(c, 1)
         g.addStretch(1) if len(APPS) < 2 else None
         right.addLayout(g)
