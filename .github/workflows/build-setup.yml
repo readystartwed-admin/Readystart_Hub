@@ -64,6 +64,17 @@ jobs:
         shell: pwsh
         run: |
           ./tools/setup_shots.ps1 -Setup "dist\ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe"
+      - name: Test setup as draft release (preview only, not on main)
+        # 초안(draft) Release 는 앱의 업데이트 확인에 보이지 않는다 (태그도 hub-v 형식이 아님). 테스트 설치 파일 전달용.
+        if: github.ref != 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hub-test-${{ steps.ver.outputs.hub }}
+          name: "[테스트] Readystart Hub v${{ steps.ver.outputs.hub }}"
+          target_commitish: ${{ github.sha }}
+          draft: true
+          prerelease: true
+          files: dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Setup_files
