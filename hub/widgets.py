@@ -142,10 +142,28 @@ class ArtThumb(QWidget):
     """그림 썸네일 (모서리 둥글게, 비율 유지하며 꽉 채움)."""
     clicked = Signal()
 
-    def __init__(self, name: str, radius=10, fx=0.5, fy=0.25, corners="all", shade=0, parent=None):
+    def __init__(self, name: str, radius=10, fx=0.5, fy=0.25, corners="all", shade=0, ratio=0.0, parent=None):
         super().__init__(parent)
         self.name, self.radius, self.fx, self.fy, self.corners = name, radius, fx, fy, corners
         self.shade = shade      # 왼쪽에서 오른쪽으로 옅어지는 검은 그늘 (글자를 올릴 때)
+        self.ratio = ratio      # 높이/너비. 주면 그림 전체가 보이도록 높이를 너비에 맞춘다
+        if ratio:
+            sp = self.sizePolicy()
+            sp.setHeightForWidth(True)
+            self.setSizePolicy(sp)
+
+    def hasHeightForWidth(self):
+        return bool(self.ratio)
+
+    def heightForWidth(self, w):
+        return round(w * self.ratio) if self.ratio else super().heightForWidth(w)
+
+    def resizeEvent(self, e):
+        if self.ratio:
+            h = round(self.width() * self.ratio)
+            if self.height() != h:
+                self.setFixedHeight(h)
+        super().resizeEvent(e)
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton:

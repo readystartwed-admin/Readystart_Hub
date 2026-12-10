@@ -2,7 +2,7 @@
 
 위: 설치된 앱 빠른 실행 줄 + ⋯ + '업데이트 관리'
 가운데: 탭(추천 항목 / 앱별) 카드
-  - 추천 항목: 환영 카드(아트워크) · 빠른 작업 · Readystart 갤러리
+  - 추천 항목: 환영 카드(아트워크) · 빠른 작업 · 갤러리 배너
   - 앱 탭: 버전 · 열기 / 새로운 기능 / 학습 카드
 오른쪽: 최근 파일
 """
@@ -19,7 +19,7 @@ from app.ui import icons
 from app.ui.spectrum import paint_product
 
 from . import recent
-from .catalog import GALLERY, HOME_BANNER, INFO
+from .catalog import GALLERY_BANNER, HOME_BANNER, INFO
 from .widgets import ArtThumb, Card, Link, chip, clear, icon_label, pal, pill, text
 
 
@@ -226,25 +226,9 @@ class HomePage(QWidget):
         ql.addLayout(g)
         cv.addWidget(quick)
 
-        gal = Card("soft", 14, False)
-        gl = QVBoxLayout(gal)
-        gl.setContentsMargins(16, 14, 16, 16)
-        gl.setSpacing(10)
-        head = QHBoxLayout()
-        head.addWidget(text("Readystart 갤러리", "h3"))
-        head.addStretch(1)
-        gl.addLayout(head)
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        for name, title in GALLERY:
-            c = QVBoxLayout()
-            c.setSpacing(6)
-            t = ArtThumb(name, radius=10, fy=0.2)
-            t.setMinimumSize(110, 190)
-            c.addWidget(t, 1)
-            c.addWidget(text(title, "small"))
-            row.addLayout(c, 1)
-        gl.addLayout(row)
+        # 갤러리: 사용자 가로 배너(W_Design_01) 한 장, 제목·설명 없음
+        gal = ArtThumb(GALLERY_BANNER, radius=12, fy=0.5, ratio=350 / 1200)
+        gal.setFixedHeight(240)
         cv.addWidget(gal)
 
     # 앱 탭 -------------------------------------------------------------------
