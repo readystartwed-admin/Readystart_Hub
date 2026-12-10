@@ -61,7 +61,7 @@ HUB = Product(
 )
 
 VECTORFLOW = Product(
-    id="vectorflow", name="VectorFlow", code="Vf", tile_bg="#071a2b", tile_fg="#38e1c6",
+    id="vectorflow", name="VectorFlow", code="Vf", tile_bg="#2a0606", tile_fg="#e5392f",
     summary="힘과 흐름을 한눈에 보는 해석",
     desc="정적 구조 · 진동 · 열전달 · 유동을 초보자도 단계별로 해석하세요.",
     tag="vf-v", asset="VectorFlow_Setup_v", appid="{9A4E7C12-5B3D-4F81-A6E2-7C0D9B1F3E58}", exe="VectorFlow.exe",
