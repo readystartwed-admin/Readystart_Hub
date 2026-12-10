@@ -143,11 +143,24 @@ def _fake_installed(product: Product):
     return None
 
 
+def clean_env() -> dict:
+    """다른 프로그램(설치 파일 · 앱)을 실행할 때 쓰는 환경 변수.
+
+    PyInstaller 로 만든 exe 는 자기 임시 폴더(_MEI…) 위치를 환경 변수로 자식에게 물려준다.
+    그대로 두면 새로 실행한 앱(특히 업데이트 뒤 다시 열린 같은 앱)이 이미 지워진 예전 임시 폴더를 찾다가
+    'Failed to load Python DLL … python312.dll' 오류로 열리지 않는다 → 그 변수들을 지우고 새로 시작하라고 알린다.
+    """
+    env = {k: v for k, v in os.environ.items()
+           if not (k.upper().startswith("_PYI_") or k.upper() in ("_MEIPASS2", "_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 def launch(product: Product, args: list[str] | None = None) -> bool:
     info = installed(product)
     if not info or not info["exe"]:
         return False
-    subprocess.Popen([info["exe"], *(args or [])], cwd=info["dir"], close_fds=True,
+    subprocess.Popen([info["exe"], *(args or [])], cwd=info["dir"], close_fds=True, env=clean_env(),
                      creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
     return True
 

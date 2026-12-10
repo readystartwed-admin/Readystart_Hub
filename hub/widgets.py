@@ -1,0 +1,395 @@
+"""Readystart Hub 화면 공통 부품 (Creative Cloud 데스크탑 느낌).
+
+Card: 흰 둥근 카드 / Spinner: 도는 원(설치 중) / Link: 밑줄 링크 / Pill: 알약 버튼
+BannerCard: 왼쪽 검은 글 영역 + 오른쪽 그림 (추천 배너) / AppCard: 앱 카드 (설치 상태 · 버튼 · ⋯ 메뉴)
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton,
+                               QVBoxLayout, QWidget)
+
+from app import theme, updates
+from app.ui import icons
+from app.ui.spectrum import AppTile, art, paint_cover
+
+
+def clear(layout: QLayout):
+    while layout.count():
+        it = layout.takeAt(0)
+        if it.widget():
+            it.widget().hide()
+            it.widget().deleteLater()
+        elif it.layout():
+            clear(it.layout())
+
+
+def pal() -> dict:
+    """Hub 전용 색 (테마 토큰 + 화면 바탕 · 카드 · 그라데이션)."""
+    k = dict(theme.tokens)
+    if theme.dark_mode:
+        k.update(stage="#121212", card="#1e1e1e", card2="#262626", chip="#2e2e2e", chip_on="#f2f2f2",
+                 chip_on_ink="#131313", g1="#2a1f2b", g2="#1f2333", hero_bg="#0b0b0b", link="#7aa2ff",
+                 shadow=QColor(0, 0, 0, 120))
+    else:
+        k.update(stage="#f4f4f5", card="#ffffff", card2="#f5f5f5", chip="#e8e8ea", chip_on="#222222",
+                 chip_on_ink="#ffffff", g1="#fbeef0", g2="#eef1fb", hero_bg="#000000", link="#1d5bd8",
+                 shadow=QColor(0, 0, 0, 28))
+    return k
+
+
+class Card(QFrame):
+    """둥근 카드. kind='card'(흰색) / 'soft'(옅은 회색) / 'grad'(옅은 분홍→파랑 그라데이션)."""
+
+    def __init__(self, kind="card", radius=14, border=True, parent=None):
+        super().__init__(parent)
+        self.kind, self.radius, self.border = kind, radius, border
+        self.setAttribute(Qt.WA_StyledBackground, False)
+
+    def paintEvent(self, e):
+        k = pal()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
+        path = QPainterPath()
+        path.addRoundedRect(r, self.radius, self.radius)
+        if self.kind == "grad":
+            g = QLinearGradient(r.topLeft(), r.bottomRight())
+            g.setColorAt(0, QColor(k["g1"]))
+            g.setColorAt(0.55, QColor(k["card"]))
+            g.setColorAt(1, QColor(k["g2"]))
+            p.fillPath(path, g)
+        else:
+            p.fillPath(path, QColor(k["card2"] if self.kind == "soft" else k["card"]))
+        if self.border:
+            p.setPen(QPen(QColor(k["line"]), 1))
+            p.drawPath(path)
+
+
+class Spinner(QWidget):
+    """설치 중 표시: 파란 호가 도는 작은 원."""
+
+    def __init__(self, size=14, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self._a = 0
+        self._t = QTimer(self, interval=40, timeout=self._tick)
+        self._t.start()
+
+    def _tick(self):
+        self._a = (self._a + 12) % 360
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        p.setPen(QPen(QColor(theme.t("line2")), 2))
+        p.drawEllipse(r)
+        pen = QPen(QColor(theme.t("acc")), 2)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.drawArc(r, -self._a * 16, 100 * 16)
+
+
+class Link(QLabel):
+    """밑줄 링크 ('제품 세부 정보 보기')."""
+    clicked = Signal()
+
+    def __init__(self, text: str, bold=True, color: str | None = None, size=9.0, parent=None):
+        super().__init__(text, parent)
+        self.setCursor(Qt.PointingHandCursor)
+        col = color or theme.t("ink")
+        self.setStyleSheet(f"QLabel{{color:{col};background:transparent;text-decoration:underline;"
+                           f"font-weight:{'bold' if bold else 'normal'};font-size:{size}pt;}}")
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
+
+def pill(text: str, kind="outline", small=True) -> QPushButton:
+    """알약 버튼. kind = outline(테두리) / primary(파랑) / dark(검정) / white(흰색) / chip."""
+    b = QPushButton(text)
+    b.setProperty("kind", kind)
+    b.setProperty("small", small)
+    b.setCursor(Qt.PointingHandCursor)
+    return b
+
+
+def repolish(w: QWidget):
+    w.style().unpolish(w)
+    w.style().polish(w)
+
+
+def icon_label(name: str, size=16, color: str | None = None) -> QLabel:
+    l = QLabel()
+    l.setPixmap(icons.pixmap(name, color or theme.t("mut"), size))
+    l.setFixedSize(size, size)
+    l.setStyleSheet("background:transparent;")
+    return l
+
+
+def text(t: str, role="p", wrap=False) -> QLabel:
+    l = QLabel(t)
+    l.setProperty("role", role)
+    l.setWordWrap(wrap)
+    return l
+
+
+class ArtThumb(QWidget):
+    """그림 썸네일 (모서리 둥글게, 비율 유지하며 꽉 채움)."""
+    clicked = Signal()
+
+    def __init__(self, name: str, radius=10, fx=0.5, fy=0.25, corners="all", shade=0, ratio=0.0, parent=None):
+        super().__init__(parent)
+        self.name, self.radius, self.fx, self.fy, self.corners = name, radius, fx, fy, corners
+        self.shade = shade      # 왼쪽에서 오른쪽으로 옅어지는 검은 그늘 (글자를 올릴 때)
+        self.ratio = ratio      # 높이/너비. 주면 그림 전체가 보이도록 높이를 너비에 맞춘다
+        if ratio:
+            sp = self.sizePolicy()
+            sp.setHeightForWidth(True)
+            self.setSizePolicy(sp)
+
+    def hasHeightForWidth(self):
+        return bool(self.ratio)
+
+    def heightForWidth(self, w):
+        return round(w * self.ratio) if self.ratio else super().heightForWidth(w)
+
+    def resizeEvent(self, e):
+        if self.ratio:
+            h = round(self.width() * self.ratio)
+            if self.height() != h:
+                self.setFixedHeight(h)
+        super().resizeEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.clicked.emit()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect())
+        path = QPainterPath()
+        path.addRoundedRect(r, self.radius, self.radius)
+        if self.corners == "left":           # 오른쪽 모서리는 각지게 (카드 안 왼쪽 그림)
+            path.addRect(r.adjusted(r.width() / 2, 0, 0, 0))
+        elif self.corners == "right":
+            path.addRect(r.adjusted(0, 0, -r.width() / 2, 0))
+        elif self.corners == "top":
+            path.addRect(r.adjusted(0, r.height() / 2, 0, 0))
+        path.setFillRule(Qt.WindingFill)
+        p.setClipPath(path.simplified())
+        paint_cover(p, art(self.name), r, self.fx, self.fy)
+        if self.shade:
+            g = QLinearGradient(r.topLeft(), r.topRight())
+            g.setColorAt(0, QColor(0, 0, 0, self.shade))
+            g.setColorAt(0.6, QColor(0, 0, 0, 0))
+            p.fillRect(r, g)
+
+
+class BannerCard(QFrame):
+    """추천 배너: 왼쪽 검은 영역(아이콘 · 문구 · 버튼) + 오른쪽 그림."""
+    clicked = Signal()
+
+    def __init__(self, product, title: str, button: str, art_name: str, fy=0.2, parent=None):
+        super().__init__(parent)
+        self.art_name, self.fy = art_name, fy
+        self.setMinimumHeight(200)
+        self.setCursor(Qt.PointingHandCursor)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(18, 18, 0, 16)
+        left = QVBoxLayout()
+        left.setSpacing(10)
+        left.addWidget(AppTile(product, 22))
+        t = QLabel(title)
+        t.setWordWrap(True)
+        t.setStyleSheet("color:white;background:transparent;font-size:10.5pt;font-weight:bold;")
+        left.addWidget(t)
+        left.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.btn = pill(button, "primary")
+        self.btn.clicked.connect(self.clicked.emit)
+        row.addWidget(self.btn)
+        left.addLayout(row)
+        w = QWidget(objectName="bleft")
+        w.setLayout(left)
+        w.setStyleSheet("QWidget#bleft{background:transparent;}")
+        h.addWidget(w, 56)
+        h.addSpacing(16)
+        h.addStretch(44)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.clicked.emit()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect())
+        path = QPainterPath()
+        path.addRoundedRect(r, 14, 14)
+        p.setClipPath(path)
+        p.fillRect(r, QColor("#000000"))
+        ar = QRectF(r.width() * 0.56, 0, r.width() * 0.44, r.height())
+        paint_cover(p, art(self.art_name), ar, 0.5, self.fy)
+        g = QLinearGradient(ar.left() - 1, 0, ar.left() + 48, 0)
+        g.setColorAt(0, QColor(0, 0, 0, 255))
+        g.setColorAt(1, QColor(0, 0, 0, 0))
+        p.fillRect(QRectF(ar.left() - 1, 0, 49, r.height()), g)
+
+
+class AppCard(Card):
+    """앱 카드: 아이콘 · 이름 · ⋯ / 상태 줄(설치 중 78%) / 설명 / '제품 세부 정보 보기' / 버튼."""
+    action = Signal(str, str)      # product id, 동작
+
+    def __init__(self, p, model, installed_view=False, parent=None):
+        super().__init__("card", 14, True, parent)
+        self.p, self.model, self.installed_view = p, model, installed_view
+        self.setMinimumHeight(200)
+        self.setMinimumWidth(230)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(16, 16, 14, 14)
+        v.setSpacing(8)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        top.addWidget(AppTile(p, 34))
+        name = QLabel(p.name)
+        name.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:10pt;")
+        top.addWidget(name, 1)
+        self.more = QToolButton()
+        self.more.setPopupMode(QToolButton.InstantPopup)
+        self.more.setCursor(Qt.PointingHandCursor)
+        self.more.setFixedSize(30, 26)
+        self.more.setIcon(icons.icon("more", theme.t("ink"), 18))
+        self.more.setStyleSheet(f"QToolButton{{border:none;border-radius:13px;background:transparent;}}"
+                                f"QToolButton:hover{{background:{theme.t('hover')};}}"
+                                "QToolButton::menu-indicator{image:none;width:0;}")
+        self.menu = QMenu(self)
+        self.more.setMenu(self.menu)
+        top.addWidget(self.more)
+        v.addLayout(top)
+        st = QHBoxLayout()
+        st.setSpacing(6)
+        self.spin = Spinner(14)
+        st.addWidget(self.spin)
+        self.status = QLabel()
+        st.addWidget(self.status, 1)
+        self.status_row = QWidget()
+        self.status_row.setLayout(st)
+        st.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.status_row)
+        d = QLabel(p.desc)
+        d.setWordWrap(True)
+        d.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:9.5pt;")
+        v.addWidget(d)
+        self.detail = Link("제품 세부 정보 보기")
+        self.detail.clicked.connect(lambda: self.action.emit(p.id, "detail"))
+        v.addWidget(self.detail, 0, Qt.AlignLeft)
+        v.addStretch(1)
+        bot = QHBoxLayout()
+        bot.addStretch(1)
+        self.btn = pill("설치")
+        self.btn.clicked.connect(lambda: self.btn.property("act") and self.action.emit(p.id, self.btn.property("act")))
+        bot.addWidget(self.btn)
+        v.addLayout(bot)
+        self.refresh()
+
+    def refresh(self, *_):
+        k = pal()
+        m, p = self.model, self.p
+        st = m.state(p)
+        inst = m.installed.get(p.id)
+        rel = m.latest.get(p.id)
+        job = m.jobs.get(p.id)
+        allowed = m.can_use(p.id)
+        status, color, spin = "", k["sub"], False
+        kind = "outline"
+        if not allowed and st != "busy":
+            status, color = "관리자 승인 필요", k["neg"]
+            text_, act = "승인 필요", ""
+        elif st == "busy":
+            status, color, spin = job.label(), k["ink"], True
+            text_, act = ("취소", "cancel") if job.can_cancel() else ("설치 중", "")
+        elif st == "update":
+            status, color = f"업데이트 사용 가능 · v{rel.version}", k["acc"]
+            text_, act, kind = "업데이트", "update", "primary"
+        elif st == "installed":
+            text_, act = "열기", "open"
+            if not self.installed_view:
+                status = f"설치됨 · v{inst['version']}"
+        elif st == "none":
+            text_, act = "설치", "install"
+        else:
+            status = "서버에 연결할 수 없음"
+            text_, act = "설치", ""
+        self.status_row.setVisible(bool(status))
+        self.spin.setVisible(spin)
+        self.status.setText(status)
+        self.status.setStyleSheet(f"color:{color};background:transparent;font-size:9pt;")
+        self.btn.setText(text_)
+        self.btn.setProperty("act", act)
+        self.btn.setProperty("kind", kind)
+        self.btn.setEnabled(bool(act))
+        repolish(self.btn)
+        self.menu.clear()
+        if inst and allowed:
+            self.menu.addAction("열기", lambda: self.action.emit(p.id, "open"))
+            if st == "update":
+                self.menu.addAction("업데이트", lambda: self.action.emit(p.id, "update"))
+        self.menu.addAction("제품 세부 정보 보기", lambda: self.action.emit(p.id, "detail"))
+        if rel:
+            self.menu.addAction("새로운 기능 보기", lambda: self.action.emit(p.id, "notes"))
+        if inst and st != "busy":
+            self.menu.addSeparator()
+            self.menu.addAction("제거…", lambda: self.action.emit(p.id, "remove"))
+
+
+class SoonCard(QFrame):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        k = pal()
+        self.setObjectName("soon")
+        self.setMinimumHeight(200)
+        self.setStyleSheet(f"QFrame#soon{{border:2px dashed {k['line2']};border-radius:14px;background:transparent;}}"
+                           f"QLabel{{color:{k['sub']};background:transparent;border:none;}}")
+        v = QVBoxLayout(self)
+        v.addStretch(1)
+        ic = QLabel()
+        ic.setPixmap(icons.pixmap("apps", k["sub"], 30))
+        ic.setAlignment(Qt.AlignCenter)
+        v.addWidget(ic)
+        l = QLabel("새 앱이 출시되면 여기에 표시됩니다")
+        l.setAlignment(Qt.AlignCenter)
+        v.addWidget(l)
+        v.addStretch(1)
+
+
+def chip(text_: str, checked=False, icon: str | None = None) -> QPushButton:
+    """분류 칩 (내 앱 / 모든 앱 / 업무 …)."""
+    k = pal()
+    b = QPushButton(text_)
+    b.setCheckable(True)
+    b.setChecked(checked)
+    b.setCursor(Qt.PointingHandCursor)
+    b.setProperty("kind", "chip")
+    if icon:
+        b.setIcon(icons.icon(icon, k["chip_on_ink"] if checked else k["ink"], 16))
+        b.setIconSize(QSize(16, 16))
+    return b
+
+
+def job_text(job) -> str:
+    """활동 창 · 세부 정보에 쓰는 진행 문구."""
+    if job is None:
+        return ""
+    return job.label()
+
+
+def size_text(rel) -> str:
+    return updates.mb(rel.size) if rel and rel.size else ""
