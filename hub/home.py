@@ -161,7 +161,7 @@ class HomePage(QWidget):
         hero = ArtThumb(HOME_BANNER, radius=12, fy=0.5, shade=200, ratio=350 / 1200)
         hero.setFixedHeight(240)
         hl = QVBoxLayout(hero)
-        hl.setContentsMargins(28, 24, 28, 22)
+        hl.setContentsMargins(28, 24, 28, 48)   # 버튼이 그림 아래 끝에 붙지 않게
         hl.setSpacing(6)
         name = win.user.display or win.user.username
         t = QLabel(f"안녕하세요, {name}님")
