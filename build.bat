@@ -38,15 +38,12 @@ if not exist .venv\Scripts\python.exe (
 set "VPY=.venv\Scripts\python.exe"
 %VPY% -m pip install --upgrade pip >nul
 %VPY% -m pip install -r requirements.txt || goto :fail
-%VPY% -m pip install -r requirements-vectorflow.txt || goto :fail
 %VPY% -m PyInstaller --noconfirm --clean Nexus.spec || goto :fail
 %VPY% -m PyInstaller --noconfirm --clean ReadystartHub.spec || goto :fail
-%VPY% -m PyInstaller --noconfirm --clean VectorFlow.spec || goto :fail
 
 rem ---------- Make installer (Setup.exe) with Inno Setup ----------
 for /f "usebackq delims=" %%v in (`%VPY% -c "from app.version import VERSION; print(VERSION)"`) do set "APPVER=%%v"
 for /f "usebackq delims=" %%v in (`%VPY% -c "from hub.version import VERSION; print(VERSION)"`) do set "HUBVER=%%v"
-for /f "usebackq delims=" %%v in (`%VPY% -c "from vectorflow.version import VERSION; print(VERSION)"`) do set "VFVER=%%v"
 call :findiscc
 if not defined ISCC (
   echo Inno Setup not found. Installing with winget...
@@ -68,13 +65,11 @@ if not defined ISCC (
 )
 "%ISCC%" /Q /DAppVersion=%APPVER% installer\Nexus.iss || goto :fail
 "%ISCC%" /Q /DAppVersion=%HUBVER% installer\ReadystartHub.iss || goto :fail
-"%ISCC%" /Q /DAppVersion=%VFVER% installer\VectorFlow.iss || goto :fail
 
 echo.
 echo ============================================
 echo  Done:  %cd%\dist\Nexus_Setup_v%APPVER%.exe
 echo         %cd%\dist\ReadystartHub_Setup_v%HUBVER%.exe
-echo         %cd%\dist\VectorFlow_Setup_v%VFVER%.exe
 echo  Double-click the Setup file to install.
 echo ============================================
 explorer dist

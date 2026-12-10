@@ -2,12 +2,7 @@
 
 - **Nexus** (`main.py`, `app/`): 업무 통합 관리 프로그램 (BOM 등). 버전: `app/version.py`
 - **Readystart Hub** (`hub_main.py`, `hub/`): Creative Cloud 데스크탑 같은 런처. Nexus 계정으로 로그인 → 앱 설치·업데이트·실행. 버전: `hub/version.py`
-- **VectorFlow** (`vectorflow_main.py`, `vectorflow/`): 초보자용 구조 · 진동 · 열 · 유동 해석 앱. 버전: `vectorflow/version.py`
-  - 해석 엔진 `vectorflow/fem/` (numpy · scipy · pyamg, 2차 사면체), 모델 · 메시 `vectorflow/geometry.py` (gmsh: STEP · IGES · STL)
-  - 화면 `vectorflow/ui/` (PySide6 + PyVista/VTK), 재질 물성표 `vectorflow/data/materials.json`, 손계산 `vectorflow/checks.py`
-  - 추가 패키지 `requirements-vectorflow.txt`, 빌드 `VectorFlow.spec`(폴더 빌드) → `installer/VectorFlow.iss`, 태그 `vf-v*`
-  - 개발 실행: `run_vectorflow_dev.bat --dev` (로그인 없이), 검증 테스트: `python -m pytest tests`
-  - 그림 · 아이콘: `python tools/make_vectorflow_art.py`
+- **VectorFlow** (해석 앱)는 별도 저장소 `readystartwed-admin/VectorFlow` 에서 관리한다. 이 저장소에는 Hub 앱 목록 등록(`app/products.py` 의 `VECTORFLOW`)과 카드 그림(`assets/vectorflow.png`, `assets/art_vectorflow.jpg`)만 있다.
 - 앱 목록: `app/products.py` (새 앱을 추가하면 Hub 에 카드가 생김)
 - 디자인: Adobe Spectrum 2 규칙 (`app/theme.py`, `app/ui/spectrum.py`, `app/ui/icons.py`), 아트워크는 `tools/make_art.py` 로 생성
 - Nexus 메인 화면은 포토샵 구성(메뉴 막대 · 도구 막대 · 옵션 막대 · 문서 탭 · 오른쪽 패널 · 작업 표시줄)
