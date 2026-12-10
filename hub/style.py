@@ -32,6 +32,9 @@ def sheet() -> str:
                                    padding:4px 16px; min-height:18px; font-weight:bold; }}
     QPushButton[kind="primary"]:hover {{ background:{k['acc_hover']}; }}
     QPushButton[kind="primary"][small="false"] {{ border-radius:16px; padding:7px 22px; font-size:10pt; }}
+    QPushButton[kind="primary"]:disabled {{ background:{k['chip']}; color:{k['sub']}; }}
+    QPushButton[kind="outline"][small="false"] {{ border-radius:16px; padding:5px 20px; font-size:10pt;
+                                                  border-width:2px; }}
     QPushButton[kind="dark"] {{ background:{k['ink']}; color:{k['stage']}; border:none; border-radius:16px;
                                 padding:7px 20px; font-weight:bold; }}
     QPushButton[kind="white"] {{ background:white; color:#131313; border:none; border-radius:14px;
