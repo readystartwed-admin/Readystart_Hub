@@ -276,9 +276,15 @@ class DetailPage(QWidget):
         # 오른쪽 -----------------------------------------------------------
         right = QVBoxLayout()
         right.setSpacing(16)
-        hero = ArtThumb(DETAIL_BANNER.get(p.id, p.hero_art or p.art), radius=12, fy=0.4)
-        hero.setMinimumHeight(240)
-        hero.setMaximumHeight(300)
+        # 가로 배너(1200 x 350)는 높이를 폭에 맞춰 그림 전체(오른쪽 아래 READYSTART 로고 포함)가 보이게
+        name = DETAIL_BANNER.get(p.id)
+        if name:
+            hero = ArtThumb(name, radius=12, fy=0.5, ratio=350 / 1200)
+            hero.setFixedHeight(220)
+        else:
+            hero = ArtThumb(p.hero_art or p.art, radius=12, fy=0.4)
+            hero.setMinimumHeight(240)
+            hero.setMaximumHeight(300)
         right.addWidget(hero)
         if info:
             right.addSpacing(8)
