@@ -1,7 +1,7 @@
 """Readystart Hub 메인 창 (Creative Cloud 데스크탑 구성).
 
 위: 메뉴 · 통합 검색 · 도움말 · 알림 · 사용자
-왼쪽: 홈 / 앱 / 업데이트 / (회원) / 설정
+왼쪽: 홈 / 앱 / 업데이트 / 설계사무소(빨간색, 3D 사무소를 별도 창으로) / (회원) / 설정
 홈: 빠른 실행 줄 + 탭(추천 항목 / 앱별) + 최근 파일
 앱: 이 기기에 설치됨 / 추천 앱 → 제품 세부 정보
 처음 실행하면 환영 창과 안내 말풍선이 나온다.
@@ -81,6 +81,21 @@ PAGES = ["home", "apps", "updates", "settings", "members", "detail"]
 RAIL = {"home": 0, "apps": 1, "updates": 2, "settings": 3, "members": 4, "detail": 1}
 
 
+class HubRail(NavRail):
+    """Hub 왼쪽 메뉴. '설계사무소' 버튼은 빨간색으로 그린다 (선택 상태 없이 누르면 창이 열림)."""
+    red: QToolButton | None = None
+
+    def restyle(self):
+        super().restyle()
+        b = self.red
+        if b is None:
+            return
+        col = theme.tokens["neg"]
+        b.setIcon(icons.icon(b.property("icon_name"), col, 22))
+        b.setStyleSheet(f"QToolButton#railbtn {{ color:{col}; font-weight:bold; }}"
+                        f"QToolButton#railbtn:hover {{ color:{col}; }}")
+
+
 class HubWindow(QMainWindow):
     logout_requested = Signal()
     jobs_tick = Signal(str)        # 진행률이 바뀜 (product id)
@@ -117,18 +132,26 @@ class HubWindow(QMainWindow):
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
-        self.rail = NavRail(72)
+        self.rail = HubRail(72)
         self.rail.setObjectName("hubrail")
         self.rail.add("home", "홈")
         self.rail.add("apps", "앱")
         self.upd_btn = self.rail.add("update", "업데이트")
         self.rail.add("gear", "설정", bottom=True)
         self.members = None
+        self.office_btn = None
         if getattr(user, "is_admin", False):    # 관리자: 회원 승인 · 앱별 사용 권한
             from app.ui.members import MembersTab
             self.members = MembersTab(accounts, user)
             self.members_btn = self.rail.add("people", "회원", bottom=True)
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
+        # 업데이트 바로 아래. 버튼 번호(RAIL)가 바뀌지 않게 맨 나중에 추가한다 (위쪽 버튼은 추가한 순서대로 쌓임).
+        self.office_btn = self.rail.add("building", "설계사무소")
+        self.office_btn.setCheckable(False)
+        self.office_btn.setToolTip("READYSTART 3D 설계사무소를 별도 창으로 엽니다")
+        self.office_btn.clicked.connect(self.open_office)
+        self.rail.red = self.office_btn
+        self.rail.restyle()
         body.addWidget(self.rail)
         self.stack = QStackedWidget(objectName="stage")
         self.home = HomePage(self)
@@ -259,6 +282,8 @@ class HubWindow(QMainWindow):
         self._fill_settings()
 
     def _rail_clicked(self, i):
+        if self.office_btn is not None and i == self.rail.items.index(self.office_btn):
+            return                              # 설계사무소는 open_office 가 처리 (화면 전환 없음)
         name = {v: k for k, v in RAIL.items() if k != "detail"}.get(i, "home")
         self.go(name)
 
@@ -516,6 +541,18 @@ class HubWindow(QMainWindow):
                                ("릴리스 페이지", lambda: webbrowser.open(f"https://github.com/{REPO}/releases"))])
         pnl.setAttribute(Qt.WA_DeleteOnClose)
         pnl.popup_under(self.b_help)
+
+    def open_office(self):
+        from .office import open_office
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            err = open_office()
+        finally:
+            QApplication.restoreOverrideCursor()
+        if err:
+            self.toast(err, error=True)
+        else:
+            self.toast("설계사무소를 여는 중입니다…")
 
     def open_account(self):
         self.avatar.click()
