@@ -6,6 +6,7 @@ Creative Cloud 데스크탑 같은 런처. Nexus 계정으로 로그인 → 앱 
 - **Nexus** (업무 통합 관리 프로그램) 는 별도 저장소 `readystartwed-admin/Nexus` 로 옮겼다.
 - **VectorFlow** (해석 앱) 는 별도 저장소 `readystartwed-admin/VectorFlow` 에서 관리한다. 이 저장소에는 Hub 앱 목록 등록(`app/products.py` 의 `VECTORFLOW`)과 카드 그림(`assets/vectorflow.png`, `assets/art_vectorflow.jpg`)만 있다. VectorFlow 는 이 저장소를 서브모듈로 불러 `app/` 공용 코드를 쓰므로, 공용 코드를 바꾸면 VectorFlow 도 확인할 것.
 - `app/` 에 남은 파일은 Hub 가 쓰는 Nexus 와의 공용 코드다 (로그인·회원 `auth*.py`·`cloud*.py`·`session.py`, 앱 목록 `products.py`, 업데이트 `updates.py`, 디자인 `theme.py`·`ui/`, 로컬 계정용 `db.py`). Nexus 저장소에도 같은 파일이 있으니 바꾸면 양쪽을 맞출 것.
+- **설계사무소**: 왼쪽 메뉴의 빨간 '설계사무소' → `office/readystart-3d-office.html` 을 별도 창으로 연다 (`hub/office.py`: 127.0.0.1:47815 작은 서버 + Edge 앱 모드). 사무소 화면을 바꾸면 `office/` 폴더 파일을 교체. 내장 GLB 는 `office/models/<id>.json` (base64)
 - 앱 목록: `app/products.py` (새 앱을 추가하면 Hub 에 카드가 생김)
 - 디자인: Adobe Spectrum 2 규칙 (`app/theme.py`, `app/ui/spectrum.py`, `app/ui/icons.py`), 아트워크는 `tools/make_art.py` 로 생성
 - 글꼴: `assets/fonts` 의 Source Sans 3 (SIL Open Font License, `OFL-SourceSans3.md`)
