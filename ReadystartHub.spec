@@ -1,5 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller 빌드 설정:  pyinstaller --noconfirm ReadystartHub.spec
+# Windows → dist/ReadystartHub.exe (한 파일),  Mac → dist/Readystart Hub.app (tools/build_mac.sh 가 dmg 로 묶음)
+import sys
 a = Analysis(
     ['hub_main.py'],
     pathex=[],
@@ -17,10 +19,39 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-exe = EXE(
-    pyz, a.scripts, a.binaries, a.datas, [],
-    name='ReadystartHub',
-    icon='assets/hub.ico',
-    console=False,
-    upx=False,
-)
+if sys.platform == 'darwin':
+    # Mac: 'Readystart Hub.app' (onedir + BUNDLE). 서명 없이 배포 → PyInstaller 가 ad-hoc 서명만 해 둔다.
+    import re
+    VERSION = re.search(r'VERSION = "([^"]+)"', open('hub/version.py', encoding='utf-8').read()).group(1)
+    exe = EXE(
+        pyz, a.scripts, [],
+        exclude_binaries=True,
+        name='ReadystartHub',
+        console=False,
+        upx=False,
+        target_arch=None,
+    )
+    coll = COLLECT(exe, a.binaries, a.datas, name='ReadystartHub', upx=False)
+    app = BUNDLE(
+        coll,
+        name='Readystart Hub.app',
+        icon='assets/hub.icns',
+        bundle_identifier='com.readystart.hub',
+        version=VERSION,
+        info_plist={
+            'CFBundleDisplayName': 'Readystart Hub',
+            'CFBundleShortVersionString': VERSION,
+            'CFBundleVersion': VERSION,
+            'LSMinimumSystemVersion': '12.0',
+            'NSHighResolutionCapable': True,
+            'NSRequiresAquaSystemAppearance': False,
+        },
+    )
+else:
+    exe = EXE(
+        pyz, a.scripts, a.binaries, a.datas, [],
+        name='ReadystartHub',
+        icon='assets/hub.ico',
+        console=False,
+        upx=False,
+    )

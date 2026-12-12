@@ -81,7 +81,12 @@ class Job(QObject):
         self.changed.emit()
         import os
         self.log = os.path.join(updates.download_dir(), f"setup_{self.product.id}.log")
-        self._run([path, *updates.setup_args(log=self.log)])
+        try:
+            cmd = updates.install_cmd(self.product, path, self.log)   # Windows: Setup.exe / Mac: dmg → .app 복사
+        except OSError as e:
+            self._end(False, f"설치를 준비하지 못했습니다. ({e})")
+            return
+        self._run(cmd)
 
     def _run(self, cmd):
         self.changed.emit()

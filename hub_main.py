@@ -1,6 +1,7 @@
 """Readystart Hub 실행: 로딩 화면 → 로그인 → Hub (로그아웃하면 다시 로그인).
 
 명령줄:  ReadystartHub.exe --install nexus   (로그인 후 바로 Nexus 설치/업데이트)
+Mac:     open -a "Readystart Hub" --args --install nexus
 """
 import sys
 
@@ -105,6 +106,8 @@ def main():
     qapp.setStyle("Fusion")
     if sys.platform.startswith("win"):
         qapp.setFont(QFont("맑은 고딕", 9))
+    elif sys.platform == "darwin":
+        qapp.setFont(QFont("Apple SD Gothic Neo", 13))
     qapp.setWindowIcon(QIcon(resource("assets/hub.png")))
     ctl = HubApp(qapp, auto)  # noqa: F841
     sys.exit(qapp.exec())

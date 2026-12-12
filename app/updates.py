@@ -3,6 +3,13 @@
 - 최신 버전: GitHub Release 목록에서 앱의 태그(v… / hub-v…) 중 가장 높은 버전
 - 설치 여부/버전: Windows 레지스트리의 Inno Setup 제거 정보(DisplayVersion, InstallLocation)
 - 설치: Setup.exe 를 조용히(/VERYSILENT) 실행 → 화면은 Hub/Nexus 가 직접 보여 줌
+
+Mac (서명 없는 무료 배포):
+- 설치 파일: 같은 Release 에 올라간 {앱}_Mac_v{버전}.dmg (Intel Mac 은 {앱}_Mac_Intel_v{버전}.dmg 가 있으면 그것)
+  예) ReadystartHub_Mac_v2.2.0.dmg, Nexus_Mac_v0.14.0.dmg, VectorFlow_Mac_v1.0.0.dmg
+- dmg 안에는 '{앱 이름}.app' 하나 (예: Nexus.app, VectorFlow.app, Readystart Hub.app)
+- 설치 = dmg 를 열어 .app 을 /응용 프로그램(쓸 수 없으면 ~/Applications)에 복사, 버전 = Info.plist 의 CFBundleShortVersionString
+- Hub 가 받은 파일에는 '인터넷에서 받음' 표시(quarantine)를 지워서 Gatekeeper 경고 없이 바로 열린다.
 """
 from __future__ import annotations
 
@@ -22,6 +29,7 @@ from .fx import _ssl_context
 from .products import FALLBACK_REPOS, RELEASE_REPO, Product
 
 IS_WIN = sys.platform.startswith("win")
+IS_MAC = sys.platform == "darwin"
 UA = {"User-Agent": "ReadystartHub", "Accept": "application/vnd.github+json"}
 
 
@@ -89,8 +97,7 @@ def latest(product: Product, refresh=True) -> Release | None:
         m = pat.match(r.get("tag_name", ""))
         if not m:
             continue
-        asset = next((a for a in r.get("assets", []) if a["name"].startswith(product.asset)
-                      and a["name"].lower().endswith(".exe")), None)
+        asset = _pick_asset(product, r.get("assets", []))
         if not asset:
             continue
         rel = Release(product, m.group(1), r["tag_name"], asset["browser_download_url"], asset.get("size", 0),
@@ -98,6 +105,25 @@ def latest(product: Product, refresh=True) -> Release | None:
         if best is None or parse_ver(rel.version) > parse_ver(best.version):
             best = rel
     return best
+
+
+def mac_assets(product: Product) -> list[str]:
+    """Mac 설치 파일 이름 앞부분 (먼저 찾는 순서). Nexus_Setup_v → Nexus_Mac_v / Nexus_Mac_Intel_v"""
+    base = product.asset.replace("_Setup_v", "_Mac_v")
+    intel = product.asset.replace("_Setup_v", "_Mac_Intel_v")
+    import platform
+    return [intel, base] if platform.machine() == "x86_64" else [base]
+
+
+def _pick_asset(product: Product, assets: list) -> dict | None:
+    if IS_MAC:
+        for pre in mac_assets(product):
+            a = next((a for a in assets if a["name"].startswith(pre) and a["name"].lower().endswith(".dmg")), None)
+            if a:
+                return a
+        return None
+    return next((a for a in assets if a["name"].startswith(product.asset)
+                 and a["name"].lower().endswith(".exe")), None)
 
 
 def _clean_notes(body: str) -> str:
@@ -112,6 +138,8 @@ def _uninstall_key(product: Product) -> str:
 
 def installed(product: Product) -> dict | None:
     """{'version':..., 'dir':..., 'uninstall':...} 또는 None."""
+    if IS_MAC and not os.environ.get("NEXUS_FAKE_INSTALLED"):
+        return _mac_installed(product)
     if not IS_WIN:
         return _fake_installed(product)
     import winreg
@@ -131,6 +159,100 @@ def installed(product: Product) -> dict | None:
         except OSError:
             continue
     return None
+
+
+# Mac (/Applications 의 .app) --------------------------------------------------
+def mac_app_name(product: Product) -> str:
+    return f"{product.name}.app"
+
+
+def mac_app_dirs() -> list[str]:
+    return ["/Applications", os.path.expanduser("~/Applications")]
+
+
+def mac_install_dir() -> str:
+    """새로 설치할 위치: /Applications 에 쓸 수 있으면(관리자 계정은 보통 가능) 그곳, 아니면 ~/Applications."""
+    if os.access("/Applications", os.W_OK):
+        return "/Applications"
+    d = os.path.expanduser("~/Applications")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _mac_installed(product: Product) -> dict | None:
+    import plistlib
+    for d in mac_app_dirs():
+        app = os.path.join(d, mac_app_name(product))
+        try:
+            with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
+                info = plistlib.load(f)
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            continue
+        ver = str(info.get("CFBundleShortVersionString") or info.get("CFBundleVersion") or "")
+        return {"version": ver, "dir": d, "exe": app, "uninstall": app}
+    return None
+
+
+def mac_bundle() -> str | None:
+    """지금 실행 중인 앱의 .app 경로 (PyInstaller 로 만든 Mac 앱일 때)."""
+    exe = os.path.realpath(sys.executable)
+    parts = exe.split(os.sep)
+    for i in range(len(parts) - 1, 0, -1):
+        if parts[i].endswith(".app"):
+            return os.sep.join(parts[:i + 1])
+    return None
+
+
+def mac_install_script(dmg: str, product: Product, dest_dir: str, relaunch_after_pid: int | None = None,
+                       app_name: str | None = None) -> str:
+    """dmg 를 열어 .app 을 dest_dir 로 복사하는 bash 스크립트.
+
+    - 실행 중이면 먼저 닫는다(relaunch_after_pid 이면 그 프로세스가 끝나기를 기다린 뒤 진행 → 끝나면 다시 연다)
+    - 복사한 앱에서 quarantine 표시를 지워 Gatekeeper 경고 없이 열리게 한다
+    """
+    import shlex
+    name = app_name or mac_app_name(product)
+    q = shlex.quote
+    lines = [
+        "set -u",
+        f"DMG={q(dmg)}; NAME={q(name)}; DEST={q(dest_dir)}",
+        'MNT=$(mktemp -d /tmp/readystart_mnt.XXXXXX)',
+        'cleanup() { hdiutil detach "$MNT" -quiet -force >/dev/null 2>&1; rmdir "$MNT" 2>/dev/null; '
+        # 다시 열기 모드: 성공하든 실패하든 앱을 다시 연다 (실패하면 예전 버전이 그대로 열림)
+        + ('[ -d "$DEST/$NAME" ] && open "$DEST/$NAME"; }' if relaunch_after_pid else '}'),
+        "trap cleanup EXIT",
+    ]
+    if relaunch_after_pid:
+        lines.append(f"while kill -0 {int(relaunch_after_pid)} 2>/dev/null; do sleep 0.3; done")
+    else:   # 실행 중인 앱 닫기
+        lines += ['pkill -f "/$NAME/Contents/MacOS/" 2>/dev/null', "sleep 1",
+                  'pkill -9 -f "/$NAME/Contents/MacOS/" 2>/dev/null']
+    lines += [
+        'hdiutil attach "$DMG" -nobrowse -noautoopen -readonly -mountpoint "$MNT" -quiet '
+        '|| { echo "error: 설치 파일(dmg)을 열 수 없습니다"; exit 3; }',
+        'SRC="$MNT/$NAME"',
+        '[ -d "$SRC" ] || SRC=$(find "$MNT" -maxdepth 1 -name "*.app" | head -n 1)',
+        '[ -d "$SRC" ] || { echo "error: 설치 파일 안에 앱이 없습니다"; exit 4; }',
+        'mkdir -p "$DEST" || exit 5',
+        'TMP="$DEST/.$NAME.new"; rm -rf "$TMP"',
+        'ditto "$SRC" "$TMP" || { rm -rf "$TMP"; echo "error: 앱을 복사하지 못했습니다 (쓰기 권한 확인)"; exit 5; }',
+        'xattr -dr com.apple.quarantine "$TMP" 2>/dev/null',
+        'rm -rf "$DEST/$NAME" && mv "$TMP" "$DEST/$NAME" || { echo "error: 예전 앱을 바꾸지 못했습니다"; exit 5; }',
+    ]
+    lines.append("exit 0")
+    return "\n".join(lines) + "\n"
+
+
+def install_cmd(product: Product, path: str, log: str) -> list[str]:
+    """받은 설치 파일로 설치하는 명령 (Windows: Setup.exe 조용히 / Mac: dmg 에서 .app 복사)."""
+    if IS_MAC:
+        inst = installed(product)
+        dest = inst["dir"] if inst and inst.get("dir") else mac_install_dir()
+        script = os.path.join(download_dir(), f"install_{product.id}.sh")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(mac_install_script(path, product, dest))
+        return ["/bin/bash", "-c", 'bash "$0" > "$1" 2>&1', script, log]
+    return [path, *setup_args(log=log)]
 
 
 def _fake_installed(product: Product):
@@ -160,6 +282,9 @@ def launch(product: Product, args: list[str] | None = None) -> bool:
     info = installed(product)
     if not info or not info["exe"]:
         return False
+    if IS_MAC:
+        cmd = ["open", info["exe"]] + (["--args", *args] if args else [])
+        return subprocess.run(cmd, capture_output=True, timeout=20).returncode == 0
     subprocess.Popen([info["exe"], *(args or [])], cwd=info["dir"], close_fds=True, env=clean_env(),
                      creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
     return True
@@ -175,7 +300,13 @@ def setup_args(relaunch=False, silent=True, log: str | None = None) -> list[str]
 
 
 def is_running(product: Product) -> bool:
-    """앱이 지금 실행 중인지 (Windows 작업 관리자 목록에서 확인)."""
+    """앱이 지금 실행 중인지 (Windows 작업 관리자 목록 / Mac pgrep 으로 확인)."""
+    if IS_MAC:
+        try:
+            return subprocess.run(["pgrep", "-f", f"/{mac_app_name(product)}/Contents/MacOS/"],
+                                  capture_output=True, timeout=8).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
     if not IS_WIN:
         return False
     try:
@@ -198,12 +329,20 @@ def setup_error(code: int, log: str | None) -> str:
         7: "설치 준비 단계에서 계속할 수 없었습니다.",
     }
     msg = reasons.get(code, "설치에 실패했습니다.")
+    if IS_MAC:
+        msg = {3: "설치 파일(dmg)을 열 수 없습니다.", 4: "설치 파일 안에 앱이 없습니다.",
+               5: "앱을 응용 프로그램 폴더에 복사하지 못했습니다. 앱이 실행 중이면 닫고 다시 시도해 주세요."}.get(code, msg)
     detail = ""
     try:
         with open(log, encoding="utf-8", errors="replace") as f:
             lines = [l.strip() for l in f if l.strip()]
         for l in reversed(lines):
             low = l.lower()
+            if IS_MAC:
+                if low.startswith("error:"):
+                    detail = "" if l[6:].strip() in msg else l[6:].strip()[:160]
+                    break
+                continue
             if "failed" in low or "error" in low or "aborted" in low:
                 detail = l.split(" ", 2)[-1][:160]
                 break
@@ -216,6 +355,8 @@ def uninstall_cmd(product: Product) -> list[str] | None:
     info = installed(product)
     if not info or not info["uninstall"]:
         return None
+    if IS_MAC:   # .app 을 지운다 (사용자 데이터 폴더는 그대로)
+        return ["/bin/rm", "-rf", info["exe"]]
     s = info["uninstall"]
     m = re.match(r'^"([^"]+)"\s*(.*)$', s)
     exe, rest = (m.group(1), m.group(2)) if m else (s, "")

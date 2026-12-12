@@ -5,7 +5,12 @@ app/products.py 는 Nexus 저장소와 같이 쓰는 파일이라 건드리지 �
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
+
+IS_MAC = sys.platform == "darwin"
+OS_NAME = "Mac" if IS_MAC else "Windows"
+PLATFORM = "macOS 12 이상 (Apple 실리콘 · Intel)" if IS_MAC else "Windows 10 / 11 (64비트)"
 
 
 @dataclass(frozen=True)
@@ -15,7 +20,7 @@ class Info:
     learn: list[tuple[str, str, str]]           # 학습 카드: (제목, 보조 글, 그림)
     banner: tuple[str, str, str]                # 추천 배너: (문구, 버튼, 그림)
     languages: str = "한국어"
-    platform: str = "Windows 10 / 11 (64비트)"
+    platform: str = PLATFORM
     quick: list[tuple[str, str]] = field(default_factory=list)   # 빠른 작업: (아이콘, 이름)
 
 

@@ -105,11 +105,40 @@ class UpdateDialog(QDialog):
         self.head.setText("설치를 시작합니다")
         self.state.setText(f"{self.rel.product.name}이(가) 잠시 닫혔다가 새 버전으로 다시 열립니다.")
         QApplication.processEvents()
-        subprocess.Popen([path, *updates.setup_args(relaunch=True, silent=False)], close_fds=True,
-                         env=updates.clean_env())
+        if updates.IS_MAC:
+            if not self._mac_install(path):
+                return
+        else:
+            subprocess.Popen([path, *updates.setup_args(relaunch=True, silent=False)], close_fds=True,
+                             env=updates.clean_env())
         app = QApplication.instance()
         app.closeAllWindows()
         app.quit()
+
+    def _mac_install(self, path) -> bool:
+        """Mac: 이 앱이 닫히면 dmg 의 새 .app 으로 바꾸고 다시 여는 스크립트를 따로 띄운다."""
+        import os
+        pr = self.rel.product
+        bundle = updates.mac_bundle() if pr.id == "hub" else None
+        inst = None if bundle else updates.installed(pr)
+        dest = os.path.dirname(bundle) if bundle else (inst["dir"] if inst else updates.mac_install_dir())
+        if not os.access(dest, os.W_OK):
+            self._failed(f"{dest} 폴더에 쓸 수 없습니다. Finder 에서 새 버전 dmg 를 열어 직접 옮겨 주세요.\n{path}")
+            return False
+        script = os.path.join(updates.download_dir(), f"update_{pr.id}.sh")
+        try:
+            with open(script, "w", encoding="utf-8") as f:
+                f.write(updates.mac_install_script(path, pr, dest, relaunch_after_pid=os.getpid(),
+                                                   app_name=os.path.basename(bundle) if bundle else None))
+            log = os.path.join(updates.download_dir(), f"update_{pr.id}.log")
+            with open(log, "w") as out:
+                subprocess.Popen(["/bin/bash", script], stdout=out, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, start_new_session=True, close_fds=True,
+                                 env=updates.clean_env())
+        except OSError as e:
+            self._failed(f"업데이트를 시작하지 못했습니다. ({e})")
+            return False
+        return True
 
     def reject(self):
         if self.dl and self.dl.isRunning():

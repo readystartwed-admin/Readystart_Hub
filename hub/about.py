@@ -74,7 +74,7 @@ class AboutPanel(QWidget):
         items += [("계정 · 로그인 (온라인 회원)", VERSION),
                   ("Python", platform.python_version()),
                   ("Qt for Python (PySide6)", PYSIDE_VERSION),
-                  ("Windows" if sys.platform.startswith("win") else platform.system(), platform.release())]
+                  _os_row()]
         for label, value in items:
             r = QLabel(f"{label}&nbsp;&nbsp;<span style='color:{k['sub']}'>{value}</span>")
             r.setStyleSheet(f"color:{k['ink']};background:transparent;font-size:10pt;")
@@ -145,3 +145,11 @@ class AboutPanel(QWidget):
         p.fillPath(path, QColor(self.k["card"]))
         p.setPen(QColor(self.k["line"]))
         p.drawPath(path)
+
+
+def _os_row() -> tuple[str, str]:
+    if sys.platform.startswith("win"):
+        return "Windows", platform.release()
+    if sys.platform == "darwin":
+        return "macOS", f"{platform.mac_ver()[0]} ({platform.machine()})"
+    return platform.system(), platform.release()

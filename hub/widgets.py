@@ -325,6 +325,9 @@ class AppCard(Card):
                 status = f"설치됨 · v{inst['version']}"
         elif st == "none":
             text_, act = "설치", "install"
+        elif st == "nomac":
+            status = "Mac 버전 준비 중"
+            text_, act = "준비 중", ""
         else:
             status = "서버에 연결할 수 없음"
             text_, act = "설치", ""
