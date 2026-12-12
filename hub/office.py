@@ -91,6 +91,13 @@ def _find_browser() -> str | None:
         p = shutil.which(n)
         if p:
             return p
+    if sys.platform == "darwin":
+        for app in ("Google Chrome", "Microsoft Edge"):
+            for base in ("/Applications", os.path.expanduser("~/Applications")):
+                p = os.path.join(base, f"{app}.app", "Contents", "MacOS", app)
+                if os.path.isfile(p):
+                    return p
+        return None     # Safari 는 앱 모드가 없어서 기본 브라우저로 연다
     roots = [os.environ.get(k, "") for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
     rels = (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe")
     for rel in rels:

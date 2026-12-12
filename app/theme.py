@@ -45,8 +45,9 @@ tokens = TOKENS_DARK
 dark_mode = True
 
 IS_WIN = sys.platform.startswith("win")
-UI_FONT = "맑은 고딕" if IS_WIN else "Noto Sans CJK KR"
-LATIN_FONT = "Segoe UI" if IS_WIN else "DejaVu Sans"
+IS_MAC = sys.platform == "darwin"
+UI_FONT = "맑은 고딕" if IS_WIN else ("Apple SD Gothic Neo" if IS_MAC else "Noto Sans CJK KR")
+LATIN_FONT = "Segoe UI" if IS_WIN else ("Helvetica Neue" if IS_MAC else "DejaVu Sans")
 # Adobe 앱 글꼴(Adobe Clean)과 가장 닮은 무료 글꼴 Source Sans 3 (SIL OFL, assets/fonts)
 BRAND_FONT = LATIN_FONT
 _fonts_loaded = False

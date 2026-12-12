@@ -60,14 +60,17 @@ class Model:
             self.installed[p.id] = updates.installed(p)
 
     def state(self, p: Product) -> str:
-        """none / installed / update / busy / offline"""
+        """none / installed / update / busy / offline / nomac"""
         if p.id in self.jobs:
             return "busy"
         inst = self.installed.get(p.id)
         rel = self.latest.get(p.id)
         if inst:
             return "update" if rel and updates.is_newer(rel.version, inst["version"]) else "installed"
-        return "none" if rel else "offline"
+        if rel:
+            return "none"
+        # Mac: 서버는 연결됐는데 Mac 설치 파일(dmg)이 아직 없는 앱
+        return "nomac" if updates.IS_MAC and not self.error and p.id in self.latest else "offline"
 
     def updatable(self) -> list[Product]:
         return [p for p in APPS if self.state(p) == "update"]
@@ -564,6 +567,8 @@ class HubWindow(QMainWindow):
         try:
             if sys.platform.startswith("win"):
                 os.startfile(path)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", path])
             else:
                 subprocess.Popen(["xdg-open", path])
         except OSError as e:

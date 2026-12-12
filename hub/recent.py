@@ -1,4 +1,4 @@
-"""'최근 파일' 패널용: Windows 최근 문서 목록에서 업무 파일(엑셀 · PDF · 도면 등)만 골라 온다."""
+"""'최근 파일' 패널용: Windows 최근 문서 목록(Mac 은 Spotlight)에서 업무 파일(엑셀 · PDF · 도면 등)만 골라 온다."""
 from __future__ import annotations
 
 import os
@@ -64,6 +64,8 @@ def recent_files(limit=12) -> list[RecentFile]:
             f = _make(n[:-4], full, mt)
             if f:
                 out.append(f)
+    elif sys.platform == "darwin" and not os.environ.get("NEXUS_FAKE_RECENT"):
+        out = _mac_recent()
     else:   # 개발용 (Windows 아님): NEXUS_FAKE_RECENT="견적서.xlsx,도면.dwg"
         now = time.time()
         for i, n in enumerate(x for x in os.environ.get("NEXUS_FAKE_RECENT", "").split(",") if x):
@@ -72,6 +74,36 @@ def recent_files(limit=12) -> list[RecentFile]:
                 out.append(f)
     out.sort(key=lambda f: f.mtime, reverse=True)
     return out[:limit]
+
+
+_MAC_CACHE: tuple[float, list] = (0.0, [])
+
+
+def _mac_recent(days=30) -> list[RecentFile]:
+    """Mac: Spotlight(mdfind)로 최근 30일 안에 연 업무 파일을 찾는다 (1분 동안 결과를 재사용)."""
+    global _MAC_CACHE
+    if time.time() - _MAC_CACHE[0] < 60:
+        return list(_MAC_CACHE[1])
+    import subprocess
+    exts = " || ".join(f'kMDItemFSName == "*{e}"c' for e in KINDS)
+    q = f"kMDItemLastUsedDate >= $time.today(-{days}) && ({exts})"
+    try:
+        res = subprocess.run(["mdfind", "-onlyin", os.path.expanduser("~"), q], capture_output=True, text=True,
+                             timeout=4).stdout
+    except (OSError, subprocess.SubprocessError):
+        res = ""
+    out = []
+    for full in res.splitlines()[:300]:
+        try:
+            mt = os.path.getatime(full)
+            mt = max(mt, os.path.getmtime(full))
+        except OSError:
+            continue
+        f = _make(os.path.basename(full), full, mt)
+        if f:
+            out.append(f)
+    _MAC_CACHE = (time.time(), out)
+    return list(out)
 
 
 def documents_dir() -> str:

@@ -1,6 +1,7 @@
 """Readystart Hub 실행: 로딩 화면 → 로그인 → Hub (로그아웃하면 다시 로그인).
 
 명령줄:  ReadystartHub.exe --install nexus   (로그인 후 바로 Nexus 설치/업데이트)
+Mac:     open -a "Readystart Hub" --args --install nexus
 """
 import sys
 
@@ -96,6 +97,10 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ReadyStart.ReadystartHub")
         except Exception:
             pass
+    if sys.platform == "darwin":
+        # Mac 은 글꼴 크기(pt)를 72dpi 로 계산해서 Windows(96dpi) 기준으로 맞춘 화면 글자가 작게 보인다 → 96 으로 맞춤
+        import os
+        os.environ.setdefault("QT_FONT_DPI", "96")
     auto = None
     if "--install" in sys.argv:
         i = sys.argv.index("--install")
@@ -105,6 +110,8 @@ def main():
     qapp.setStyle("Fusion")
     if sys.platform.startswith("win"):
         qapp.setFont(QFont("맑은 고딕", 9))
+    elif sys.platform == "darwin":
+        qapp.setFont(QFont("Apple SD Gothic Neo", 9))
     qapp.setWindowIcon(QIcon(resource("assets/hub.png")))
     ctl = HubApp(qapp, auto)  # noqa: F841
     sys.exit(qapp.exec())

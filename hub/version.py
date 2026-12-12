@@ -1,7 +1,13 @@
 """Readystart Hub 버전과 업데이트 내역. 수정할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 추가한다."""
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 CHANGELOG = [
+    ("2.2.0", "2026-12-12", [
+        "Mac 버전 추가 (Apple 실리콘 · Intel, 무료 배포): ReadystartHub_Mac_v….dmg",
+        "Mac 에서 연동 앱(Nexus · VectorFlow 등)을 Mac 버전이 나오는 대로 설치 · 업데이트 · 실행 · 제거",
+        "Mac 버전이 아직 없는 앱은 'Mac 버전 준비 중' 으로 표시",
+        "Mac 에서 최근 파일(Spotlight), 설계사무소(Chrome · Edge 앱 창), Mac 글꼴 사용",
+    ]),
     ("2.1.0", "2026-12-12", [
         "왼쪽 메뉴 '업데이트' 아래에 빨간색 '설계사무소' 추가 (누르면 READYSTART 3D 설계사무소가 별도 창으로 열림)",
     ]),
