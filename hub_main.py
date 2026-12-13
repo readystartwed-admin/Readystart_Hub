@@ -115,6 +115,10 @@ def main():
     elif sys.platform == "darwin":
         qapp.setFont(QFont("Apple SD Gothic Neo", 9))
     qapp.setWindowIcon(QIcon(resource("assets/hub.png")))
+    if "--office-smoke-hub" in sys.argv:        # CI 확인용: 실제 Hub 창에서 설계사무소 버튼 눌러 보기
+        from hub.office import smoke_hub
+        i = sys.argv.index("--office-smoke-hub")
+        sys.exit(smoke_hub(sys.argv[i + 1] if i + 1 < len(sys.argv) else "office_smoke_hub.png"))
     if "--office-smoke" in sys.argv:            # CI 확인용: 설계사무소 화면만 띄워 보고 종료
         from hub.office import smoke
         i = sys.argv.index("--office-smoke")

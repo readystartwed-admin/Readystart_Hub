@@ -311,3 +311,102 @@ def smoke(out_png: str) -> int:
     QTimer.singleShot(20000, check)
     QTimer.singleShot(60000, lambda: (print("office-smoke: timeout"), app.exit(1)))
     return app.exec()
+
+
+def smoke_hub(out_png: str) -> int:
+    """CI 확인용 (ReadystartHub.exe --office-smoke-hub 결과.png): 실제 Hub 창(가짜 로그인)을 띄워
+    왼쪽 '설계사무소' 버튼을 눌렀을 때 화면이 사무소로 바뀌는지 확인하고, 화면을 찍어 로그에 남긴다."""
+    import base64
+    import traceback
+    from types import SimpleNamespace
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QTimer
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    logf = out_png + ".log"
+
+    def log(*a):
+        with open(logf, "a", encoding="utf-8") as f:
+            f.write(" ".join(str(x) for x in a) + "\n")
+
+    def hook(t, v, tb):
+        log("EXCEPTION", "".join(traceback.format_exception(t, v, tb)).replace("\n", " / "))
+    sys.excepthook = hook
+
+    class Fake:
+        def __getattr__(self, name):
+            return lambda *a, **k: [] if name.startswith(("list", "users", "pending")) else None
+        def can_use(self, *a):
+            return True
+        def count(self):
+            return 1
+    user = SimpleNamespace(id="u1", username="smoke", display="Smoke", role="admin", is_admin=True,
+                           status="active", email="", phone="", dept="")
+    from hub.window import HubWindow, Model
+    m = Model()
+    m.refresh(online=False)
+    try:
+        w = HubWindow(user, Fake(), m)
+    except Exception:
+        log("EXCEPTION window", traceback.format_exc().replace("\n", " / "))
+        return 1
+    w.resize(1400, 860)
+    w.show()
+    w.raise_()
+    w.activateWindow()
+    log("office page:", type(w.office).__name__ if w.office is not None else None)
+    res = {"code": 1}
+
+    def shot(tag):
+        try:
+            pm = w.screen().grabWindow(0).scaledToWidth(900)
+            ba = QByteArray()
+            buf = QBuffer(ba)
+            buf.open(QIODevice.WriteOnly)
+            pm.save(buf, "JPG", 45)
+            pm.save(out_png)
+            b = base64.b64encode(bytes(ba)).decode()
+            log(f"IMG {tag} {len(b)}")
+            for i in range(0, len(b), 3900):
+                log(f"IMGPART {tag} {i // 3900}: {b[i:i + 3900]}")
+        except Exception as e:
+            log("screenshot failed", e)
+
+    def click():
+        log("click office_btn; checkable", w.office_btn.isCheckable())
+        w.office_btn.click()
+        QTimer.singleShot(1500, after_click)
+
+    def after_click():
+        cur = w.stack.currentWidget()
+        log("page:", w.page, "current is office:", cur is w.office, "visible:",
+            w.office.isVisible() if w.office is not None else None,
+            "box:", w.office.box.geometry().getRect() if w.office is not None else None,
+            "web:", (w.office.web.isVisible(), w.office.web.geometry().getRect(), w.office.web.url().toString())
+            if w.office is not None else None)
+        QTimer.singleShot(20000, check)
+
+    def check():
+        if w.office is None:
+            finish()
+            return
+        js = ("[typeof THREE, typeof THREE.FBXLoader, document.querySelectorAll('#roster button').length, "
+              "!!document.querySelector('canvas'), innerWidth, innerHeight].join(',')")
+
+        def got(r):
+            log("js:", r)
+            parts = str(r).split(",")
+            res["code"] = 0 if (w.page == "office" and len(parts) == 6 and parts[1] == "function") else 1
+            finish()
+        w.office.web.runJavaScript(js, got)
+        QTimer.singleShot(8000, finish)
+
+    def finish():
+        if res.get("done"):
+            return
+        res["done"] = True
+        shot("after")
+        app.exit(res["code"])
+
+    QTimer.singleShot(4000, click)
+    QTimer.singleShot(90000, lambda: (log("timeout"), app.exit(1)))
+    return app.exec()
