@@ -65,7 +65,7 @@ jobs:
           Write-Host "::notice title=hub log::$($hubLog.Substring(0, [Math]::Min(3900, $hubLog.Length)))"
           $n = 0
           foreach ($l in $lines) {
-            if ($l -like 'IMGPART*' -and $n -lt 26) {
+            if ($l -like 'IMGPART*' -and $n -lt 27) {
               $kind = @("notice", "warning", "error")[$n % 3]; $n++
               Write-Host "::$kind title=hubshot $n::$l"
             } else { Write-Host $l }

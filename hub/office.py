@@ -232,6 +232,26 @@ def make_page(parent=None):
     from PySide6.QtWebView import QWebView, QWebViewLoadingInfo, QWebViewSettings
     from PySide6.QtWidgets import QLabel, QPushButton, QStackedLayout, QVBoxLayout, QWidget
 
+    class _Holder(QWidget):
+        """웹 화면 자리 (네이티브 창). 크기가 바뀌면 웹 화면도 맞춘다."""
+
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.setAttribute(Qt.WA_NativeWindow, True)
+            self.web = None
+            v = QVBoxLayout(self)
+            self.wait = QLabel("설계사무소를 불러오는 중…", self)
+            self.wait.setAlignment(Qt.AlignCenter)
+            v.addWidget(self.wait)
+
+        def fit(self):
+            if self.web is not None:
+                self.web.setGeometry(0, 0, self.width(), self.height())
+
+        def resizeEvent(self, e):
+            super().resizeEvent(e)
+            self.fit()
+
     class OfficePage(QWidget):
         """처음 열 때 사무소를 불러오고, 다른 메뉴에 갔다 와도 그대로 둔다 (직원들이 계속 움직임).
         불러오는 동안은 '불러오는 중' 화면, 실패하거나 응답이 없으면 이유와 '별도 창으로 열기' 를 보여 준다
@@ -243,10 +263,6 @@ def make_page(parent=None):
             self.loaded = False
             self.ready = False
             self.lay = QStackedLayout(self)
-            # 불러오는 중 화면
-            self.wait = QLabel("설계사무소를 불러오는 중…", self)
-            self.wait.setAlignment(Qt.AlignCenter)
-            self.lay.addWidget(self.wait)
             # 불러오기 실패 화면
             self.err = QWidget(self)
             v = QVBoxLayout(self.err)
@@ -264,23 +280,27 @@ def make_page(parent=None):
             v.addWidget(ext)
             v.addStretch(2)
             self.lay.addWidget(self.err)
+            # 웹 화면 자리. QWebView 는 이 자리(네이티브 창)를 부모로 해서 만든다.
+            # (createWindowContainer 로 붙이면 Windows 에서 웹 화면이 그려지지 않고 이전 화면이 남는 경우가 있었다, v2.3.0)
+            self.box = _Holder(self)
+            self.lay.addWidget(self.box)
             self.web = None
-            self.box = None
             self._timer = QTimer(self, singleShot=True, interval=25000, timeout=self._timeout)
 
         def _make_web(self):
-            """웹 화면(WebView2)은 처음 열 때 만든다 (Hub 시작이 느려지지 않고, 실패해도 Hub 는 그대로)."""
+            """웹 화면(WebView2)은 처음 열 때, 자리가 화면에 보인 뒤에 만든다."""
             if self.web is not None:
                 return
-            self.web = QWebView()
+            self.box.winId()                              # 자리의 네이티브 창을 확실히 만든다
+            self.web = QWebView(self.box.windowHandle())
             st = self.web.settings()
             st.setAttribute(QWebViewSettings.WebAttribute.LocalStorageEnabled, True)
             st.setAttribute(QWebViewSettings.WebAttribute.JavaScriptEnabled, True)
             self.web.loadingChanged.connect(self._loading)
-            self.box = QWidget.createWindowContainer(self.web, self)
-            self.box.setFocusPolicy(Qt.StrongFocus)
-            self.lay.addWidget(self.box)
-            log("office: web view created")
+            self.box.web = self.web
+            self.box.fit()
+            self.web.show()
+            log("office: web view created", self.box.size().toTuple())
 
         def ensure_loaded(self) -> str:
             """처음 보일 때 한 번 불러온다. 실패하면 오류 문구."""
@@ -294,7 +314,7 @@ def make_page(parent=None):
                 return f"설계사무소를 열 수 없습니다: {e}"
             self.loaded = True
             self.ready = False
-            self.lay.setCurrentWidget(self.wait)
+            self.lay.setCurrentWidget(self.box)          # '불러오는 중' 글자는 자리 위에 있다가 웹 화면에 덮인다
             try:
                 self._make_web()
                 self.web.setUrl(QUrl(u))
@@ -459,11 +479,11 @@ def smoke_hub(out_png: str) -> int:
     def shot(tag):
         try:
             g = w.frameGeometry()
-            pm = w.screen().grabWindow(0, g.x(), g.y(), g.width(), g.height()).scaledToWidth(900)
+            pm = w.screen().grabWindow(0, g.x(), g.y(), g.width(), g.height()).scaledToWidth(640)
             ba = QByteArray()
             buf = QBuffer(ba)
             buf.open(QIODevice.WriteOnly)
-            pm.save(buf, "JPG", 45)
+            pm.save(buf, "JPG", 35)
             pm.save(out_png)
             b = base64.b64encode(bytes(ba)).decode()
             log(f"IMG {tag} {len(b)}")
@@ -505,8 +525,10 @@ def smoke_hub(out_png: str) -> int:
         if res.get("done"):
             return
         res["done"] = True
-        shot("after")
-        app.exit(res["code"])
+        shot("open")                               # 1) 사무소가 보여야 함
+        w.go("home")
+        QTimer.singleShot(2500, lambda: (shot("home"), w.office_btn.click(),   # 2) 홈이 보여야 함
+                                         QTimer.singleShot(3000, lambda: (shot("back"), app.exit(res["code"])))))
 
     QTimer.singleShot(4000, click)
     QTimer.singleShot(90000, lambda: (log("timeout"), app.exit(1)))

@@ -1,20 +1,27 @@
-# 임시 실험 (claude/office-tab-fix 브랜치 전용): WebView2 를 Hub 화면에 붙이는 방법 비교
+# 임시 실험 (claude/office-tab-fix 브랜치 전용): 실제 Hub 창(소스 실행)에서 설계사무소 버튼 → 화면 확인
 name: WebView probe
 on:
   push:
     branches: [claude/office-tab-fix]
-    paths: ['tools/webview_probe.py', '.github/workflows/webview-probe.yml']
 jobs:
   probe:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        v: [v1, v1show, v2, v3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install "PySide6-Essentials>=6.12" "PySide6-Addons>=6.12"
-      - run: python tools/webview_probe.py ${{ matrix.v }}
+      - run: python -m pip install -r requirements.txt
+      - name: Hub office tab
+        shell: pwsh
+        run: |
+          $png = Join-Path $PWD "probe.png"
+          python hub_main.py --office-smoke-hub "$png"
+          $code = $LASTEXITCODE
+          $lines = if (Test-Path "$png.log") { Get-Content "$png.log" } else { @('no log') }
+          $hl = Join-Path $env:LOCALAPPDATA "Readystart Hub\hub_log.txt"
+          $hubLog = if (Test-Path $hl) { (Get-Content $hl | Select-Object -Last 25) -join ' | ' } else { 'no hub log' }
+          Write-Host "::notice title=probe result::exit ${code}: $(($lines | Where-Object { $_ -notlike 'IMGPART*' }) -join ' | ')"
+          Write-Host "::notice title=hub log::$($hubLog.Substring(0, [Math]::Min(3900, $hubLog.Length)))"
+          $n = 0
+          foreach ($l in $lines) { if ($l -like 'IMGPART*' -and $n -lt 27) { $kind = @("notice", "warning", "error")[$n % 3]; $n++; Write-Host "::$kind title=hubshot $n::$l" } }

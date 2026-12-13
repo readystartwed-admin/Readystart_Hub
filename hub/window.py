@@ -312,20 +312,23 @@ class HubWindow(QMainWindow):
             self.apps.query = ""
             self.search.clear()
             self.apps.refresh()
-        if name == "office":
-            try:
-                err = self.office.ensure_loaded()
-            except Exception:                    # 창 안에 못 띄우면 예전처럼 별도 창으로
-                from .office import log_exc
-                log_exc("office: ensure_loaded")
-                self.rail.select(RAIL.get(self.page, 0) if self.page != "office" else 0)
-                self.open_office()
-                return
-            if err:
-                self.toast(err, error=True)
         self.page = name
         self.stack.setCurrentWidget(self.pages[name])
         self.rail.select(self.rail.items.index(self.office_btn) if name == "office" else RAIL[name])
+        if name == "office":                     # 화면이 보인 다음에 웹 화면을 만든다 (네이티브 창이 생긴 뒤)
+            QTimer.singleShot(0, self._load_office)
+
+    def _load_office(self):
+        try:
+            err = self.office.ensure_loaded()
+        except Exception:                        # 창 안에 못 띄우면 예전처럼 별도 창으로
+            from .office import log_exc
+            log_exc("office: ensure_loaded")
+            self.go("home")
+            self.open_office()
+            return
+        if err:
+            self.toast(err, error=True)
 
     def back(self):
         self.go(self.prev if self.prev in self.pages and self.prev != "detail" else "apps")
