@@ -105,7 +105,16 @@ def main():
     if "--install" in sys.argv:
         i = sys.argv.index("--install")
         auto = sys.argv[i + 1] if i + 1 < len(sys.argv) else "nexus"
-    from hub.office import init_before_app
+    from hub.office import init_before_app, log
+    from hub.version import VERSION as _V
+    log(f"Readystart Hub {_V} start", sys.platform)
+    _old_hook = sys.excepthook
+
+    def _hook(t, v, tb):                        # 창 없는 exe: 처리 못한 오류를 문제 기록 파일에 남긴다
+        import traceback
+        log("ERROR", "".join(traceback.format_exception(t, v, tb)).replace("\n", " / "))
+        _old_hook(t, v, tb)
+    sys.excepthook = _hook
     init_before_app()                           # 설계사무소 화면(Qt WebView)은 QApplication 보다 먼저 준비
     qapp = QApplication(sys.argv)
     qapp.setApplicationName("Readystart Hub")

@@ -58,15 +58,18 @@ jobs:
           $png = Join-Path $PWD "dist\office_smoke_hub.png"
           $p = Start-Process -FilePath "dist\ReadystartHub.exe" -ArgumentList "--office-smoke-hub", "`"$png`"" -PassThru -Wait
           $lines = if (Test-Path "$png.log") { Get-Content "$png.log" } else { @('no log') }
+          $hl = Join-Path $env:LOCALAPPDATA "Readystart Hub\hub_log.txt"
+          $hubLog = if (Test-Path $hl) { (Get-Content $hl | Select-Object -Last 25) -join ' | ' } else { 'no hub log' }
+          $txt = ($lines | Where-Object { $_ -notlike 'IMGPART*' }) -join ' | '
+          Write-Host "::notice title=office hub smoke::exit $($p.ExitCode): $txt"
+          Write-Host "::notice title=hub log::$($hubLog.Substring(0, [Math]::Min(3900, $hubLog.Length)))"
           $n = 0
           foreach ($l in $lines) {
-            if ($l -like 'IMGPART*') {
+            if ($l -like 'IMGPART*' -and $n -lt 26) {
               $kind = @("notice", "warning", "error")[$n % 3]; $n++
               Write-Host "::$kind title=hubshot $n::$l"
             } else { Write-Host $l }
           }
-          $txt = ($lines | Where-Object { $_ -notlike 'IMGPART*' }) -join ' | '
-          Write-Host "::notice title=office hub smoke::exit $($p.ExitCode): $txt"
           if ($p.ExitCode -ne 0) { exit 1 }
       - name: Read versions and release notes
         id: ver

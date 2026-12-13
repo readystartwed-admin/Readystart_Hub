@@ -150,8 +150,12 @@ class HubWindow(QMainWindow):
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
         # 업데이트 바로 아래. 버튼 번호(RAIL)가 바뀌지 않게 맨 나중에 추가한다 (위쪽 버튼은 추가한 순서대로 쌓임).
         self.office_btn = self.rail.add("building", "설계사무소")
-        from .office import make_page
-        self.office = make_page()               # Windows WebView2 를 못 쓰면 None → 예전처럼 별도 창
+        from .office import log_exc, make_page
+        try:
+            self.office = make_page()           # Windows WebView2 를 못 쓰면 None → 예전처럼 별도 창
+        except Exception:
+            log_exc("office: make_page")
+            self.office = None
         if self.office is None:
             self.office_btn.setCheckable(False)
             self.office_btn.setToolTip("READYSTART 3D 설계사무소를 별도 창으로 엽니다")
@@ -309,7 +313,14 @@ class HubWindow(QMainWindow):
             self.search.clear()
             self.apps.refresh()
         if name == "office":
-            err = self.office.ensure_loaded()
+            try:
+                err = self.office.ensure_loaded()
+            except Exception:                    # 창 안에 못 띄우면 예전처럼 별도 창으로
+                from .office import log_exc
+                log_exc("office: ensure_loaded")
+                self.rail.select(RAIL.get(self.page, 0) if self.page != "office" else 0)
+                self.open_office()
+                return
             if err:
                 self.toast(err, error=True)
         self.page = name

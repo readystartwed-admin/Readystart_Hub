@@ -1,7 +1,11 @@
 """Readystart Hub 버전과 업데이트 내역. 수정할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 추가한다."""
-VERSION = "2.3.0"
+VERSION = "2.3.1"
 
 CHANGELOG = [
+    ("2.3.1", "2026-12-13", [
+        "설계사무소 버튼을 눌러도 화면이 바뀌지 않던 문제: 누르면 바로 '불러오는 중' 화면으로 바뀌고, Hub 창 안에서 못 띄우면 이유와 '별도 창으로 열기' 버튼을 보여 줌",
+        "문제가 생기면 %LOCALAPPDATA%\\Readystart Hub\\hub_log.txt 에 기록",
+    ]),
     ("2.3.0", "2026-12-13", [
         "설계사무소를 누르면 별도 창 대신 Hub 창 안에 3D 사무소가 열림 (Windows, Edge WebView2 사용 · Mac 은 지금처럼 별도 창)",
         "설계사무소 최신 화면: 역할 카드에서 3D 모델 파일로 GLB 뿐 아니라 OBJ · FBX · zip 도 넣을 수 있음",
