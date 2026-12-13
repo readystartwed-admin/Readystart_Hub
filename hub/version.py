@@ -1,7 +1,12 @@
 """Readystart Hub 버전과 업데이트 내역. 수정할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 추가한다."""
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
 CHANGELOG = [
+    ("2.3.0", "2026-12-13", [
+        "설계사무소를 누르면 별도 창 대신 Hub 창 안에 3D 사무소가 열림 (Windows, Edge WebView2 사용 · Mac 은 지금처럼 별도 창)",
+        "설계사무소 최신 화면: 역할 카드에서 3D 모델 파일로 GLB 뿐 아니라 OBJ · FBX · zip 도 넣을 수 있음",
+        "설계사무소 아래 직원 목록의 '설계 보조'(흰 테니스복) 사진이 빈칸으로 보이던 문제 수정",
+    ]),
     ("2.2.0", "2026-12-12", [
         "Mac 버전 추가 (Apple 실리콘 · Intel, 무료 배포): ReadystartHub_Mac_v….dmg",
         "Mac 에서 연동 앱(Nexus · VectorFlow 등)을 Mac 버전이 나오는 대로 설치 · 업데이트 · 실행 · 제거",

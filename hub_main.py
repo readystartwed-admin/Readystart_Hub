@@ -105,6 +105,8 @@ def main():
     if "--install" in sys.argv:
         i = sys.argv.index("--install")
         auto = sys.argv[i + 1] if i + 1 < len(sys.argv) else "nexus"
+    from hub.office import init_before_app
+    init_before_app()                           # 설계사무소 화면(Qt WebView)은 QApplication 보다 먼저 준비
     qapp = QApplication(sys.argv)
     qapp.setApplicationName("Readystart Hub")
     qapp.setStyle("Fusion")
@@ -113,6 +115,10 @@ def main():
     elif sys.platform == "darwin":
         qapp.setFont(QFont("Apple SD Gothic Neo", 9))
     qapp.setWindowIcon(QIcon(resource("assets/hub.png")))
+    if "--office-smoke" in sys.argv:            # CI 확인용: 설계사무소 화면만 띄워 보고 종료
+        from hub.office import smoke
+        i = sys.argv.index("--office-smoke")
+        sys.exit(smoke(sys.argv[i + 1] if i + 1 < len(sys.argv) else "office_smoke.png"))
     ctl = HubApp(qapp, auto)  # noqa: F841
     sys.exit(qapp.exec())
 

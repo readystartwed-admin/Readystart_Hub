@@ -86,6 +86,10 @@ button.pri{background:#ffc400}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/libs/fflate.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/MTLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/FBXLoader.js"></script>
 <script>
 if(!window.THREE)document.getElementById("err").style.display="grid";
 {
@@ -633,7 +637,7 @@ let meetN=0;const goMeet=p=>{const[x,z,f]=MEETS[meetN++%MEETS.length];route(p,[x
 function autoRig(obj,H){
  obj.updateMatrixWorld(true);const meshes=[];obj.traverse(o=>{if(o.isMesh&&!o.isSkinnedMesh)meshes.push(o)});if(!meshes.length)return null;
  const toF=(a,n)=>{const f=new Float32Array(a.count*n);for(let i=0;i<a.count;i++){f[i*n]=a.getX(i);if(n>1)f[i*n+1]=a.getY(i);if(n>2)f[i*n+2]=a.getZ(i);if(n>3)f[i*n+3]=a.getW(i)}return new T.BufferAttribute(f,n)};
- const geos=meshes.map(m=>{const g=new T.BufferGeometry();const at=m.geometry.attributes;g.setAttribute("position",toF(at.position,3));if(at.normal)g.setAttribute("normal",toF(at.normal,3));if(at.uv)g.setAttribute("uv",toF(at.uv,2));if(at.color)g.setAttribute("color",toF(at.color,at.color.itemSize));if(m.geometry.index)g.setIndex(m.geometry.index.clone());g.applyMatrix4(m.matrixWorld);if(!at.normal)g.computeVertexNormals();return g});
+ const geos=meshes.map(m=>{const g=new T.BufferGeometry();const at=m.geometry.attributes;g.setAttribute("position",toF(at.position,3));if(at.normal)g.setAttribute("normal",toF(at.normal,3));if(at.uv)g.setAttribute("uv",toF(at.uv,2));if(at.color)g.setAttribute("color",toF(at.color,at.color.itemSize));if(m.geometry.index)g.setIndex(m.geometry.index.clone());for(const q of m.geometry.groups)g.addGroup(q.start,q.count,q.materialIndex);g.applyMatrix4(m.matrixWorld);if(!at.normal)g.computeVertexNormals();return g});
  const P=[];for(const g of geos){const a=g.attributes.position.array;for(let i=0;i<a.length;i+=3)P.push(a[i],a[i+1],a[i+2])}
  const u=H/1.5,bin=.03*u,gap=.022*u,NB=Math.ceil(H/bin)+1,B=Array.from({length:NB},()=>[]);
  for(let i=0;i<P.length;i+=3){const b=Math.min(NB-1,Math.max(0,Math.floor(P[i+1]/bin)));B[b].push(P[i])}
@@ -692,13 +696,33 @@ function poseRig(R,J,P){const b=R.b,a=R.armRest;
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open("rs-office-glb",1);r.onupgradeneeded=()=>r.result.createObjectStore("m");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
 const idbDo=(mode,f)=>idb().then(d=>new Promise((res,rej)=>{const tx=d.transaction("m",mode);const q=f(tx.objectStore("m"));tx.oncomplete=()=>res(q&&q.result);tx.onerror=()=>rej(tx.error)}));
 function clearGLB(p){if(p.glb){p.root.remove(p.glb);p.glb=null;p.mixer=null;p.clips=null;p.clipNow=null;p.rig=null}p.hips.visible=true;p.parts.legL.visible=true;p.parts.legR.visible=true}
-function applyGLB(p,buf){return new Promise((res,rej)=>{if(!T.GLTFLoader)return rej(new Error("loader"));new T.GLTFLoader().parse(buf,"",g=>{clearGLB(p);
-  const obj=g.scene||g.scenes[0];const bb=new T.Box3().setFromObject(obj),sz=bb.getSize(new T.Vector3());if(!(sz.y>0))return rej(new Error("empty"));
+// a model "pack" is {files:[{name,buf}]}: one .glb/.gltf/.obj/.fbx plus any .mtl/.bin/texture files it points to (a .zip is unpacked first)
+const MODEL_RE=/\.(glb|gltf|fbx|obj)$/i,fmtOf=n=>(n.match(MODEL_RE)||[,""])[1].toLowerCase();
+const asPack=v=>v instanceof ArrayBuffer?{files:[{name:"model.glb",buf:v}]}:v;
+const mainOf=pk=>{for(const e of["glb","gltf","fbx","obj"]){const f=pk.files.find(q=>fmtOf(q.name)===e);if(f)return f}return null};
+function packFrom(list){return Promise.all([...list].map(f=>f.arrayBuffer().then(buf=>({name:f.name,buf})))).then(fs=>{const out=[];
+ for(const f of fs){if(/\.zip$/i.test(f.name)){if(!window.fflate)throw new Error("zip");const z=fflate.unzipSync(new Uint8Array(f.buf));for(const k in z){if(/(^|\/)(__MACOSX|\.)/.test(k)||!z[k].length)continue;const u=z[k];out.push({name:k.split("/").pop(),buf:u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength)})}}else out.push(f)}
+ const pk={files:out};if(!mainOf(pk))throw new Error("nomodel");return pk})}
+function loadModel(pk){return new Promise((res,rej)=>{const m=mainOf(pk);if(!m)return rej(new Error("nomodel"));const fmt=fmtOf(m.name);
+ const urls={},made=[];for(const f of pk.files){const u=URL.createObjectURL(new Blob([f.buf]));made.push(u);urls[f.name.toLowerCase()]=u}
+ const mg=new T.LoadingManager();mg.setURLModifier(u=>{if(/^(blob|data):/.test(u))return u;const b=decodeURIComponent(u.split("?")[0].split(/[\\/]/).pop()).toLowerCase();return urls[b]||u});
+ const done=(obj,anims)=>{setTimeout(()=>made.forEach(u=>URL.revokeObjectURL(u)),60000);res({obj,anims:anims||[],fmt})};
+ try{
+  if(fmt==="glb"||fmt==="gltf"){if(!T.GLTFLoader)throw new Error("loader");new T.GLTFLoader(mg).parse(m.buf,"",g=>done(g.scene||g.scenes[0],g.animations),rej)}
+  else if(fmt==="fbx"){if(!T.FBXLoader)throw new Error("loader");const o=new T.FBXLoader(mg).parse(m.buf,"");done(o,o.animations)}
+  else{if(!T.OBJLoader)throw new Error("loader");const td=new TextDecoder(),L=new T.OBJLoader(mg),mt=pk.files.find(q=>/\.mtl$/i.test(q.name));
+   if(mt&&T.MTLLoader){const M=new T.MTLLoader(mg).parse(td.decode(mt.buf),"");M.preload();L.setMaterials(M)}
+   const o=L.parse(td.decode(m.buf));o.traverse(q=>{if(q.isMesh){const ms=Array.isArray(q.material)?q.material:[q.material];for(const x of ms)x.side=T.DoubleSide}});done(o,[])}
+ }catch(e){made.forEach(u=>URL.revokeObjectURL(u));rej(e)}})}
+function applyGLB(p,v){return loadModel(asPack(v)).then(({obj,anims,fmt})=>new Promise((res,rej)=>{const g={animations:anims};clearGLB(p);p.glbFmt=fmt.toUpperCase();if(fmt==="gltf")p.glbFmt="GLTF";
+  {const b0=new T.Box3().setFromObject(obj),s0=b0.getSize(new T.Vector3());let sk=false;obj.traverse(o=>{if(o.isSkinnedMesh)sk=true});if(!sk&&s0.z>s0.y*1.3&&s0.z>s0.x){obj.rotation.x-=Math.PI/2;obj.updateMatrixWorld(true)}}
+  const wrap=new T.Group();wrap.add(obj);{const obj=wrap; // scale/centre a wrapper so the file's own root transform (FBX cm scale, rotations) stays intact
+  const bb=new T.Box3().setFromObject(obj),sz=bb.getSize(new T.Vector3());if(!(sz.y>0))return rej(new Error("empty"));
   const k=1.5/sz.y;obj.scale.multiplyScalar(k);bb.setFromObject(obj);const c=bb.getCenter(new T.Vector3());obj.position.x-=c.x;obj.position.z-=c.z;obj.position.y-=bb.min.y;
   let rigged=false;obj.traverse(o=>{if(o.isSkinnedMesh)rigged=true});let R=null;if(!rigged&&!(g.animations&&g.animations.length)){try{R=autoRig(obj,1.5)}catch(e){R=null}}
   const w=new T.Group();if(R){w.add(R.group);p.rig=R}else w.add(obj);w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.userData.role=p.c.id;const ms=Array.isArray(o.material)?o.material:[o.material];for(const m of ms){if(m.envMapIntensity!==undefined)m.envMapIntensity=.45;for(const t of[m.map,m.normalMap])if(t){t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true}}}});if(R)R.b.head.scale.setScalar(1.25);p.root.add(w);p.glb=w;p.hips.visible=false;p.parts.legL.visible=false;p.parts.legR.visible=false;
   if(g.animations&&g.animations.length){p.mixer=new T.AnimationMixer(obj);const A=g.animations,f=re=>A.find(a=>re.test(a.name));p.clips={walk:f(/walk|run|move/i),idle:f(/idle|stand|breath/i)||A[0],sit:f(/sit|typing|work/i)}}
-  res()},rej)})}
+  res()}}))}
 function glbClip(p,walking,sit){if(!p.mixer)return;const c=walking?(p.clips.walk||p.clips.idle):sit?(p.clips.sit||p.clips.idle):p.clips.idle;if(c&&c!==p.clipNow){const a=p.mixer.clipAction(c);a.reset().fadeIn(.25).play();if(p.clipNow)p.mixer.clipAction(p.clipNow).fadeOut(.25);p.clipNow=c}}
 const BUILTIN={iqc:"models/iqc.json",c6:"models/c6.json"};
 const b64=s=>{const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer};
@@ -733,14 +757,14 @@ function openCard(id){const p=people.find(q=>q.c.id===id);if(!p)return;openId=id
  <p class="l">담당 업무</p><p class="m">${esc(c.ct?d.hmis:d.mis)}</p><p class="l">넘기는 것</p><div>${esc(c.ct?d.hout:d.out)}</div><p class="l">규칙 카드</p><ol>${(c.ct?d.hrules:d.rules).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>
  <div class="ed"><label>담당 부서<select id="edD">${DEPTS.map(q=>`<option value="${q.id}"${q.id===c.dept?" selected":""}>${esc(q.n)}</option>`).join("")}</select></label><label>고용 형태<select id="edC"><option value="0"${c.ct?"":" selected"}>정규직</option><option value="1"${c.ct?" selected":""}>계약직</option></select></label></div>
  <p class="sv">바꾸면 바로 그 부서 자리로 이동해요. 배치는 이 브라우저에 저장돼요. <button type="button" id="edR" class="lnk">처음 배치로</button></p>
- <div class="gl"><p class="l">3D 모델 파일</p><p class="sv">${p.glb?(p.glbOwn?"직접 넣은 GLB 모델을 쓰는 중이에요.":"기본으로 들어 있는 GLB 모델이에요. 다른 .glb를 넣으면 바뀌어요.")+(p.rig?" 뼈대가 없는 파일이라 자동 뼈대로 움직여요.":""):"Meshy·Tripo·Blender에서 만든 .glb를 넣으면 이 캐릭터가 그 모델로 바뀌어요. 여기에 끌어다 놓아도 돼요."}</p><label class="upl">GLB 파일 넣기<input type="file" id="glbF" accept=".glb,model/gltf-binary"></label>${p.glbOwn?'<button type="button" id="glbX" class="lnk">기본 모델로</button>':""}<span class="ge" id="glbE" role="status"></span></div>`;
+ <div class="gl"><p class="l">3D 모델 파일</p><p class="sv">${p.glb?(p.glbOwn?`직접 넣은 ${p.glbFmt||"GLB"} 모델을 쓰는 중이에요.`:"기본으로 들어 있는 GLB 모델이에요. 다른 모델 파일을 넣으면 바뀌어요.")+(p.rig?" 뼈대가 없는 파일이라 자동 뼈대로 움직여요.":""):"Meshy·Tripo·Blender에서 만든 모델 파일을 넣으면 이 캐릭터가 그 모델로 바뀌어요. 여기에 끌어다 놓아도 돼요."} GLB·OBJ·FBX를 넣을 수 있어요. OBJ는 .mtl과 텍스처 그림을 같이 고르거나 zip으로 묶어 넣어야 색이 나와요.</p><label class="upl">모델 파일 넣기 (GLB·OBJ·FBX)<input type="file" id="glbF" multiple accept=".glb,.gltf,.bin,.obj,.mtl,.fbx,.zip,.png,.jpg,.jpeg,.webp,.tga,model/gltf-binary"></label>${p.glbOwn?'<button type="button" id="glbX" class="lnk">기본 모델로</button>':""}<span class="ge" id="glbE" role="status"></span></div>`;
  card.classList.add("on");
  card.querySelector(".x").onclick=closeCard;
  const apply=()=>{c.dept=card.querySelector("#edD").value;c.ct=+card.querySelector("#edC").value;saveAssign();reassign();openCard(id)};
  card.querySelector("#edD").onchange=apply;card.querySelector("#edC").onchange=apply;
- const take=f=>{if(!f)return;const E=card.querySelector("#glbE");E.textContent="불러오는 중…";f.arrayBuffer().then(b=>applyGLB(p,b).then(()=>{p.glbOwn=true}).then(()=>idbDo("readwrite",s=>s.put(b,c.id)).catch(()=>{})).then(()=>openCard(id))).catch(()=>{E.textContent="이 파일은 열 수 없어요. .glb 파일인지 확인해 주세요."})};
- card.querySelector("#glbF").onchange=e=>take(e.target.files[0]);const gx=card.querySelector("#glbX");if(gx)gx.onclick=()=>{clearGLB(p);p.glbOwn=false;idbDo("readwrite",s=>s.delete(c.id)).catch(()=>{});builtin(p).then(()=>openCard(id))};
- card.ondragover=e=>{e.preventDefault()};card.ondrop=e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&/^image\//.test(f.type))takePhoto(p,f,id);else take(f)};
+ const take=fl=>{if(!fl||!fl.length)return;const E=card.querySelector("#glbE");E.textContent="불러오는 중…";packFrom(fl).then(pk=>applyGLB(p,pk).then(()=>{p.glbOwn=true}).then(()=>idbDo("readwrite",s=>s.put(pk,c.id)).catch(()=>{})).then(()=>openCard(id))).catch(e=>{console.warn(e);E.textContent=e&&e.message==="nomodel"?"모델 파일(.glb·.obj·.fbx)이 없어요. 모델 파일을 같이 골라 주세요.":"이 파일은 열 수 없어요. .glb·.obj·.fbx 파일인지 확인해 주세요."})};
+ card.querySelector("#glbF").onchange=e=>take(e.target.files);const gx=card.querySelector("#glbX");if(gx)gx.onclick=()=>{clearGLB(p);p.glbOwn=false;idbDo("readwrite",s=>s.delete(c.id)).catch(()=>{});builtin(p).then(()=>openCard(id))};
+ card.ondragover=e=>{e.preventDefault()};card.ondrop=e=>{e.preventDefault();const fl=[...e.dataTransfer.files];if(fl.some(f=>MODEL_RE.test(f.name)||/\.zip$/i.test(f.name)))take(fl);else if(fl[0]&&/^image\//.test(fl[0].type))takePhoto(p,fl[0],id)};
  card.querySelector("#bcF").onchange=e=>takePhoto(p,e.target.files[0],id);const bx=card.querySelector("#bcX");if(bx)bx.onclick=()=>{setPhoto(p,null);idbDo("readwrite",s=>s.delete("card:"+c.id)).catch(()=>{});openCard(id)};
  card.querySelector("#edR").onclick=()=>{for(const q of CHARS){q.dept=DEF[q.id].dept;q.ct=DEF[q.id].ct}saveAssign();reassign();openCard(id)};
  for(const q of people){q.el.classList.toggle("hot",q.c.id===id);q.ring.visible=q.c.id===id}

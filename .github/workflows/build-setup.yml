@@ -36,6 +36,20 @@ jobs:
       - name: Build exe (PyInstaller)
         run: |
           python -m PyInstaller --noconfirm --clean ReadystartHub.spec
+      - name: Office inside Hub smoke test (preview only, not on main)
+        # 만든 exe 로 설계사무소를 Hub 창처럼 띄워(WebView2) 3D 화면 · OBJ/FBX 부품이 준비되는지 확인하고 화면을 찍는다
+        if: github.ref != 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $png = Join-Path $PWD "dist\office_smoke.png"
+          $p = Start-Process -FilePath "dist\ReadystartHub.exe" -ArgumentList "--office-smoke", "`"$png`"" -PassThru -Wait
+          if (Test-Path "$png.log") { Get-Content "$png.log" | ForEach-Object { Write-Host $_ } }
+          if ($p.ExitCode -ne 0) {
+            $msg = if (Test-Path "$png.log") { (Get-Content "$png.log") -join ' | ' } else { 'no log' }
+            Write-Host "::error title=office smoke::exit $($p.ExitCode): $msg"
+            exit 1
+          }
+          Write-Host "::notice title=office smoke::$((Get-Content "$png.log") -join ' | ')"
       - name: Read versions and release notes
         id: ver
         shell: pwsh
@@ -83,6 +97,7 @@ jobs:
           name: Setup_files
           path: |
             dist/ReadystartHub_Setup_v${{ steps.ver.outputs.hub }}.exe
+            dist/office_smoke.png
       - name: Publish Readystart Hub release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
