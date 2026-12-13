@@ -73,7 +73,7 @@ VECTORFLOW = Product(
 )
 
 VECTORMESH = Product(
-    id="vectormesh", name="VectorMesh", code="Vm", tile_bg="#06142a", tile_fg="#3b82f6",
+    id="vectormesh", name="VectorMesh", code="Vm", tile_bg="#06281a", tile_fg="#10b981",
     summary="힘의 벡터를 눈으로 보는 해석",
     desc="정역학 · 동역학(진동 · 충격 · 낙하)을 초보자도 단계별로 해석하세요.",
     tag="vm-v", asset="VectorMesh_Setup_v", appid="{02D4489A-FA8E-4491-AF64-5F5492C9D9B1}", exe="VectorMesh.exe",
