@@ -436,7 +436,9 @@ def smoke_hub(out_png: str) -> int:
             return 1
     user = SimpleNamespace(id="u1", username="smoke", display="Smoke", role="admin", is_admin=True,
                            status="active", email="", phone="", dept="")
-    from hub.window import HubWindow, Model
+    from hub.window import ONBOARD_KEY, HubWindow, Model
+    from PySide6.QtCore import QSettings
+    QSettings("WorkManager", "NexusHub").setValue(ONBOARD_KEY, "1")     # 시작 안내 창이 화면을 가리지 않게
     m = Model()
     m.refresh(online=False)
     try:
