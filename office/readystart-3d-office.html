@@ -90,6 +90,7 @@ button.pri{background:#ffc400}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/OBJLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/MTLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/FBXLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/TGALoader.js"></script>
 <script>
 if(!window.THREE)document.getElementById("err").style.display="grid";
 {
@@ -705,17 +706,31 @@ function packFrom(list){return Promise.all([...list].map(f=>f.arrayBuffer().then
  const pk={files:out};if(!mainOf(pk))throw new Error("nomodel");return pk})}
 function loadModel(pk){return new Promise((res,rej)=>{const m=mainOf(pk);if(!m)return rej(new Error("nomodel"));const fmt=fmtOf(m.name);
  const urls={},made=[];for(const f of pk.files){const u=URL.createObjectURL(new Blob([f.buf]));made.push(u);urls[f.name.toLowerCase()]=u}
- const mg=new T.LoadingManager();mg.setURLModifier(u=>{if(/^(blob|data):/.test(u))return u;const b=decodeURIComponent(u.split("?")[0].split(/[\\/]/).pop()).toLowerCase();return urls[b]||u});
- const done=(obj,anims)=>{setTimeout(()=>made.forEach(u=>URL.revokeObjectURL(u)),60000);res({obj,anims:anims||[],fmt})};
+ const miss=new Set(),mg=new T.LoadingManager();mg.setURLModifier(u=>{if(/^(blob|data):/.test(u))return u;const b=decodeURIComponent(u.split("?")[0].split(/[\\/]/).pop()),k=b.toLowerCase();if(urls[k])return urls[k];miss.add(b);return u});
+ if(T.TGALoader)mg.addHandler(/\.tga$/i,new T.TGALoader(mg));
+ const done=(obj,anims)=>{setTimeout(()=>made.forEach(u=>URL.revokeObjectURL(u)),60000);res({obj,anims:anims||[],fmt,miss})};
  try{
   if(fmt==="glb"||fmt==="gltf"){if(!T.GLTFLoader)throw new Error("loader");new T.GLTFLoader(mg).parse(m.buf,"",g=>done(g.scene||g.scenes[0],g.animations),rej)}
-  else if(fmt==="fbx"){if(!T.FBXLoader)throw new Error("loader");const o=new T.FBXLoader(mg).parse(m.buf,"");done(o,o.animations)}
+  else if(fmt==="fbx"){if(!T.FBXLoader)throw new Error("loader");const cw=console.warn;console.warn=(...a)=>{const t=a.join(" ");const q=t.match(/Image type "(\w+)" is not supported|PSD textures/);if(q)miss.add("("+(q[1]||"psd").toUpperCase()+" 형식은 지원 안 됨)");cw.apply(console,a)};let o;try{o=new T.FBXLoader(mg).parse(m.buf,"")}finally{console.warn=cw}done(o,o.animations)}
   else{if(!T.OBJLoader)throw new Error("loader");const td=new TextDecoder(),L=new T.OBJLoader(mg),mt=pk.files.find(q=>/\.mtl$/i.test(q.name));
    if(mt&&T.MTLLoader){const M=new T.MTLLoader(mg).parse(td.decode(mt.buf),"");M.preload();L.setMaterials(M)}
    const o=L.parse(td.decode(m.buf));o.traverse(q=>{if(q.isMesh){const ms=Array.isArray(q.material)?q.material:[q.material];for(const x of ms)x.side=T.DoubleSide}});done(o,[])}
  }catch(e){made.forEach(u=>URL.revokeObjectURL(u));rej(e)}})}
-function applyGLB(p,v){return loadModel(asPack(v)).then(({obj,anims,fmt})=>new Promise((res,rej)=>{const g={animations:anims};clearGLB(p);p.glbFmt=fmt.toUpperCase();if(fmt==="gltf")p.glbFmt="GLTF";
-  {const b0=new T.Box3().setFromObject(obj),s0=b0.getSize(new T.Vector3());let sk=false;obj.traverse(o=>{if(o.isSkinnedMesh)sk=true});if(!sk&&s0.z>s0.y*1.3&&s0.z>s0.x){obj.rotation.x-=Math.PI/2;obj.updateMatrixWorld(true)}}
+// a rigged model without animation clips would just slide around stiffly (and its bind-pose mesh can sit in a different
+// space than what you see, e.g. lying down) -> freeze it in the pose it is shown in, then give it the office's own auto-rig
+function bakeSkinned(root){root.updateMatrixWorld(true);const gc=(a,i,j)=>j===0?a.getX(i):j===1?a.getY(i):j===2?a.getZ(i):a.getW(i),out=new T.Group(),v=new T.Vector3(),n=new T.Vector3(),M=new T.Matrix4(),B=new T.Matrix4(),F=new T.Matrix4(),N=new T.Matrix3();
+ root.traverse(o=>{if(!o.isMesh||!o.visible)return;const g=o.geometry,P=g.attributes.position;if(!P)return;const cnt=P.count,pos=new Float32Array(cnt*3),NA=g.attributes.normal,nor=NA?new Float32Array(cnt*3):null;
+  const sk=o.isSkinnedMesh&&o.skeleton&&g.attributes.skinIndex,SI=sk&&g.attributes.skinIndex,SW=sk&&g.attributes.skinWeight,bones=sk&&o.skeleton.bones,inv=sk&&o.skeleton.boneInverses;
+  for(let i=0;i<cnt;i++){if(sk){M.elements.fill(0);for(let j=0;j<4;j++){const w=gc(SW,i,j);if(!w)continue;const bi=gc(SI,i,j),b=bones[bi];if(!b)continue;B.multiplyMatrices(b.matrixWorld,inv[bi]);for(let q=0;q<16;q++)M.elements[q]+=w*B.elements[q]}
+    F.multiplyMatrices(M,o.bindMatrix).premultiply(o.bindMatrixInverse).premultiply(o.matrixWorld)}else if(i===0)F.copy(o.matrixWorld);
+   v.fromBufferAttribute(P,i).applyMatrix4(F);pos[i*3]=v.x;pos[i*3+1]=v.y;pos[i*3+2]=v.z;
+   if(nor){N.getNormalMatrix(F);n.fromBufferAttribute(NA,i).applyMatrix3(N).normalize();nor[i*3]=n.x;nor[i*3+1]=n.y;nor[i*3+2]=n.z}}
+  const G=new T.BufferGeometry();G.setAttribute("position",new T.BufferAttribute(pos,3));if(nor)G.setAttribute("normal",new T.BufferAttribute(nor,3));
+  for(const k of["uv","uv2","color"])if(g.attributes[k])G.setAttribute(k,g.attributes[k]);if(g.index)G.setIndex(g.index);for(const q of g.groups)G.addGroup(q.start,q.count,q.materialIndex);if(!nor)G.computeVertexNormals();
+  out.add(new T.Mesh(G,o.material))});return out}
+function applyGLB(p,v){return loadModel(asPack(v)).then(({obj,anims,fmt,miss})=>new Promise((res,rej)=>{const g={animations:anims};clearGLB(p);p.glbFmt=fmt.toUpperCase();if(fmt==="gltf")p.glbFmt="GLTF";p.glbMiss=miss?[...miss]:[];p.glbBaked=false;
+  {let sk=false;obj.traverse(o=>{if(o.isSkinnedMesh)sk=true});if(sk&&!(anims&&anims.length)){obj=bakeSkinned(obj);p.glbBaked=true;sk=false}
+   const b0=new T.Box3().setFromObject(obj),s0=b0.getSize(new T.Vector3());if(!sk&&s0.z>s0.y*1.3&&s0.z>s0.x){obj.rotation.x-=Math.PI/2;obj.updateMatrixWorld(true)}}
   const wrap=new T.Group();wrap.add(obj);{const obj=wrap; // scale/centre a wrapper so the file's own root transform (FBX cm scale, rotations) stays intact
   const bb=new T.Box3().setFromObject(obj),sz=bb.getSize(new T.Vector3());if(!(sz.y>0))return rej(new Error("empty"));
   const k=1.5/sz.y;obj.scale.multiplyScalar(k);bb.setFromObject(obj);const c=bb.getCenter(new T.Vector3());obj.position.x-=c.x;obj.position.z-=c.z;obj.position.y-=bb.min.y;
@@ -757,7 +772,7 @@ function openCard(id){const p=people.find(q=>q.c.id===id);if(!p)return;openId=id
  <p class="l">담당 업무</p><p class="m">${esc(c.ct?d.hmis:d.mis)}</p><p class="l">넘기는 것</p><div>${esc(c.ct?d.hout:d.out)}</div><p class="l">규칙 카드</p><ol>${(c.ct?d.hrules:d.rules).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>
  <div class="ed"><label>담당 부서<select id="edD">${DEPTS.map(q=>`<option value="${q.id}"${q.id===c.dept?" selected":""}>${esc(q.n)}</option>`).join("")}</select></label><label>고용 형태<select id="edC"><option value="0"${c.ct?"":" selected"}>정규직</option><option value="1"${c.ct?" selected":""}>계약직</option></select></label></div>
  <p class="sv">바꾸면 바로 그 부서 자리로 이동해요. 배치는 이 브라우저에 저장돼요. <button type="button" id="edR" class="lnk">처음 배치로</button></p>
- <div class="gl"><p class="l">3D 모델 파일</p><p class="sv">${p.glb?(p.glbOwn?`직접 넣은 ${p.glbFmt||"GLB"} 모델을 쓰는 중이에요.`:"기본으로 들어 있는 GLB 모델이에요. 다른 모델 파일을 넣으면 바뀌어요.")+(p.rig?" 뼈대가 없는 파일이라 자동 뼈대로 움직여요.":""):"Meshy·Tripo·Blender에서 만든 모델 파일을 넣으면 이 캐릭터가 그 모델로 바뀌어요. 여기에 끌어다 놓아도 돼요."} GLB·OBJ·FBX를 넣을 수 있어요. OBJ는 .mtl과 텍스처 그림을 같이 고르거나 zip으로 묶어 넣어야 색이 나와요.</p><label class="upl">모델 파일 넣기 (GLB·OBJ·FBX)<input type="file" id="glbF" multiple accept=".glb,.gltf,.bin,.obj,.mtl,.fbx,.zip,.png,.jpg,.jpeg,.webp,.tga,model/gltf-binary"></label>${p.glbOwn?'<button type="button" id="glbX" class="lnk">기본 모델로</button>':""}<span class="ge" id="glbE" role="status"></span></div>`;
+ <div class="gl"><p class="l">3D 모델 파일</p><p class="sv">${p.glb?(p.glbOwn?`직접 넣은 ${p.glbFmt||"GLB"} 모델을 쓰는 중이에요.`:"기본으로 들어 있는 GLB 모델이에요. 다른 모델 파일을 넣으면 바뀌어요.")+(p.rig?(p.glbBaked?" 파일의 뼈대에 동작이 없어서 사무소 자동 뼈대로 움직여요.":" 뼈대가 없는 파일이라 자동 뼈대로 움직여요."):"")+(p.glbMiss&&p.glbMiss.length?`<br><b>텍스처 그림 ${p.glbMiss.length}개를 못 찾아서 색이 빠졌어요:</b> ${esc(p.glbMiss.slice(0,6).join(", "))}${p.glbMiss.length>6?" 외":""}. 모델 파일과 이 그림들을 한 번에 같이 고르거나, 한 zip으로 묶어 넣어 주세요.`:""):"Meshy·Tripo·Blender에서 만든 모델 파일을 넣으면 이 캐릭터가 그 모델로 바뀌어요. 여기에 끌어다 놓아도 돼요."} GLB·OBJ·FBX를 넣을 수 있어요. OBJ는 .mtl과 텍스처 그림을 같이 고르거나 zip으로 묶어 넣어야 색이 나와요.</p><label class="upl">모델 파일 넣기 (GLB·OBJ·FBX)<input type="file" id="glbF" multiple accept=".glb,.gltf,.bin,.obj,.mtl,.fbx,.zip,.png,.jpg,.jpeg,.webp,.tga,model/gltf-binary"></label>${p.glbOwn?'<button type="button" id="glbX" class="lnk">기본 모델로</button>':""}<span class="ge" id="glbE" role="status"></span></div>`;
  card.classList.add("on");
  card.querySelector(".x").onclick=closeCard;
  const apply=()=>{c.dept=card.querySelector("#edD").value;c.ct=+card.querySelector("#edC").value;saveAssign();reassign();openCard(id)};
