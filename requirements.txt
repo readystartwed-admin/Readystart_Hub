@@ -1,4 +1,5 @@
-PySide6-Essentials>=6.7
+PySide6-Essentials>=6.12
+PySide6-Addons>=6.12      # Qt WebView (설계사무소를 Hub 창 안에, Windows WebView2)
 openpyxl>=3.1
 pillow>=10
 pypdfium2>=4.30

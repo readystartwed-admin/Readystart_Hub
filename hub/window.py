@@ -85,7 +85,7 @@ RAIL = {"home": 0, "apps": 1, "updates": 2, "settings": 3, "members": 4, "detail
 
 
 class HubRail(NavRail):
-    """Hub 왼쪽 메뉴. '설계사무소' 버튼은 빨간색으로 그린다 (선택 상태 없이 누르면 창이 열림)."""
+    """Hub 왼쪽 메뉴. '설계사무소' 버튼은 빨간색으로 그린다 (누르면 Hub 창 안에 사무소 화면)."""
     red: QToolButton | None = None
 
     def restyle(self):
@@ -150,9 +150,14 @@ class HubWindow(QMainWindow):
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
         # 업데이트 바로 아래. 버튼 번호(RAIL)가 바뀌지 않게 맨 나중에 추가한다 (위쪽 버튼은 추가한 순서대로 쌓임).
         self.office_btn = self.rail.add("building", "설계사무소")
-        self.office_btn.setCheckable(False)
-        self.office_btn.setToolTip("READYSTART 3D 설계사무소를 별도 창으로 엽니다")
-        self.office_btn.clicked.connect(self.open_office)
+        from .office import make_page
+        self.office = make_page()               # Windows WebView2 를 못 쓰면 None → 예전처럼 별도 창
+        if self.office is None:
+            self.office_btn.setCheckable(False)
+            self.office_btn.setToolTip("READYSTART 3D 설계사무소를 별도 창으로 엽니다")
+            self.office_btn.clicked.connect(self.open_office)
+        else:
+            self.office_btn.setToolTip("READYSTART 3D 설계사무소")
         self.rail.red = self.office_btn
         self.rail.restyle()
         body.addWidget(self.rail)
@@ -166,6 +171,8 @@ class HubWindow(QMainWindow):
                       "detail": self.detail}
         if self.members:
             self.pages["members"] = self.members
+        if self.office is not None:
+            self.pages["office"] = self.office
         for w in self.pages.values():
             self.stack.addWidget(w)
         body.addWidget(self.stack, 1)
@@ -286,7 +293,9 @@ class HubWindow(QMainWindow):
 
     def _rail_clicked(self, i):
         if self.office_btn is not None and i == self.rail.items.index(self.office_btn):
-            return                              # 설계사무소는 open_office 가 처리 (화면 전환 없음)
+            if self.office is not None:
+                self.go("office")
+            return                              # 별도 창이면 open_office 가 처리 (화면 전환 없음)
         name = {v: k for k, v in RAIL.items() if k != "detail"}.get(i, "home")
         self.go(name)
 
@@ -299,9 +308,13 @@ class HubWindow(QMainWindow):
             self.apps.query = ""
             self.search.clear()
             self.apps.refresh()
+        if name == "office":
+            err = self.office.ensure_loaded()
+            if err:
+                self.toast(err, error=True)
         self.page = name
         self.stack.setCurrentWidget(self.pages[name])
-        self.rail.select(RAIL[name])
+        self.rail.select(self.rail.items.index(self.office_btn) if name == "office" else RAIL[name])
 
     def back(self):
         self.go(self.prev if self.prev in self.pages and self.prev != "detail" else "apps")
