@@ -72,7 +72,18 @@ VECTORFLOW = Product(
              "볼트 · 피로 · 베어링 · 좌굴 손계산", "STEP · IGES 불러오기"],
 )
 
-APPS = [NEXUS, VECTORFLOW]   # Hub 의 '앱' 목록 (Hub 자신은 제외)
+VECTORMESH = Product(
+    id="vectormesh", name="VectorMesh", code="Vm", tile_bg="#06142a", tile_fg="#3b82f6",
+    summary="힘의 벡터를 눈으로 보는 해석",
+    desc="정역학 · 동역학(진동 · 충격 · 낙하)을 초보자도 단계별로 해석하세요.",
+    tag="vm-v", asset="VectorMesh_Setup_v", appid="{02D4489A-FA8E-4491-AF64-5F5492C9D9B1}", exe="VectorMesh.exe",
+    category="해석", art="art_vectormesh.jpg", icon="vectormesh.png", login_art="art_vectormesh_flow.jpg",
+    hero_art="art_vectormesh_flow.jpg", update_art="art_vectormesh_flow.jpg",
+    credits=["정적 구조 (힘 · 모멘트 · 회전)", "지지 반력 · 힘의 흐름 화살표", "좌굴", "진동(모달)", "주파수 응답",
+             "충격 · 과도 응답", "낙하 충격", "역학 계산기 (트러스 · 보 · 기구)", "재질 물성표", "STEP · IGES 불러오기"],
+)
+
+APPS = [NEXUS, VECTORFLOW, VECTORMESH]   # Hub 의 '앱' 목록 (Hub 자신은 제외)
 
 
 def by_id(pid: str) -> Product | None:
