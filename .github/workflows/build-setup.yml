@@ -50,6 +50,27 @@ jobs:
             exit 1
           }
           Write-Host "::notice title=office smoke::$((Get-Content "$png.log") -join ' | ')"
+      - name: Office tab inside real Hub window (preview only, not on main)
+        # 실제 Hub 창(가짜 로그인)에서 왼쪽 '설계사무소' 버튼을 눌러 화면이 바뀌는지 확인. 화면은 알림(annotation)으로 남긴다.
+        if: github.ref != 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $png = Join-Path $PWD "dist\office_smoke_hub.png"
+          $p = Start-Process -FilePath "dist\ReadystartHub.exe" -ArgumentList "--office-smoke-hub", "`"$png`"" -PassThru -Wait
+          $lines = if (Test-Path "$png.log") { Get-Content "$png.log" } else { @('no log') }
+          $hl = Join-Path $env:LOCALAPPDATA "Readystart Hub\hub_log.txt"
+          $hubLog = if (Test-Path $hl) { (Get-Content $hl | Select-Object -Last 25) -join ' | ' } else { 'no hub log' }
+          $txt = ($lines | Where-Object { $_ -notlike 'IMGPART*' }) -join ' | '
+          Write-Host "::notice title=office hub smoke::exit $($p.ExitCode): $txt"
+          Write-Host "::notice title=hub log::$($hubLog.Substring(0, [Math]::Min(3900, $hubLog.Length)))"
+          $n = 0
+          foreach ($l in $lines) {
+            if ($l -like 'IMGPART*' -and $n -lt 27) {
+              $kind = @("notice", "warning", "error")[$n % 3]; $n++
+              Write-Host "::$kind title=hubshot $n::$l"
+            } else { Write-Host $l }
+          }
+          if ($p.ExitCode -ne 0) { exit 1 }
       - name: Read versions and release notes
         id: ver
         shell: pwsh

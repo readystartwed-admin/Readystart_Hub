@@ -105,7 +105,16 @@ def main():
     if "--install" in sys.argv:
         i = sys.argv.index("--install")
         auto = sys.argv[i + 1] if i + 1 < len(sys.argv) else "nexus"
-    from hub.office import init_before_app
+    from hub.office import init_before_app, log
+    from hub.version import VERSION as _V
+    log(f"Readystart Hub {_V} start", sys.platform)
+    _old_hook = sys.excepthook
+
+    def _hook(t, v, tb):                        # 창 없는 exe: 처리 못한 오류를 문제 기록 파일에 남긴다
+        import traceback
+        log("ERROR", "".join(traceback.format_exception(t, v, tb)).replace("\n", " / "))
+        _old_hook(t, v, tb)
+    sys.excepthook = _hook
     init_before_app()                           # 설계사무소 화면(Qt WebView)은 QApplication 보다 먼저 준비
     qapp = QApplication(sys.argv)
     qapp.setApplicationName("Readystart Hub")
@@ -115,6 +124,10 @@ def main():
     elif sys.platform == "darwin":
         qapp.setFont(QFont("Apple SD Gothic Neo", 9))
     qapp.setWindowIcon(QIcon(resource("assets/hub.png")))
+    if "--office-smoke-hub" in sys.argv:        # CI 확인용: 실제 Hub 창에서 설계사무소 버튼 눌러 보기
+        from hub.office import smoke_hub
+        i = sys.argv.index("--office-smoke-hub")
+        sys.exit(smoke_hub(sys.argv[i + 1] if i + 1 < len(sys.argv) else "office_smoke_hub.png"))
     if "--office-smoke" in sys.argv:            # CI 확인용: 설계사무소 화면만 띄워 보고 종료
         from hub.office import smoke
         i = sys.argv.index("--office-smoke")

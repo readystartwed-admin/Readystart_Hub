@@ -116,8 +116,9 @@ def url() -> str:
     return f"http://127.0.0.1:{start_server()}/{PAGE}"
 
 
-def open_office() -> str:
+def open_office(*_) -> str:
     """설계사무소 창을 연다. 실패하면 오류 문구, 성공하면 빈 문자열."""
+    log("office: open separate window")
     if not os.path.isfile(os.path.join(office_dir(), PAGE)):
         return "설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요."
     try:
@@ -136,6 +137,31 @@ def open_office() -> str:
     if not webbrowser.open(u):
         return "브라우저를 열 수 없습니다. 주소: " + u
     return ""
+
+
+# ---------------------------------------------------------------- 문제 기록 (창 없는 exe 라 콘솔이 없음)
+
+def log_path() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "Readystart Hub", "hub_log.txt")
+
+
+def log(*a):
+    """%LOCALAPPDATA%\\Readystart Hub\\hub_log.txt 에 한 줄 남긴다 (1MB 넘으면 새로 시작)."""
+    try:
+        import time
+        p = log_path()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        mode = "w" if os.path.isfile(p) and os.path.getsize(p) > 1_000_000 else "a"
+        with open(p, mode, encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+    except Exception:
+        pass
+
+
+def log_exc(where: str):
+    import traceback
+    log(where, traceback.format_exc().replace("\n", " / "))
 
 
 # ---------------------------------------------------------------- Hub 창 안에서 보기 (Windows · WebView2)
@@ -164,6 +190,12 @@ def _webview2_runtime() -> bool:
 
 
 def embed_ok() -> bool:
+    ok = _embed_ok()
+    log("office: embed", ok)
+    return ok
+
+
+def _embed_ok() -> bool:
     """Hub 창 안에 넣을 수 있는지 (Windows + WebView2 런타임 + Qt WebView 의 webview2 플러그인)."""
     if os.environ.get("READYSTART_OFFICE_WINDOW") == "1":      # 문제가 있을 때 별도 창으로 되돌리는 스위치
         return False
@@ -196,26 +228,41 @@ def make_page(parent=None):
     """Hub 화면 스택에 넣을 설계사무소 화면. 넣을 수 없으면 None (그때는 open_office 로 별도 창)."""
     if not embed_ok():
         return None
-    from PySide6.QtCore import Qt, QUrl
+    from PySide6.QtCore import Qt, QTimer, QUrl
     from PySide6.QtWebView import QWebView, QWebViewLoadingInfo, QWebViewSettings
     from PySide6.QtWidgets import QLabel, QPushButton, QStackedLayout, QVBoxLayout, QWidget
 
+    class _Holder(QWidget):
+        """웹 화면 자리 (네이티브 창). 크기가 바뀌면 웹 화면도 맞춘다."""
+
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.setAttribute(Qt.WA_NativeWindow, True)
+            self.web = None
+            v = QVBoxLayout(self)
+            self.wait = QLabel("설계사무소를 불러오는 중…", self)
+            self.wait.setAlignment(Qt.AlignCenter)
+            v.addWidget(self.wait)
+
+        def fit(self):
+            if self.web is not None:
+                self.web.setGeometry(0, 0, self.width(), self.height())
+
+        def resizeEvent(self, e):
+            super().resizeEvent(e)
+            self.fit()
+
     class OfficePage(QWidget):
-        """처음 열 때 사무소를 불러오고, 다른 메뉴에 갔다 와도 그대로 둔다 (직원들이 계속 움직임)."""
+        """처음 열 때 사무소를 불러오고, 다른 메뉴에 갔다 와도 그대로 둔다 (직원들이 계속 움직임).
+        불러오는 동안은 '불러오는 중' 화면, 실패하거나 응답이 없으면 이유와 '별도 창으로 열기' 를 보여 준다
+        (빈 화면이나 이전 화면이 그대로 남아 있는 것처럼 보이지 않게)."""
 
         def __init__(self, parent=None):
             super().__init__(parent)
             self.setObjectName("page")
             self.loaded = False
+            self.ready = False
             self.lay = QStackedLayout(self)
-            self.web = QWebView()
-            st = self.web.settings()
-            st.setAttribute(QWebViewSettings.WebAttribute.LocalStorageEnabled, True)
-            st.setAttribute(QWebViewSettings.WebAttribute.JavaScriptEnabled, True)
-            self.web.loadingChanged.connect(self._loading)
-            self.box = QWidget.createWindowContainer(self.web, self)
-            self.box.setFocusPolicy(Qt.StrongFocus)
-            self.lay.addWidget(self.box)
             # 불러오기 실패 화면
             self.err = QWidget(self)
             v = QVBoxLayout(self.err)
@@ -223,6 +270,7 @@ def make_page(parent=None):
             v.addStretch(1)
             self.msg = QLabel("", self.err)
             self.msg.setWordWrap(True)
+            self.msg.setTextInteractionFlags(Qt.TextSelectableByMouse)
             v.addWidget(self.msg)
             again = QPushButton("다시 불러오기", self.err)
             again.clicked.connect(self.reload)
@@ -232,6 +280,27 @@ def make_page(parent=None):
             v.addWidget(ext)
             v.addStretch(2)
             self.lay.addWidget(self.err)
+            # 웹 화면 자리. QWebView 는 이 자리(네이티브 창)를 부모로 해서 만든다.
+            # (createWindowContainer 로 붙이면 Windows 에서 웹 화면이 그려지지 않고 이전 화면이 남는 경우가 있었다, v2.3.0)
+            self.box = _Holder(self)
+            self.lay.addWidget(self.box)
+            self.web = None
+            self._timer = QTimer(self, singleShot=True, interval=25000, timeout=self._timeout)
+
+        def _make_web(self):
+            """웹 화면(WebView2)은 처음 열 때, 자리가 화면에 보인 뒤에 만든다."""
+            if self.web is not None:
+                return
+            self.box.winId()                              # 자리의 네이티브 창을 확실히 만든다
+            self.web = QWebView(self.box.windowHandle())
+            st = self.web.settings()
+            st.setAttribute(QWebViewSettings.WebAttribute.LocalStorageEnabled, True)
+            st.setAttribute(QWebViewSettings.WebAttribute.JavaScriptEnabled, True)
+            self.web.loadingChanged.connect(self._loading)
+            self.box.web = self.web
+            self.box.fit()
+            self.web.show()
+            log("office: web view created", self.box.size().toTuple())
 
         def ensure_loaded(self) -> str:
             """처음 보일 때 한 번 불러온다. 실패하면 오류 문구."""
@@ -244,8 +313,17 @@ def make_page(parent=None):
             except OSError as e:
                 return f"설계사무소를 열 수 없습니다: {e}"
             self.loaded = True
-            self.lay.setCurrentWidget(self.box)
-            self.web.setUrl(QUrl(u))
+            self.ready = False
+            self.lay.setCurrentWidget(self.box)          # '불러오는 중' 글자는 자리 위에 있다가 웹 화면에 덮인다
+            try:
+                self._make_web()
+                self.web.setUrl(QUrl(u))
+            except Exception as e:
+                log_exc("office: web view failed")
+                self._show_err(f"Hub 창 안에 설계사무소를 띄우지 못했습니다.\n({e})")
+                return ""
+            log("office: load", u)
+            self._timer.start()
             return ""
 
         def reload(self):
@@ -254,12 +332,49 @@ def make_page(parent=None):
             if err:
                 self._show_err(err)
 
+        def _show_web(self):
+            if not self.ready:
+                self.ready = True
+                self._timer.stop()
+                self.lay.setCurrentWidget(self.box)
+                log("office: shown")
+
         def _loading(self, info):
-            if info.status() == QWebViewLoadingInfo.LoadStatus.Failed:
+            st = info.status()
+            log("office: loading", st, info.errorString() or "")
+            if st == QWebViewLoadingInfo.LoadStatus.Succeeded:
+                self._show_web()
+            elif st == QWebViewLoadingInfo.LoadStatus.Failed:
                 self._show_err("설계사무소 화면을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.\n"
                                "(3D 화면 부품을 인터넷에서 받아 옵니다)\n\n" + (info.errorString() or ""))
 
+        def _timeout(self):
+            # 완료 신호를 못 받았어도 실제로는 열렸을 수 있다 → 페이지에 직접 물어본다
+            log("office: timeout, progress", self.web.loadProgress() if self.web else None)
+            done = {"v": False}
+
+            def got(r):
+                done["v"] = True
+                log("office: readyState", r)
+                if str(r) in ("complete", "interactive"):
+                    self._show_web()
+                else:
+                    self._no_answer()
+            try:
+                self.web.runJavaScript("document.readyState", got)
+            except Exception:
+                log_exc("office: runJavaScript")
+            QTimer.singleShot(4000, lambda: None if done["v"] or self.ready else self._no_answer())
+
+        def _no_answer(self):
+            if self.ready:
+                return
+            self._show_err("Hub 창 안의 웹 화면(Microsoft Edge WebView2)이 응답하지 않습니다.\n"
+                           "'별도 창으로 열기' 를 눌러 주세요. 문제 기록: " + log_path())
+
         def _show_err(self, text_: str):
+            self._timer.stop()
+            log("office: error", text_.replace("\n", " "))
             self.msg.setText(text_)
             self.lay.setCurrentWidget(self.err)
 
@@ -310,4 +425,111 @@ def smoke(out_png: str) -> int:
 
     QTimer.singleShot(20000, check)
     QTimer.singleShot(60000, lambda: (print("office-smoke: timeout"), app.exit(1)))
+    return app.exec()
+
+
+def smoke_hub(out_png: str) -> int:
+    """CI 확인용 (ReadystartHub.exe --office-smoke-hub 결과.png): 실제 Hub 창(가짜 로그인)을 띄워
+    왼쪽 '설계사무소' 버튼을 눌렀을 때 화면이 사무소로 바뀌는지 확인하고, 화면을 찍어 로그에 남긴다."""
+    import base64
+    import traceback
+    from types import SimpleNamespace
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QTimer
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    logf = out_png + ".log"
+
+    def log(*a):
+        with open(logf, "a", encoding="utf-8") as f:
+            f.write(" ".join(str(x) for x in a) + "\n")
+
+    def hook(t, v, tb):
+        log("EXCEPTION", "".join(traceback.format_exception(t, v, tb)).replace("\n", " / "))
+    sys.excepthook = hook
+
+    class Fake:
+        def __getattr__(self, name):
+            return lambda *a, **k: [] if name.startswith(("list", "users", "pending")) else None
+        def can_use(self, *a):
+            return True
+        def count(self):
+            return 1
+    user = SimpleNamespace(id="u1", username="smoke", display="Smoke", role="admin", is_admin=True,
+                           status="active", email="", phone="", dept="")
+    from hub.window import ONBOARD_KEY, HubWindow, Model
+    from PySide6.QtCore import QSettings
+    QSettings("WorkManager", "NexusHub").setValue(ONBOARD_KEY, "1")     # 시작 안내 창이 화면을 가리지 않게
+    m = Model()
+    m.refresh(online=False)
+    try:
+        w = HubWindow(user, Fake(), m)
+    except Exception:
+        log("EXCEPTION window", traceback.format_exc().replace("\n", " / "))
+        return 1
+    from PySide6.QtCore import Qt
+    w.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+    w.resize(1400, 860)
+    w.move(20, 20)
+    w.show()
+    w.raise_()
+    w.activateWindow()
+    log("office page:", type(w.office).__name__ if w.office is not None else None)
+    res = {"code": 1}
+
+    def shot(tag):
+        try:
+            g = w.frameGeometry()
+            pm = w.screen().grabWindow(0, g.x(), g.y(), g.width(), g.height()).scaledToWidth(640)
+            ba = QByteArray()
+            buf = QBuffer(ba)
+            buf.open(QIODevice.WriteOnly)
+            pm.save(buf, "JPG", 35)
+            pm.save(out_png)
+            b = base64.b64encode(bytes(ba)).decode()
+            log(f"IMG {tag} {len(b)}")
+            for i in range(0, len(b), 3900):
+                log(f"IMGPART {tag} {i // 3900}: {b[i:i + 3900]}")
+        except Exception as e:
+            log("screenshot failed", e)
+
+    def click():
+        log("click office_btn; checkable", w.office_btn.isCheckable())
+        w.office_btn.click()
+        QTimer.singleShot(1500, after_click)
+
+    def after_click():
+        cur = w.stack.currentWidget()
+        log("page:", w.page, "current is office:", cur is w.office, "visible:",
+            w.office.isVisible() if w.office is not None else None,
+            "showing:", type(w.office.lay.currentWidget()).__name__ if w.office is not None else None)
+        QTimer.singleShot(20000, check)
+
+    def check():
+        if w.office is None:
+            finish()
+            return
+        js = ("[typeof THREE, typeof THREE.FBXLoader, document.querySelectorAll('#roster button').length, "
+              "!!document.querySelector('canvas'), innerWidth, innerHeight].join(',')")
+
+        def got(r):
+            log("js:", r, "| ready:", w.office.ready, "| showing web:", w.office.lay.currentWidget() is w.office.box,
+                "| msg:", w.office.msg.text().replace("\n", " "))
+            parts = str(r).split(",")
+            res["code"] = 0 if (w.page == "office" and w.office.ready and len(parts) == 6
+                                and parts[1] == "function") else 1
+            finish()
+        w.office.web.runJavaScript(js, got)
+        QTimer.singleShot(8000, finish)
+
+    def finish():
+        if res.get("done"):
+            return
+        res["done"] = True
+        shot("open")                               # 1) 사무소가 보여야 함
+        w.go("home")
+        QTimer.singleShot(2500, lambda: (shot("home"), w.office_btn.click(),   # 2) 홈이 보여야 함
+                                         QTimer.singleShot(3000, lambda: (shot("back"), app.exit(res["code"])))))
+
+    QTimer.singleShot(4000, click)
+    QTimer.singleShot(90000, lambda: (log("timeout"), app.exit(1)))
     return app.exec()
