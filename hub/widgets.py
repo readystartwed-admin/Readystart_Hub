@@ -35,7 +35,11 @@ class MovingArt:
             pm = self.movie.currentPixmap()
             if not pm.isNull():
                 return pm
-        return art(self.name)
+        pm = art(self.name)
+        if pm.isNull() and self.movie is None and "." in self.name:
+            # WebP 를 못 읽는 환경이면 같은 이름의 정지 그림(.jpg)으로
+            pm = art(self.name.rsplit(".", 1)[0] + ".jpg")
+        return pm
 
     def play(self, on: bool):
         if self.movie is None:
