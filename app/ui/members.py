@@ -16,6 +16,7 @@ BASE_COLS = ["아이디", "이름", "권한", "상태"]
 TAIL_COLS = ["부서", "휴대폰", "생년월일", "가입일", "마지막 로그인", "메모"]   # 부서·연락처는 관리자만 봄
 APP_COL0 = len(BASE_COLS)          # 앱별 사용 권한 칸 시작 위치
 COLS = BASE_COLS + [p.name for p in APPS] + TAIL_COLS
+REQ_COLS = ["아이디", "이름", "부서", "요청한 앱", "요청 시각", ""]
 
 
 class AddMemberDialog(QDialog):
@@ -54,8 +55,9 @@ class MembersTab(QWidget):
         self.title = QLabel("회원 관리")
         self.title.setFont(theme.brand_font(26))
         lay.addWidget(self.title)
-        self.sub = QLabel("가입 신청 승인, 앱별 사용 권한, 정지, 권한 변경, 비밀번호 초기화를 할 수 있습니다. "
-                          "앱 이름 칸을 체크하면 그 회원이 해당 앱을 쓸 수 있습니다. 이 탭은 관리자만 볼 수 있습니다.")
+        self.sub = QLabel("가입 신청 승인, 앱 사용 승인 요청 처리, 앱별 사용 권한, 정지, 권한 변경, 비밀번호 초기화를 할 수 "
+                          "있습니다. 앱 이름 칸을 체크하면 그 회원이 해당 앱을 쓸 수 있습니다 (회원 화면에 바로 반영). "
+                          "이 탭은 관리자만 볼 수 있습니다.")
         self.sub.setWordWrap(True)
         lay.addWidget(self.sub)
 
@@ -78,6 +80,29 @@ class MembersTab(QWidget):
         add.clicked.connect(self.add_member)
         bar.addWidget(add)
         lay.addLayout(bar)
+
+        # 앱 사용 승인 요청 (회원이 Hub 의 '승인 요청' 버튼으로 보낸 것)
+        self.req_box = QWidget()
+        rl = QVBoxLayout(self.req_box)
+        rl.setContentsMargins(0, 4, 0, 6)
+        rl.setSpacing(6)
+        self.req_title = QLabel()
+        f = self.req_title.font(); f.setBold(True); f.setPointSizeF(f.pointSizeF() + 1.5); self.req_title.setFont(f)
+        rl.addWidget(self.req_title)
+        self.req_table = QTableWidget(0, len(REQ_COLS))
+        self.req_table.setHorizontalHeaderLabels(REQ_COLS)
+        self.req_table.verticalHeader().hide()
+        self.req_table.setSelectionMode(QAbstractItemView.NoSelection)
+        self.req_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.req_table.setShowGrid(False)
+        self.req_table.verticalHeader().setDefaultSectionSize(46)
+        rh = self.req_table.horizontalHeader()
+        rh.setSectionResizeMode(QHeaderView.ResizeToContents)
+        rh.setStretchLastSection(True)
+        rh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        rl.addWidget(self.req_table)
+        lay.addWidget(self.req_box)
+        self.req_box.hide()
 
         self.summary = QLabel()
         lay.addWidget(self.summary)
@@ -112,6 +137,9 @@ class MembersTab(QWidget):
         self.sub.setStyleSheet(f"color:{theme.t('mut')};")
         self.note.setStyleSheet(f"color:{theme.t('mut')}; font-size:8.5pt;")
         self.summary.setStyleSheet(f"color:{theme.t('mut')};")
+        self.req_title.setStyleSheet(f"color:{theme.t('acc')};")
+        self.req_table.setStyleSheet(f"QTableWidget{{border:1px solid {theme.t('acc')}; border-radius:8px;}}"
+                                     "QTableWidget::item{padding:0 10px;}")
         self.table.setStyleSheet(f"QTableWidget{{border:1px solid {theme.t('line')}; border-radius:8px;}}"
                                  "QTableWidget::item{padding:0 10px;}")
         if self.table.rowCount():
@@ -130,6 +158,13 @@ class MembersTab(QWidget):
         except AuthError:
             grants = None
         self._grants = grants
+        try:
+            reqs = self.accounts.app_requests() if hasattr(self.accounts, "app_requests") else None
+        except AuthError:
+            reqs = None
+        self._reqs = {}
+        for q in reqs or []:
+            self._reqs.setdefault(q["user_id"], set()).add(q["app"])
         self._users = {u.id: u for u in users}
         self._filling = True
         self.table.setRowCount(len(users))
@@ -155,11 +190,61 @@ class MembersTab(QWidget):
             if u.id == cur:
                 self.table.selectRow(r)
         self._filling = False
+        self._fill_requests(reqs or [])
         n_p = sum(u.status == "pending" for u in users)
+        n_r = len(reqs or [])
         self.summary.setText(f"전체 {len(users)}명  ·  관리자 {sum(u.role == 'admin' for u in users)}명  ·  "
-                             f"승인 대기 {n_p}명  ·  정지 {sum(u.status == 'suspended' for u in users)}명")
-        self.pending_changed.emit(n_p)
+                             f"승인 대기 {n_p}명  ·  앱 승인 요청 {n_r}건  ·  "
+                             f"정지 {sum(u.status == 'suspended' for u in users)}명")
+        self.pending_changed.emit(n_p + n_r)
         self.update_buttons()
+
+    # 앱 사용 승인 요청 -------------------------------------------------------
+    def _fill_requests(self, reqs):
+        names = {p.id: p.name for p in APPS}
+        rows = [q for q in reqs if q["user_id"] in self._users]
+        self.req_box.setVisible(bool(rows))
+        if not rows:
+            return
+        self.req_title.setText(f"앱 사용 승인 요청 {len(rows)}건 — 승인하면 회원 화면에 바로 반영됩니다")
+        self.req_table.setRowCount(0)            # 이전 버튼들을 지우고 새로 채움
+        self.req_table.setRowCount(len(rows))
+        for r, q in enumerate(rows):
+            u = self._users[q["user_id"]]
+            for c, v in enumerate([u.username, u.name, u.dept, names.get(q["app"], q["app"]), q.get("requested_at", "")]):
+                self.req_table.setItem(r, c, QTableWidgetItem(v))
+            w = QWidget()
+            w.setAutoFillBackground(True)        # 버튼 뒤가 비치면 이전 그림이 겹쳐 보임
+            h = QHBoxLayout(w)
+            h.setContentsMargins(6, 4, 6, 4)
+            h.setSpacing(6)
+            ok = QPushButton("승인")
+            ok.setProperty("primary", True)
+            ok.clicked.connect(lambda _=False, uid=u.id, app=q["app"]: self._answer(uid, app, True))
+            no = QPushButton("거절")
+            no.clicked.connect(lambda _=False, uid=u.id, app=q["app"]: self._answer(uid, app, False))
+            for b in (ok, no):
+                b.setMinimumWidth(72)
+                h.addWidget(b)
+            h.addStretch(1)
+            self.req_table.setCellWidget(r, len(REQ_COLS) - 1, w)
+        self.req_table.viewport().update()
+        self.req_table.setFixedHeight(min(6, len(rows)) * 46 + self.req_table.horizontalHeader().height() + 6)
+
+    def _answer(self, uid, app, approve: bool):
+        u = self._users.get(uid)
+        name = next((p.name for p in APPS if p.id == app), app)
+        if not approve and QMessageBox.question(
+                self, "승인 요청 거절", f"'{u.username if u else uid}' 의 {name} 사용 요청을 거절할까요?") != QMessageBox.Yes:
+            return
+        try:
+            if approve:
+                self.accounts.set_app_grant(self.me, uid, app, True)    # 서버에서 요청도 함께 지움
+            else:
+                self.accounts.dismiss_request(self.me, uid, app)
+        except AuthError as ex:
+            QMessageBox.warning(self, "앱 사용 승인", str(ex))
+        self.refresh(uid)
 
     # 앱별 사용 권한 ---------------------------------------------------------
     @staticmethod
@@ -179,8 +264,13 @@ class MembersTab(QWidget):
         on = bool(grants and app_id in grants.get(u.id, set()))
         it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
         it.setCheckState(Qt.Checked if on else Qt.Unchecked)
-        it.setText("허용" if on else "")
-        it.setToolTip("체크하면 이 회원이 앱을 사용할 수 있습니다.")
+        asked = not on and app_id in getattr(self, "_reqs", {}).get(u.id, set())
+        it.setText("허용" if on else ("요청됨" if asked else ""))
+        if asked:
+            it.setForeground(QColor(theme.t("acc")))
+            f = it.font(); f.setBold(True); it.setFont(f)
+        it.setToolTip("회원이 사용 승인을 요청했습니다. 체크하면 승인됩니다." if asked
+                      else "체크하면 이 회원이 앱을 사용할 수 있습니다.")
         return it
 
     def _on_item_changed(self, it):

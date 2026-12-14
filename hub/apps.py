@@ -398,7 +398,21 @@ class DetailPage(QWidget):
         self._busy = None
         clear(self.status_box)
         if not m.can_use(p.id) and st != "busy":
-            self.status_box.addWidget(text("관리자 승인이 필요합니다. 관리자에게 사용 권한을 요청하세요.", "p", wrap=True))
+            req = m.requested(p.id)
+            if req is None:
+                self.status_box.addWidget(text("관리자 승인이 필요합니다. 관리자에게 사용 권한을 요청하세요.", "p", wrap=True))
+                return
+            r = QHBoxLayout()
+            b = pill("요청됨" if req else "승인 요청", "primary", small=False)
+            b.setEnabled(not req)
+            b.clicked.connect(lambda: self.win.do(p.id, "request"))
+            r.addWidget(b)
+            r.addStretch(1)
+            self.status_box.addLayout(r)
+            self.status_box.addWidget(text(
+                f"관리자에게 승인을 요청했습니다. 승인되면 다시 로그인하지 않아도 바로 {p.name} 을(를) 설치할 수 있습니다."
+                if req else f"{p.name} 을(를) 쓰려면 관리자 승인이 필요합니다. [승인 요청]을 누르면 관리자에게 요청이 전달됩니다.",
+                "sub", wrap=True))
             return
         if st == "busy":
             r = QHBoxLayout()

@@ -242,9 +242,17 @@ class HomePage(QWidget):
             info = INFO.get(p.id)
             st = m.state(p)
             if not m.can_use(p.id):
-                out.append((p, f"{p.name} 사용 승인 요청하기",
-                            f"관리자가 {p.name} 사용을 승인하면 바로 설치해서 쓸 수 있습니다.",
-                            "자세히", lambda pid=p.id: win.show_detail(pid)))
+                req = m.requested(p.id)
+                if req:
+                    out.append((p, f"{p.name} 승인 기다리는 중",
+                                "관리자에게 요청했습니다. 승인되면 다시 로그인하지 않아도 바로 쓸 수 있습니다.",
+                                "자세히", lambda pid=p.id: win.show_detail(pid)))
+                else:
+                    out.append((p, f"{p.name} 사용 승인 요청하기",
+                                f"관리자가 {p.name} 사용을 승인하면 바로 설치해서 쓸 수 있습니다.",
+                                "자세히" if req is None else "승인 요청",
+                                (lambda pid=p.id: win.show_detail(pid)) if req is None
+                                else (lambda pid=p.id: win.do(pid, "request"))))
                 continue
             if st in ("installed", "update"):
                 out.append((p, f"{p.name} 에서 작업 이어서 하기", p.desc, f"{p.name} 열기",

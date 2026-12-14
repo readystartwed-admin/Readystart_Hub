@@ -310,9 +310,17 @@ class AppCard(Card):
         allowed = m.can_use(p.id)
         status, color, spin = "", k["sub"], False
         kind = "outline"
+        req = m.requested(p.id) if not allowed else None
         if not allowed and st != "busy":
-            status, color = "관리자 승인 필요", k["neg"]
-            text_, act = "승인 필요", ""
+            if req:
+                status, color = "승인 요청됨 · 관리자 확인 중", k["acc"]
+                text_, act = "요청됨", ""
+            elif req is False:
+                status, color = "관리자 승인 필요", k["neg"]
+                text_, act = "승인 요청", "request"
+            else:
+                status, color = "관리자 승인 필요", k["neg"]
+                text_, act = "승인 필요", ""
         elif st == "busy":
             status, color, spin = job.label(), k["ink"], True
             text_, act = ("취소", "cancel") if job.can_cancel() else (f"{job.verb} 중", "")
@@ -345,6 +353,8 @@ class AppCard(Card):
             self.menu.addAction("열기", lambda: self.action.emit(p.id, "open"))
             if st == "update":
                 self.menu.addAction("업데이트", lambda: self.action.emit(p.id, "update"))
+        if req is False:
+            self.menu.addAction("승인 요청", lambda: self.action.emit(p.id, "request"))
         self.menu.addAction("제품 세부 정보 보기", lambda: self.action.emit(p.id, "detail"))
         if rel:
             self.menu.addAction("새로운 기능 보기", lambda: self.action.emit(p.id, "notes"))
