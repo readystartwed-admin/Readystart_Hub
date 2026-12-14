@@ -6,13 +6,48 @@ BannerCard: 왼쪽 검은 글 영역 + 오른쪽 그림 (추천 배너) / AppCar
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QMovie, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
 from app import theme, updates
 from app.ui import icons
+from app.ui.brand import asset
 from app.ui.spectrum import AppTile, art, paint_cover
+
+
+class MovingArt:
+    """움직이는 그림 (애니메이션 WebP · GIF). 이름이 .webp / .gif 면 화면에 보일 때만 재생하고,
+    아니면(또는 못 읽으면) 보통 그림(art)을 그대로 쓴다."""
+
+    def __init__(self, widget, name: str):
+        self.name = name
+        self.movie = None
+        if name.lower().endswith((".webp", ".gif")):
+            m = QMovie(asset(name), parent=widget)
+            if m.isValid() and m.frameCount() != 1:
+                m.setCacheMode(QMovie.CacheAll)
+                m.frameChanged.connect(lambda _i: widget.update())
+                self.movie = m
+
+    def pixmap(self):
+        if self.movie is not None:
+            pm = self.movie.currentPixmap()
+            if not pm.isNull():
+                return pm
+        pm = art(self.name)
+        if pm.isNull() and self.movie is None and "." in self.name:
+            # WebP 를 못 읽는 환경이면 같은 이름의 정지 그림(.jpg)으로
+            pm = art(self.name.rsplit(".", 1)[0] + ".jpg")
+        return pm
+
+    def play(self, on: bool):
+        if self.movie is None:
+            return
+        if on and self.movie.state() != QMovie.Running:
+            self.movie.start()
+        elif not on and self.movie.state() == QMovie.Running:
+            self.movie.setPaused(True)
 
 
 def clear(layout: QLayout):
@@ -145,6 +180,7 @@ class ArtThumb(QWidget):
     def __init__(self, name: str, radius=10, fx=0.5, fy=0.25, corners="all", shade=0, ratio=0.0, parent=None):
         super().__init__(parent)
         self.name, self.radius, self.fx, self.fy, self.corners = name, radius, fx, fy, corners
+        self.moving = MovingArt(self, name)
         self.shade = shade      # 왼쪽에서 오른쪽으로 옅어지는 검은 그늘 (글자를 올릴 때)
         self.ratio = ratio      # 높이/너비. 주면 그림 전체가 보이도록 높이를 너비에 맞춘다
         if ratio:
@@ -183,7 +219,7 @@ class ArtThumb(QWidget):
             path.addRect(r.adjusted(0, r.height() / 2, 0, 0))
         path.setFillRule(Qt.WindingFill)
         p.setClipPath(path.simplified())
-        paint_cover(p, art(self.name), r, self.fx, self.fy)
+        paint_cover(p, self.moving.pixmap(), r, self.fx, self.fy)
         if self.shade:
             g = QLinearGradient(r.topLeft(), r.topRight())
             g.setColorAt(0, QColor(0, 0, 0, self.shade))
@@ -214,6 +250,7 @@ class BannerCard(QFrame):
     def __init__(self, product, title: str, button: str, art_name: str, fy=0.2, anim=None, parent=None):
         super().__init__(parent)
         self.art_name, self.fy = art_name, fy
+        self.moving = MovingArt(self, art_name)     # .webp 면 영상처럼 움직임
         self.frames, self.frame_i = [], 0
         self.timer = None
         if anim:
@@ -256,15 +293,26 @@ class BannerCard(QFrame):
         super().showEvent(e)
         if self.timer:
             self.timer.start()
+        else:
+            self.moving.play(True)
 
     def hideEvent(self, e):
         super().hideEvent(e)
         if self.timer:
             self.timer.stop()
+        self.moving.play(False)
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton:
             self.clicked.emit()
+
+    def showEvent(self, e):
+        self.moving.play(True)
+        super().showEvent(e)
+
+    def hideEvent(self, e):
+        self.moving.play(False)
+        super().hideEvent(e)
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -278,7 +326,7 @@ class BannerCard(QFrame):
         if self.frames:
             paint_cover(p, self.frames[self.frame_i], ar, 0.5, 0.5)
         else:
-            paint_cover(p, art(self.art_name), ar, 0.5, self.fy)
+            paint_cover(p, self.moving.pixmap(), ar, 0.5, self.fy)
         g = QLinearGradient(ar.left() - 1, 0, ar.left() + 48, 0)
         g.setColorAt(0, QColor(0, 0, 0, 255))
         g.setColorAt(1, QColor(0, 0, 0, 0))
