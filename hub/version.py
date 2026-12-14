@@ -1,7 +1,10 @@
 """Readystart Hub 버전과 업데이트 내역. 수정할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 추가한다."""
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 
 CHANGELOG = [
+    ("2.4.2", "2026-12-14", [
+        "VectorMesh 앱 카드 · 배너의 로고를 새 VM 로고로",
+    ]),
     ("2.4.1", "2026-12-14", [
         "추천 앱 배너가 움직여요: VectorMesh 배너에서 하중을 받은 보가 휘고 응력 색 · 반력 화살표가 바뀌는 짧은 애니메이션 (화면에 보일 때만 재생). 영어 이름표(P Load · R Reaction · M Moment)와 응력 색 범례 표시",
     ]),
