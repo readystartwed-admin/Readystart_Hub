@@ -74,12 +74,13 @@ INFO = {
             ("단계별 안내", "역학 지식이 없어도 단계 가이드와 기본값, 예제로 바로 시작합니다."),
         ],
         learn=[
-            ("포장 낙하 시험 시작하기", "기능 소개 · 4분", "art_testdesk.jpg"),
+            ("포장 낙하 시험 시작하기", "기능 소개 · 4분", "art_testdesk_anim.jpg"),
             ("외박스와 완충재 고르기", "기능 소개 · 3분", "art_testdesk.jpg"),
             ("에어 리크로 IP67 확인하기", "기능 소개 · 3분", "art_testdesk.jpg"),
             ("결과 읽는 법", "기능 소개 · 2분", "art_testdesk.jpg"),
         ],
-        banner=("TestDesk 로 시험 전에 낙하 · 방수 결과를 미리 확인해 보세요.", "시작하기", "art_testdesk.jpg"),
+        # 움직이는 그림 (낙하 · 에어 리크 애니메이션, TestDesk tools/make_testdesk_anim.py 로 만듦)
+        banner=("TestDesk 로 시험 전에 낙하 · 방수 결과를 미리 확인해 보세요.", "시작하기", "art_testdesk_anim.webp"),
     ),
     "vectormesh": Info(
         long_desc=("VectorMesh 는 힘의 벡터(정역학 · 동역학)를 초보자도 단계별로 해석하는 데스크탑 앱입니다. 정적 구조 · 좌굴 · 진동 · "
