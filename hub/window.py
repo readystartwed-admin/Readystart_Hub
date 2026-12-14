@@ -43,6 +43,7 @@ class Model:
     def __init__(self):
         self.latest: dict[str, updates.Release | None] = {}
         self.installed: dict[str, dict | None] = {}
+        self.platforms: dict[str, list[str]] = {}    # 앱별 지원 운영체제 (Release 설치 파일 기준)
         self.jobs: dict[str, Job] = {}
         self.history: list[tuple[float, str, str, bool]] = []    # (시각, 앱 이름, 문구, 성공)
         self.error = ""
@@ -56,6 +57,7 @@ class Model:
                 self.error = ""
                 for p in APPS + [HUB]:
                     self.latest[p.id] = updates.latest(p, refresh=False)
+                    self.platforms[p.id] = updates.platforms(p, refresh=False)
             except updates.UpdateError as e:
                 self.error = str(e)
         for p in APPS:
@@ -73,6 +75,10 @@ class Model:
             return "none"
         # Mac: 서버는 연결됐는데 Mac 설치 파일(dmg)이 아직 없는 앱
         return "nomac" if updates.IS_MAC and not self.error and p.id in self.latest else "offline"
+
+    def os_list(self, p: Product) -> list[str]:
+        """지원 운영체제. 서버 정보가 없으면 지금 PC 의 운영체제만."""
+        return self.platforms.get(p.id) or ["Mac" if updates.IS_MAC else "Windows"]
 
     def updatable(self) -> list[Product]:
         return [p for p in APPS if self.state(p) == "update"]

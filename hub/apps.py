@@ -14,7 +14,7 @@ from app.products import APPS, HUB
 from app.ui import icons
 from app.ui.spectrum import AppTile, ThinBar
 
-from .catalog import DETAIL_BANNER, INFO, OS_NAME
+from .catalog import DETAIL_BANNER, INFO
 from .widgets import (AppCard, ArtThumb, BannerCard, Card, Link, SoonCard, chip, clear, icon_label, pal, pill,
                       size_text, text)
 
@@ -222,8 +222,9 @@ class DetailPage(QWidget):
         cl.addSpacing(4)
         tabs = QHBoxLayout()
         tabs.setSpacing(0)
-        # 데스크톱(Windows) 전용: 모바일 · 태블릿 · 웹 탭은 두지 않고 아래 한 줄로 안내
-        for ic, label, on in (("desktop", f"데스크톱 ({OS_NAME})", True),):
+        # 데스크톱 전용 (배포된 운영체제마다 탭: Windows / Mac). 모바일 · 태블릿 · 웹 탭은 두지 않고 아래 한 줄로 안내
+        oses = self.win.model.os_list(p)
+        for ic, label, on in [("desktop", f"데스크톱 ({o})", True) for o in oses]:
             t = QVBoxLayout()
             t.setSpacing(2)
             il = icon_label(ic, 16, k["ink"] if on else k["sub"])
@@ -240,9 +241,12 @@ class DetailPage(QWidget):
             w.setLayout(t)
             w.setToolTip("" if on else "준비 중입니다")
             tabs.addWidget(w)
+            tabs.addSpacing(10)
         tabs.addStretch(1)
         cl.addLayout(tabs)
-        cl.addWidget(text(f"{OS_NAME} 데스크톱 앱입니다. 모바일 · 태블릿 · 웹은 지원하지 않습니다.", "sub", wrap=True))
+        cl.addWidget(text(f"{' · '.join(oses)} 데스크톱 앱입니다"
+                          + (" (Mac: Apple 실리콘 · Intel)" if "Mac" in oses else "")
+                          + ". 모바일 · 태블릿 · 웹은 지원하지 않습니다.", "sub", wrap=True))
         desc = info.long_desc if info else p.desc
         short = desc if self.expanded or len(desc) < 90 else desc[:88].rstrip() + "…"
         d = text(short, "ink", wrap=True)
@@ -338,7 +342,7 @@ class DetailPage(QWidget):
             t.addWidget(AppTile(q, 30))
             t.addWidget(text(q.name, "h3"), 1)
             dk = icon_label("desktop", 16, k["sub"])        # 데스크톱 전용 표시
-            dk.setToolTip(f"{OS_NAME} 데스크톱")
+            dk.setToolTip(" · ".join(self.win.model.os_list(q)) + " 데스크톱")
             t.addWidget(dk, 0, Qt.AlignTop)
             cv.addLayout(t)
             cv.addWidget(text(q.desc, "p", wrap=True))
