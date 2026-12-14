@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSettings, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
                                QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
@@ -64,6 +64,12 @@ class QuickBar(Card):
         mm.addAction("업데이트 확인", win.check_updates)
         mm.addAction("다운로드 폴더 열기", win.open_downloads)
         mm.addAction("모든 앱 보기", lambda: win.go("apps"))
+        home = getattr(win, "home", None)
+        if home is not None and hasattr(home, "set_recent_visible"):
+            shown = home.recent_visible()
+            mm.addSeparator()
+            mm.addAction("최근 파일 닫기" if shown else "최근 파일 보기",
+                         lambda: home.set_recent_visible(not shown))
         more.setMenu(mm)
         more.setPopupMode(QToolButton.InstantPopup)
         h.addWidget(more)
@@ -115,8 +121,9 @@ class HomePage(QWidget):
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(12)
         h.addWidget(sa, 1)
-        self.recent = RecentPanel(win)
+        self.recent = RecentPanel(win, on_close=lambda: self.set_recent_visible(False))
         h.addWidget(self.recent)
+        self.recent.setVisible(self.recent_visible())
         self.quick = None
         self.tabs_row = None
 
@@ -148,6 +155,17 @@ class HomePage(QWidget):
         self.left.addWidget(self.card)
         self.left.addStretch(1)
         self.recent.refresh()
+
+    # 최근 파일 패널 닫기 / 다시 보기 (닫은 상태는 기억, 다시 열기: 위 ⋯ 메뉴 · 빠른 작업 '최근 파일 보기')
+    def recent_visible(self) -> bool:
+        return QSettings("WorkManager", "NexusHub").value("home/recent_visible", "1") != "0"
+
+    def set_recent_visible(self, on: bool):
+        QSettings("WorkManager", "NexusHub").setValue("home/recent_visible", "1" if on else "0")
+        self.recent.setVisible(on)
+        self.refresh()
+        if not on and hasattr(self.win, "toast"):
+            self.win.toast("최근 파일을 닫았습니다. 위쪽 ⋯ 메뉴의 '최근 파일 보기'로 다시 열 수 있습니다.")
 
     def set_tab(self, name):
         self.tab = name
@@ -381,9 +399,10 @@ class HomePage(QWidget):
 class RecentPanel(Card):
     """오른쪽 '최근 파일' 카드: 분류 선택 · 목록/격자 보기 · 폴더 열기."""
 
-    def __init__(self, win):
+    def __init__(self, win, on_close=None):
         super().__init__("card", 16, False)
         self.win = win
+        self.on_close = on_close
         self.filter = "모두"
         self.as_list = False
         self.setFixedWidth(292)
@@ -400,6 +419,10 @@ class RecentPanel(Card):
         add = _icon_btn("plus", "파일 열기")
         add.clicked.connect(self._open_file)
         head.addWidget(add)
+        if self.on_close:
+            cl = _icon_btn("close", "최근 파일 닫기")
+            cl.clicked.connect(self.on_close)
+            head.addWidget(cl)
         self.v.addLayout(head)
         tools = QHBoxLayout()
         tools.setSpacing(4)
