@@ -105,7 +105,7 @@ class AppsPage(QWidget):
             first = next((p for p in APPS if not m.installed.get(p.id) and p.id in INFO), APPS[0] if APPS else None)
             if first and first.id in INFO:
                 b = INFO[first.id].banner
-                ban = BannerCard(first, b[0], b[1], b[2], fy=0.15)
+                ban = BannerCard(first, b[0], b[1], b[2], fy=0.15, anim=INFO[first.id].banner_anim)
                 ban.clicked.connect(lambda: win.do(first.id, "detail"))
                 items.append((ban, 2))
             for p in APPS:

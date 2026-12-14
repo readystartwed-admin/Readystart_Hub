@@ -22,6 +22,8 @@ class Info:
     languages: str = "한국어"
     platform: str = PLATFORM
     quick: list[tuple[str, str]] = field(default_factory=list)   # 빠른 작업: (아이콘, 이름)
+    # 움직이는 추천 배너: (그림 띠, 장 수, 초당 장 수). 그림 띠 = 같은 크기 장면을 위에서 아래로 이어 붙인 jpg
+    banner_anim: tuple[str, int, int] | None = None
 
 
 INFO = {
@@ -98,6 +100,7 @@ INFO = {
             ("역학 계산기: 트러스 · 보", "기능 소개 · 3분", "art_vectormesh.jpg"),
         ],
         banner=("VectorMesh 로 힘의 벡터를 눈으로 해석해 보세요.", "시작하기", "art_vectormesh_flow.jpg"),
+        banner_anim=("art_vectormesh_anim.jpg", 48, 16),   # VectorMesh 저장소 tools/make_vectormesh_anim.py 로 만든 그림
     ),
 }
 
