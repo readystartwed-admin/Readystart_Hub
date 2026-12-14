@@ -11,10 +11,11 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 
-from PySide6.QtCore import QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
                                QMessageBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
@@ -42,10 +43,12 @@ class Model:
     def __init__(self):
         self.latest: dict[str, updates.Release | None] = {}
         self.installed: dict[str, dict | None] = {}
+        self.platforms: dict[str, list[str]] = {}    # 앱별 지원 운영체제 (Release 설치 파일 기준)
         self.jobs: dict[str, Job] = {}
         self.history: list[tuple[float, str, str, bool]] = []    # (시각, 앱 이름, 문구, 성공)
         self.error = ""
         self.can_use = lambda app_id: True     # 로그인 후 계정의 앱 권한으로 바뀜
+        self.requested = lambda app_id: None   # 승인 요청 상태: None(기능 없음) / True(요청함) / False
 
     def refresh(self, online=True):
         if online:
@@ -54,6 +57,7 @@ class Model:
                 self.error = ""
                 for p in APPS + [HUB]:
                     self.latest[p.id] = updates.latest(p, refresh=False)
+                    self.platforms[p.id] = updates.platforms(p, refresh=False)
             except updates.UpdateError as e:
                 self.error = str(e)
         for p in APPS:
@@ -71,6 +75,10 @@ class Model:
             return "none"
         # Mac: 서버는 연결됐는데 Mac 설치 파일(dmg)이 아직 없는 앱
         return "nomac" if updates.IS_MAC and not self.error and p.id in self.latest else "offline"
+
+    def os_list(self, p: Product) -> list[str]:
+        """지원 운영체제. 서버 정보가 없으면 지금 PC 의 운영체제만."""
+        return self.platforms.get(p.id) or ["Mac" if updates.IS_MAC else "Windows"]
 
     def updatable(self) -> list[Product]:
         return [p for p in APPS if self.state(p) == "update"]
@@ -103,11 +111,16 @@ class HubWindow(QMainWindow):
     logout_requested = Signal()
     jobs_tick = Signal(str)        # 진행률이 바뀜 (product id)
     jobs_changed = Signal()        # 작업이 시작 / 끝남
+    access_fetched = Signal(object)   # 백그라운드에서 읽은 앱 권한 (승인 즉시 반영)
+
+    ACCESS_POLL_MS = 20 * 1000        # 관리자가 승인하면 로그아웃 없이 몇십 초 안에 반영
 
     def __init__(self, user, accounts, model: Model, auto_install: str | None = None):
         super().__init__()
         self.user, self.accounts, self.model = user, accounts, model
         model.can_use = accounts.can_use       # 앱별 사용 승인 (관리자가 회원 관리에서 부여)
+        if hasattr(accounts, "is_requested"):
+            model.requested = accounts.is_requested
         self.settings = QSettings("WorkManager", "NexusHub")
         self.setWindowTitle("Readystart Hub")
         self.setWindowIcon(QIcon(asset("hub.png")))
@@ -200,6 +213,13 @@ class HubWindow(QMainWindow):
             QTimer.singleShot(500, self.start_tour)
         self._timer = QTimer(self, interval=30 * 60 * 1000, timeout=lambda: self.check_updates(quiet=True))
         self._timer.start()
+        # 앱 사용 승인 즉시 반영: 주기적으로 + 창이 다시 활성화될 때 서버의 권한을 다시 읽는다
+        self._access_busy = False
+        self._access_last = 0.0
+        self.access_fetched.connect(self._apply_access)
+        if hasattr(accounts, "fetch_access"):
+            self._access_timer = QTimer(self, interval=self.ACCESS_POLL_MS, timeout=self.refresh_access)
+            self._access_timer.start()
 
     # 머리글 ---------------------------------------------------------------
     def _make_top(self):
@@ -312,6 +332,8 @@ class HubWindow(QMainWindow):
             self.apps.query = ""
             self.search.clear()
             self.apps.refresh()
+        if name == "members" and self.members is not None and self.page != "members":
+            self.members.refresh()               # 새 가입 신청 · 앱 승인 요청을 바로 보이게
         self.page = name
         self.stack.setCurrentWidget(self.pages[name])
         self.rail.select(self.rail.items.index(self.office_btn) if name == "office" else RAIL[name])
@@ -482,6 +504,9 @@ class HubWindow(QMainWindow):
         if act == "detail":
             self.show_detail(pid)
             return
+        if act == "request":
+            self.request_access(pid)
+            return
         if act in ("open", "install", "update") and not self.model.can_use(pid):
             self.toast(f"{p.name} 사용 승인이 필요합니다. 관리자에게 요청하세요.", error=True)
             return
@@ -538,6 +563,71 @@ class HubWindow(QMainWindow):
         self.jobs_changed.emit()
         if msg:
             self.toast(msg, error=not ok)
+
+    # 앱 사용 승인 요청 / 즉시 반영 ----------------------------------------------------
+    def request_access(self, pid: str):
+        p = next(x for x in APPS if x.id == pid)
+        if not hasattr(self.accounts, "request_app"):
+            self.toast(f"{p.name} 사용 승인이 필요합니다. 관리자에게 요청하세요.", error=True)
+            return
+        from app.auth import AuthError
+        try:
+            self.accounts.request_app(pid)
+        except AuthError as e:
+            self.toast(f"승인 요청을 보내지 못했습니다: {e}", error=True)
+            return
+        self.rebuild()
+        self.toast(f"관리자에게 {p.name} 사용 승인을 요청했습니다. 승인되면 바로 사용할 수 있습니다.")
+        self.refresh_access()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.ActivationChange and self.isActiveWindow() and time.time() - self._access_last > 5:
+            self.refresh_access()
+
+    def refresh_access(self):
+        """서버에서 앱 권한 · 승인 요청을 다시 읽는다 (화면이 멈추지 않게 백그라운드에서)."""
+        a = self.accounts
+        if self._access_busy or not hasattr(a, "fetch_access") or getattr(a, "offline_user", None):
+            return
+        self._access_busy = True
+        self._access_last = time.time()
+        admin = self.members is not None
+
+        def work():
+            try:
+                if admin:
+                    req = a.app_requests()
+                    res = ("admin", len(req or []), a.pending_count())
+                else:
+                    res = ("member",) + a.fetch_access()
+            except Exception:              # 인터넷 끊김 등: 다음 번에 다시
+                res = None
+            self.access_fetched.emit(res)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _apply_access(self, res):
+        self._access_busy = False
+        if not res:
+            return
+        if res[0] == "admin":
+            _, n_req, n_pending = res
+            changed = (n_req, n_pending) != getattr(self, "_admin_counts", None)
+            self._admin_counts = (n_req, n_pending)
+            self.rail.set_badge(self.members_btn, n_req + n_pending > 0)
+            if changed and self.page == "members":
+                self.members.refresh()
+            return
+        _, apps, requested = res
+        before = (self.accounts.apps, set(self.accounts.requested), self.accounts.requests_ok)
+        new = self.accounts.apply_access(apps, requested)
+        if before == (self.accounts.apps, self.accounts.requested, self.accounts.requests_ok):
+            return
+        self.rebuild()
+        if new:
+            names = [p.name for p in APPS if "*" in new or p.id in new]
+            if names:
+                self.toast(f"{', '.join(names)} 사용이 승인되었습니다. 바로 설치 · 실행할 수 있습니다.")
 
     def update_all(self):
         for p in self.model.updatable():
@@ -604,7 +694,14 @@ class HubWindow(QMainWindow):
     def toast(self, msg, error=False):
         """화면 아래쪽에 잠깐 나타나는 알림 (Spectrum Toast)."""
         k = theme.tokens
+        old = getattr(self, "_toast_lbl", None)
+        if old is not None:
+            try:
+                old.deleteLater()        # 알림이 겹치지 않게 앞의 것은 지운다
+            except RuntimeError:
+                pass
         t = QLabel(msg, self)
+        self._toast_lbl = t
         bg = k["neg"] if error else ("#2c2c2c" if not theme.dark_mode else "#f2f2f2")
         fg = "white" if error or not theme.dark_mode else "#131313"
         t.setStyleSheet(f"background:{bg};color:{fg};border-radius:8px;padding:10px 18px;font-weight:bold;")
