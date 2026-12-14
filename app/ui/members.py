@@ -1,8 +1,8 @@
 """회원 관리 탭 (관리자 전용)."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -12,11 +12,36 @@ from ..auth import ROLE_LABEL, STATUS_LABEL, Accounts, AuthError, User, generate
 
 from ..products import APPS
 
-BASE_COLS = ["아이디", "이름", "권한", "상태"]
-TAIL_COLS = ["부서", "휴대폰", "생년월일", "가입일", "마지막 로그인", "메모"]   # 부서·연락처는 관리자만 봄
+# 열 순서 (사용자 요청 2026-12-14): 이름 · 생년월일 · 부서 · 휴대폰 · 아이디 · 권한 · 상태 · 앱들 · 가입일 · 마지막 로그인 · 메모
+BASE_COLS = ["이름", "생년월일", "부서", "휴대폰", "아이디", "권한", "상태"]   # 연락처 등은 관리자만 봄
+TAIL_COLS = ["가입일", "마지막 로그인", "메모"]
 APP_COL0 = len(BASE_COLS)          # 앱별 사용 권한 칸 시작 위치
 COLS = BASE_COLS + [p.name for p in APPS] + TAIL_COLS
-REQ_COLS = ["아이디", "이름", "부서", "요청한 앱", "요청 시각", ""]
+C_ROLE, C_STATUS = BASE_COLS.index("권한"), BASE_COLS.index("상태")
+
+
+def short_date(ts: str | None) -> str:
+    """'2026-12-09 02:00' → '26.12.09' (시간은 뺌)."""
+    if not ts or len(ts) < 10 or ts[4] != "-":
+        return ts or "-"
+    return f"{ts[2:4]}.{ts[5:7]}.{ts[8:10]}"
+
+
+def app_icon(p, size=18) -> QIcon:
+    """앱 제목 옆에 붙일 로고 (앱 카드와 같은 그림)."""
+    from .spectrum import paint_product
+    dpr = 2
+    pm = QPixmap(size * dpr, size * dpr)
+    pm.fill(Qt.transparent)
+    pm.setDevicePixelRatio(dpr)
+    qp = QPainter(pm)
+    qp.setRenderHint(QPainter.Antialiasing)
+    paint_product(qp, QRectF(0.5, 0.5, size - 1, size - 1), p)
+    qp.end()
+    return QIcon(pm)
+
+
+REQ_COLS = ["이름", "부서", "아이디", "요청한 앱", "요청 시각", ""]
 
 
 class AddMemberDialog(QDialog):
@@ -108,6 +133,9 @@ class MembersTab(QWidget):
         lay.addWidget(self.summary)
         self.table = QTableWidget(0, len(COLS))
         self.table.setHorizontalHeaderLabels(COLS)
+        for i, p in enumerate(APPS):              # 앱 제목에 로고
+            self.table.horizontalHeaderItem(APP_COL0 + i).setIcon(app_icon(p))
+        self.table.setIconSize(QSize(18, 18))
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -172,19 +200,19 @@ class MembersTab(QWidget):
             self.table.setColumnHidden(c, grants is None)   # 앱 권한 기능이 없으면 숨김
         status_col = {"pending": theme.t("acc"), "active": theme.t("ok"), "suspended": theme.t("neg")}
         for r, u in enumerate(users):
-            vals = [u.username + ("  (나)" if u.id == self.me.id else ""), u.name, ROLE_LABEL.get(u.role, u.role),
-                    STATUS_LABEL.get(u.status, u.status)] + [""] * len(APPS) + \
-                   [u.dept, u.phone, u.birth, (u.created_at or "")[:16], (u.last_login or "-")[:16], u.note]
+            vals = [u.name, u.birth, u.dept, u.phone, u.username + ("  (나)" if u.id == self.me.id else ""),
+                    ROLE_LABEL.get(u.role, u.role), STATUS_LABEL.get(u.status, u.status)] + [""] * len(APPS) + \
+                   [short_date(u.created_at), short_date(u.last_login), u.note]
             for c, v in enumerate(vals):
                 if c in self._app_cols():
                     self.table.setItem(r, c, self._grant_item(u, APPS[c - APP_COL0].id, grants))
                     continue
                 it = QTableWidgetItem(v)
                 it.setData(Qt.UserRole, u.id)
-                if c == 3:
+                if c == C_STATUS:
                     it.setForeground(QColor(status_col.get(u.status, theme.t("ink"))))
                     f = it.font(); f.setBold(True); it.setFont(f)
-                if c == 2 and u.role == "admin":
+                if c == C_ROLE and u.role == "admin":
                     it.setForeground(QColor(theme.t("brand")))
                 self.table.setItem(r, c, it)
             if u.id == cur:
@@ -202,6 +230,7 @@ class MembersTab(QWidget):
     # 앱 사용 승인 요청 -------------------------------------------------------
     def _fill_requests(self, reqs):
         names = {p.id: p.name for p in APPS}
+        prods = {p.id: p for p in APPS}
         rows = [q for q in reqs if q["user_id"] in self._users]
         self.req_box.setVisible(bool(rows))
         if not rows:
@@ -211,8 +240,12 @@ class MembersTab(QWidget):
         self.req_table.setRowCount(len(rows))
         for r, q in enumerate(rows):
             u = self._users[q["user_id"]]
-            for c, v in enumerate([u.username, u.name, u.dept, names.get(q["app"], q["app"]), q.get("requested_at", "")]):
-                self.req_table.setItem(r, c, QTableWidgetItem(v))
+            for c, v in enumerate([u.name, u.dept, u.username, names.get(q["app"], q["app"]),
+                                   (lambda t: f"{short_date(t)} {t[11:16]}".strip())(q.get("requested_at") or "")]):
+                it = QTableWidgetItem(v)
+                if c == 3 and q["app"] in prods:
+                    it.setIcon(app_icon(prods[q["app"]]))
+                self.req_table.setItem(r, c, it)
             w = QWidget()
             w.setAutoFillBackground(True)        # 버튼 뒤가 비치면 이전 그림이 겹쳐 보임
             h = QHBoxLayout(w)
