@@ -107,6 +107,24 @@ def latest(product: Product, refresh=True) -> Release | None:
     return best
 
 
+def platforms(product: Product, refresh=False) -> list[str]:
+    """이 앱이 배포된 운영체제 ['Windows', 'Mac'] (정식 Release 의 설치 파일로 판단, 지금 PC 와 무관).
+
+    Windows = '{앱}_Setup_v….exe', Mac = '{앱}_Mac_v….dmg' 또는 '{앱}_Mac_Intel_v….dmg'
+    """
+    pat = re.compile("^" + re.escape(product.tag) + r"\d+\.\d+\.\d+$")
+    mac_pre = (product.asset.replace("_Setup_v", "_Mac_v"), product.asset.replace("_Setup_v", "_Mac_Intel_v"))
+    win = mac = False
+    for r in releases(refresh):
+        if r.get("draft") or r.get("prerelease") or not pat.match(r.get("tag_name", "")):
+            continue
+        for a in r.get("assets", []):
+            n = a.get("name", "")
+            win = win or (n.startswith(product.asset) and n.lower().endswith(".exe"))
+            mac = mac or (n.startswith(mac_pre) and n.lower().endswith(".dmg"))
+    return [x for x, on in (("Windows", win), ("Mac", mac)) if on]
+
+
 def mac_assets(product: Product) -> list[str]:
     """Mac 설치 파일 이름 앞부분 (먼저 찾는 순서). Nexus_Setup_v → Nexus_Mac_v / Nexus_Mac_Intel_v"""
     base = product.asset.replace("_Setup_v", "_Mac_v")

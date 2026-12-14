@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -33,13 +34,17 @@ class Supabase:
         self.user_id: str | None = None
         self.on_tokens = None          # 토큰이 바뀔 때 호출 (공용 세션 파일 갱신)
         self.shared_refresh = None     # 다른 앱이 더 새 토큰으로 바꿔 놓았으면 그것을 돌려줌
+        self._lock = threading.RLock() # 권한 확인(백그라운드)과 화면 작업이 토큰을 동시에 갱신하지 않게
 
     # 저수준 -----------------------------------------------------------------
     def _req(self, method: str, path: str, body=None, auth=True, headers=None):
         h = {"apikey": self.key, "Content-Type": "application/json", "Accept": "application/json"}
         if auth and self.access_token:
-            self._ensure_fresh()
-            h["Authorization"] = f"Bearer {self.access_token}"
+            with self._lock:
+                self._ensure_fresh()
+                tok = self.access_token
+            if tok:
+                h["Authorization"] = f"Bearer {tok}"
         h.update(headers or {})
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.url + path, data=data, method=method, headers=h)
