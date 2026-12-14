@@ -192,11 +192,27 @@ class ArtThumb(QWidget):
             p.fillRect(r, g)
 
 
+_ANIM_CACHE: dict[str, list] = {}
+
+
+def anim_frames(name: str, count: int) -> list:
+    """그림 띠(장면을 세로로 이어 붙인 그림)를 count 장의 QPixmap 으로 나눈다. 못 읽으면 빈 목록."""
+    if name not in _ANIM_CACHE:
+        strip = art(name)
+        frames = []
+        if not strip.isNull() and count > 0 and strip.height() >= count:
+            h = strip.height() // count
+            frames = [strip.copy(0, i * h, strip.width(), h) for i in range(count)]
+        _ANIM_CACHE[name] = frames
+    return _ANIM_CACHE[name]
+
+
 class BannerCard(QFrame):
-    """추천 배너: 왼쪽 검은 영역(아이콘 · 문구 · 버튼) + 오른쪽 그림. 그림이 .webp 면 움직이는 그림으로 재생."""
+    """추천 배너: 왼쪽 검은 영역(아이콘 · 문구 · 버튼) + 오른쪽 그림.
+    그림이 .webp/.gif 이거나 anim = (그림 띠, 장 수, 초당 장 수) 이면 오른쪽 그림이 움직인다 (화면에 보일 때만)."""
     clicked = Signal()
 
-    def __init__(self, product, title: str, button: str, art_name: str, fy=0.2, parent=None):
+    def __init__(self, product, title: str, button: str, art_name: str, fy=0.2, anim=None, parent=None):
         super().__init__(parent)
         self.art_name, self.fy = art_name, fy
         self.movie = None
@@ -206,6 +222,14 @@ class BannerCard(QFrame):
             self.movie.frameChanged.connect(lambda _i: self.update())
             if not self.movie.isValid():
                 self.movie = None
+        self.frames, self.frame_i = [], 0
+        self.timer = None
+        if anim:
+            self.frames = anim_frames(anim[0], anim[1])
+            if self.frames:
+                self.timer = QTimer(self)
+                self.timer.setInterval(max(16, round(1000 / max(1, anim[2]))))
+                self.timer.timeout.connect(self._next_frame)
         self.setMinimumHeight(200)
         self.setCursor(Qt.PointingHandCursor)
         h = QHBoxLayout(self)
@@ -231,19 +255,28 @@ class BannerCard(QFrame):
         h.addSpacing(16)
         h.addStretch(44)
 
-    def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton:
-            self.clicked.emit()
+    def _next_frame(self):
+        self.frame_i = (self.frame_i + 1) % len(self.frames)
+        w = self.width()
+        self.update(int(w * 0.56) - 1, 0, w - int(w * 0.56) + 1, self.height())
 
     def showEvent(self, e):          # 보이는 동안만 재생 (CPU 아끼기)
         super().showEvent(e)
+        if self.timer:
+            self.timer.start()
         if self.movie is not None:
             self.movie.start()
 
     def hideEvent(self, e):
         super().hideEvent(e)
+        if self.timer:
+            self.timer.stop()
         if self.movie is not None:
             self.movie.setPaused(True)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.clicked.emit()
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -254,8 +287,12 @@ class BannerCard(QFrame):
         p.setClipPath(path)
         p.fillRect(r, QColor("#000000"))
         ar = QRectF(r.width() * 0.56, 0, r.width() * 0.44, r.height())
-        pm = self.movie.currentPixmap() if self.movie is not None else art(self.art_name)
-        paint_cover(p, pm, ar, 0.5, self.fy)
+        if self.movie is not None:
+            paint_cover(p, self.movie.currentPixmap(), ar, 0.5, self.fy)
+        elif self.frames:
+            paint_cover(p, self.frames[self.frame_i], ar, 0.5, 0.5)
+        else:
+            paint_cover(p, art(self.art_name), ar, 0.5, self.fy)
         g = QLinearGradient(ar.left() - 1, 0, ar.left() + 48, 0)
         g.setColorAt(0, QColor(0, 0, 0, 255))
         g.setColorAt(1, QColor(0, 0, 0, 0))
