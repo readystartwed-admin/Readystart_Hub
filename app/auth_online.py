@@ -48,6 +48,8 @@ class OnlineAccounts:
         self.settings = QSettings("WorkManager", "WorkManager")
         self.offline_user: User | None = None
         self.apps: set[str] | None = None    # 이 계정이 쓸 수 있는 앱 (None = 모두)
+        self.requested: set[str] = set()     # 관리자에게 승인 요청해 둔 앱
+        self.requests_ok = True              # 서버에 승인 요청 기능(app_requests)이 있는지
 
     def _wrap(self, fn, *a, **k):
         try:
@@ -179,11 +181,58 @@ class OnlineAccounts:
             raise AuthError(str(e)) from None
         self.apps = None if "*" in apps else set(apps)
 
+    # 승인 요청 (회원) · 승인 즉시 반영 -------------------------------------------------
+    def _fetch_requested(self) -> set[str] | None:
+        """내가 요청해 둔 앱. 서버에 기능이 없으면 None."""
+        if not self.sb.user_id:
+            return set()
+        try:
+            rows = self.sb.select("app_requests", f"select=app&user_id=eq.{self.sb.user_id}")
+        except CloudError as e:
+            if e.status == 404 or "app_requests" in str(e):
+                return None
+            raise
+        return {r["app"] for r in rows or []}
+
+    def _load_requests(self):
+        try:
+            req = self._fetch_requested()
+        except CloudError:
+            return
+        self.requests_ok = req is not None
+        self.requested = req or set()
+
+    def fetch_access(self):
+        """서버에서 지금 권한을 읽는다 (백그라운드 스레드에서 호출). (apps, requested) 를 돌려준다."""
+        apps = self.sb.rpc("my_apps") or []
+        return (None if "*" in apps else set(apps)), self._fetch_requested()
+
+    def apply_access(self, apps, requested) -> list[str]:
+        """fetch_access 결과를 반영하고, 새로 사용할 수 있게 된 앱 id 목록을 돌려준다."""
+        before = self.apps
+        self.apps = apps
+        self.requests_ok = requested is not None
+        self.requested = (requested or set()) - (apps or set())
+        if apps is None:
+            return [] if before is None else ["*"]
+        return sorted(apps - (before or set())) if before is not None else []
+
+    def is_requested(self, app_id: str) -> bool | None:
+        """None = 요청 기능 없음, True = 요청함(대기 중), False = 아직 요청 안 함."""
+        if not self.requests_ok:
+            return None
+        return app_id in self.requested
+
+    def request_app(self, app_id: str):
+        self._wrap(self.sb.rpc, "request_app", p_app=app_id)
+        self.requested.add(app_id)
+
     def can_use(self, app_id: str) -> bool:
         return app_id == "hub" or self.apps is None or app_id in self.apps
 
     def _check_app(self, u: User):
         self._load_apps(u)
+        self._load_requests()
         if not self.can_use(self.app_id):
             from .products import by_id
             p = by_id(self.app_id)
@@ -206,6 +255,21 @@ class OnlineAccounts:
 
     def set_app_grant(self, actor, user_id, app: str, on: bool):
         self._wrap(self.sb.rpc, "admin_set_app_grant", p_id=user_id, p_app=app, p_on=on)
+
+    def app_requests(self) -> list[dict] | None:
+        """회원들의 앱 사용 승인 요청 [{user_id, app, requested_at}] (오래된 순). 서버에 기능이 없으면 None."""
+        try:
+            rows = self.sb.select("app_requests", "select=user_id,app,requested_at&order=requested_at.asc")
+        except CloudError as e:
+            if e.status == 404 or "app_requests" in str(e):
+                return None
+            raise AuthError(str(e)) from None
+        for r in rows or []:
+            r["requested_at"] = _local(r.get("requested_at")) or ""
+        return rows or []
+
+    def dismiss_request(self, actor, user_id, app: str):
+        self._wrap(self.sb.rpc, "admin_dismiss_app_request", p_id=user_id, p_app=app)
 
     # 인터넷이 끊긴 경우: 이 PC 에서 최근 성공한 로그인으로만 허용 (회원 관리는 불가)
     def _remember(self, u: User, password: str):
@@ -231,6 +295,7 @@ class OnlineAccounts:
         session.clear()
         self.offline_user = None
         self.apps = None
+        self.requested = set()
 
     # 관리 (관리자 전용, 서버에서도 확인) ---------------------------------------------
     def set_status(self, actor, user_id, status):
