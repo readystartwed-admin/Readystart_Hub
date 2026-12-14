@@ -94,7 +94,18 @@ VECTORMESH = Product(
              "충격 · 과도 응답", "낙하 충격", "역학 계산기 (트러스 · 보 · 기구)", "재질 물성표", "STEP · IGES 불러오기"],
 )
 
-APPS = [NEXUS, VECTORFLOW, TESTDESK, VECTORMESH]   # Hub 의 '앱' 목록 (Hub 자신은 제외)
+AUTOEXPLODE = Product(
+    id="autoexplode", name="AutoExplode", code="Ae", tile_bg="#141414", tile_fg="#ffffff",
+    summary="어셈블리 자동 분해도 · 분해/조립 애니메이션",
+    desc="조립품 파일을 올리면 분해 방향과 순서를 자동으로 찾아 분해도와 분해 · 조립 애니메이션을 만들어 줍니다.",
+    tag="ae-v", asset="AutoExplode_Setup_v", appid="{A69D26F5-B616-4267-9E5F-17A14F5A238B}", exe="AutoExplode.exe",
+    category="설계", art="art_autoexplode.jpg", icon="autoexplode.png", login_art="art_autoexplode.jpg",
+    hero_art="art_autoexplode.jpg", update_art="art_autoexplode.jpg",
+    credits=["STEP · IGES · BREP · GLB · OBJ · STL 불러오기", "부품 간섭 검사로 분해 방향 · 순서 자동 계산",
+             "분해도 자동 배치", "분해 · 조립 애니메이션", "분해 방향 · 기준 부품 직접 지정", "분해도 PNG · 애니메이션 영상 저장"],
+)
+
+APPS = [NEXUS, VECTORFLOW, TESTDESK, VECTORMESH, AUTOEXPLODE]   # Hub 의 '앱' 목록 (Hub 자신은 제외)
 
 
 def by_id(pid: str) -> Product | None:
