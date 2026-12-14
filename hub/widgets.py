@@ -6,12 +6,13 @@ BannerCard: 왼쪽 검은 글 영역 + 오른쪽 그림 (추천 배너) / AppCar
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QMovie, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
 from app import theme, updates
 from app.ui import icons
+from app.ui.brand import asset
 from app.ui.spectrum import AppTile, art, paint_cover
 
 
@@ -192,12 +193,19 @@ class ArtThumb(QWidget):
 
 
 class BannerCard(QFrame):
-    """추천 배너: 왼쪽 검은 영역(아이콘 · 문구 · 버튼) + 오른쪽 그림."""
+    """추천 배너: 왼쪽 검은 영역(아이콘 · 문구 · 버튼) + 오른쪽 그림. 그림이 .webp 면 움직이는 그림으로 재생."""
     clicked = Signal()
 
     def __init__(self, product, title: str, button: str, art_name: str, fy=0.2, parent=None):
         super().__init__(parent)
         self.art_name, self.fy = art_name, fy
+        self.movie = None
+        if art_name.lower().endswith((".webp", ".gif")):
+            self.movie = QMovie(asset(art_name), parent=self)
+            self.movie.setCacheMode(QMovie.CacheAll)
+            self.movie.frameChanged.connect(lambda _i: self.update())
+            if not self.movie.isValid():
+                self.movie = None
         self.setMinimumHeight(200)
         self.setCursor(Qt.PointingHandCursor)
         h = QHBoxLayout(self)
@@ -227,6 +235,16 @@ class BannerCard(QFrame):
         if e.button() == Qt.LeftButton:
             self.clicked.emit()
 
+    def showEvent(self, e):          # 보이는 동안만 재생 (CPU 아끼기)
+        super().showEvent(e)
+        if self.movie is not None:
+            self.movie.start()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        if self.movie is not None:
+            self.movie.setPaused(True)
+
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -236,7 +254,8 @@ class BannerCard(QFrame):
         p.setClipPath(path)
         p.fillRect(r, QColor("#000000"))
         ar = QRectF(r.width() * 0.56, 0, r.width() * 0.44, r.height())
-        paint_cover(p, art(self.art_name), ar, 0.5, self.fy)
+        pm = self.movie.currentPixmap() if self.movie is not None else art(self.art_name)
+        paint_cover(p, pm, ar, 0.5, self.fy)
         g = QLinearGradient(ar.left() - 1, 0, ar.left() + 48, 0)
         g.setColorAt(0, QColor(0, 0, 0, 255))
         g.setColorAt(1, QColor(0, 0, 0, 0))
