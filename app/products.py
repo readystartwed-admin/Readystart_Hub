@@ -72,6 +72,17 @@ VECTORFLOW = Product(
              "볼트 · 피로 · 베어링 · 좌굴 손계산", "STEP · IGES 불러오기"],
 )
 
+TESTDESK = Product(
+    id="testdesk", name="TestDesk", code="Td", tile_bg="#062414", tile_fg="#2fd16b",
+    summary="포장 낙하 · IP 방수 신뢰성 시험 해석",
+    desc="제품 · 완충재 모델로 낙하 충격을, 조립품 모델로 에어 리크(IP) 시험 조건을 초보자도 단계별로 확인하세요.",
+    tag="td-v", asset="TestDesk_Setup_v", appid="{5D2B8F41-7A3C-4E96-B1D8-0F6C2A9E4B73}", exe="TestDesk.exe",
+    category="해석", art="art_testdesk.jpg", icon="testdesk.png", login_art="art_testdesk.jpg",
+    hero_art="art_testdesk.jpg", update_art="art_testdesk.jpg",
+    credits=["포장 낙하 시험 (ISTA · KS 높이)", "외박스 자동 생성 · 상자 압축 강도", "완충재 충격 · 제품 응력 판정",
+             "IP 방수 에어 리크 (압력 강하법)", "조립품 내부 체적 자동 계산", "STEP · IGES 불러오기"],
+)
+
 VECTORMESH = Product(
     id="vectormesh", name="VectorMesh", code="Vm", tile_bg="#06281a", tile_fg="#10b981",
     summary="힘의 벡터를 눈으로 보는 해석",
@@ -83,7 +94,7 @@ VECTORMESH = Product(
              "충격 · 과도 응답", "낙하 충격", "역학 계산기 (트러스 · 보 · 기구)", "재질 물성표", "STEP · IGES 불러오기"],
 )
 
-APPS = [NEXUS, VECTORFLOW, VECTORMESH]   # Hub 의 '앱' 목록 (Hub 자신은 제외)
+APPS = [NEXUS, VECTORFLOW, TESTDESK, VECTORMESH]   # Hub 의 '앱' 목록 (Hub 자신은 제외)
 
 
 def by_id(pid: str) -> Product | None:
