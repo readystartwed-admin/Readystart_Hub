@@ -5,7 +5,7 @@ BannerCard: 왼쪽 검은 글 영역 + 오른쪽 그림 (추천 배너) / AppCar
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPus
 from app import theme, updates
 from app.ui import icons
 from app.ui.spectrum import AppTile, art, paint_cover
+
+from .motion import LOOP_SEC, MOTIONS
 
 
 def clear(layout: QLayout):
@@ -192,12 +194,19 @@ class ArtThumb(QWidget):
 
 
 class BannerCard(QFrame):
-    """추천 배너: 왼쪽 검은 영역(아이콘 · 문구 · 버튼) + 오른쪽 그림."""
+    """추천 배너: 왼쪽 검은 영역(아이콘 · 문구 · 버튼) + 오른쪽 그림.
+    그림에 움직이는 판(hub/motion.py MOTIONS)이 있으면 화면에 보일 때만 30fps 로 다시 그린다."""
     clicked = Signal()
 
     def __init__(self, product, title: str, button: str, art_name: str, fy=0.2, parent=None):
         super().__init__(parent)
         self.art_name, self.fy = art_name, fy
+        self.motion = MOTIONS.get(art_name)
+        self._clock = QElapsedTimer()
+        self._clock.start()
+        self._anim = QTimer(self)
+        self._anim.setInterval(33)
+        self._anim.timeout.connect(self._tick)
         self.setMinimumHeight(200)
         self.setCursor(Qt.PointingHandCursor)
         h = QHBoxLayout(self)
@@ -227,6 +236,21 @@ class BannerCard(QFrame):
         if e.button() == Qt.LeftButton:
             self.clicked.emit()
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.motion:
+            self._anim.start()
+
+    def hideEvent(self, e):
+        self._anim.stop()
+        super().hideEvent(e)
+
+    def _tick(self):
+        w = self.window()
+        if w.isMinimized() or not self.isVisible():     # 최소화 · 다른 화면일 때는 그리지 않음
+            return
+        self.update(int(self.width() * 0.56), 0, self.width(), self.height())
+
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -236,7 +260,11 @@ class BannerCard(QFrame):
         p.setClipPath(path)
         p.fillRect(r, QColor("#000000"))
         ar = QRectF(r.width() * 0.56, 0, r.width() * 0.44, r.height())
-        paint_cover(p, art(self.art_name), ar, 0.5, self.fy)
+        if self.motion:
+            t = self._clock.elapsed() / 1000.0 / LOOP_SEC
+            self.motion(p, ar, t % 1.0, 0.5, self.fy, self.devicePixelRatioF())
+        else:
+            paint_cover(p, art(self.art_name), ar, 0.5, self.fy)
         g = QLinearGradient(ar.left() - 1, 0, ar.left() + 48, 0)
         g.setColorAt(0, QColor(0, 0, 0, 255))
         g.setColorAt(1, QColor(0, 0, 0, 0))
