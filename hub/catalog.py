@@ -45,6 +45,7 @@ INFO = {
             ("도면(DWG · PDF) 개체 삽입", "기능 소개 · 3분", "art_nexus.jpg"),
         ],
         banner=("Nexus 에서 모든 업무 데이터를 하나의 공간에 모아 보세요.", "시작하기", "art_nexus_login.jpg"),
+        banner_anim=("art_nexus_anim.jpg", 80, 10),   # Nexus 저장소 tools/make_nexus_anim.py --hub 로 만든 그림 (8초 반복)
         quick=[("layers", "새 BOM 만들기"), ("import", "엑셀 가져오기"), ("rate", "환율 확인"), ("calendar", "일정 보기")],
     ),
     "vectorflow": Info(
