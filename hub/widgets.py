@@ -261,7 +261,16 @@ class AppCard(Card):
         top.addWidget(AppTile(p, 34))
         name = QLabel(p.name)
         name.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:10pt;")
-        top.addWidget(name, 1)
+        nc = QVBoxLayout()
+        nc.setSpacing(0)
+        nc.addWidget(name)
+        oses = model.os_list(p) if hasattr(model, "os_list") else []
+        if oses:                                    # 지원 운영체제 (Windows · Mac)
+            osl = QLabel(" · ".join(oses))
+            osl.setToolTip(" · ".join(oses) + " 데스크톱에서 사용할 수 있습니다.")
+            osl.setStyleSheet(f"color:{theme.t('sub')};background:transparent;font-size:8pt;")
+            nc.addWidget(osl)
+        top.addLayout(nc, 1)
         self.more = QToolButton()
         self.more.setPopupMode(QToolButton.InstantPopup)
         self.more.setCursor(Qt.PointingHandCursor)
@@ -310,9 +319,17 @@ class AppCard(Card):
         allowed = m.can_use(p.id)
         status, color, spin = "", k["sub"], False
         kind = "outline"
+        req = m.requested(p.id) if not allowed else None
         if not allowed and st != "busy":
-            status, color = "관리자 승인 필요", k["neg"]
-            text_, act = "승인 필요", ""
+            if req:
+                status, color = "승인 요청됨 · 관리자 확인 중", k["acc"]
+                text_, act = "요청됨", ""
+            elif req is False:
+                status, color = "관리자 승인 필요", k["neg"]
+                text_, act = "승인 요청", "request"
+            else:
+                status, color = "관리자 승인 필요", k["neg"]
+                text_, act = "승인 필요", ""
         elif st == "busy":
             status, color, spin = job.label(), k["ink"], True
             text_, act = ("취소", "cancel") if job.can_cancel() else (f"{job.verb} 중", "")
@@ -345,6 +362,8 @@ class AppCard(Card):
             self.menu.addAction("열기", lambda: self.action.emit(p.id, "open"))
             if st == "update":
                 self.menu.addAction("업데이트", lambda: self.action.emit(p.id, "update"))
+        if req is False:
+            self.menu.addAction("승인 요청", lambda: self.action.emit(p.id, "request"))
         self.menu.addAction("제품 세부 정보 보기", lambda: self.action.emit(p.id, "detail"))
         if rel:
             self.menu.addAction("새로운 기능 보기", lambda: self.action.emit(p.id, "notes"))
