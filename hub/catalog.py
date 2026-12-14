@@ -79,7 +79,7 @@ INFO = {
             ("에어 리크로 IP67 확인하기", "기능 소개 · 3분", "art_testdesk.jpg"),
             ("결과 읽는 법", "기능 소개 · 2분", "art_testdesk.jpg"),
         ],
-        # 움직이는 그림 (낙하 · 에어 리크 애니메이션, TestDesk tools/make_testdesk_anim.py 로 만듦)
+        # 움직이는 그림 (낙하 시험기 애니메이션, TestDesk tools/make_testdesk_anim.py 로 만듦)
         banner=("TestDesk 로 시험 전에 낙하 · 방수 결과를 미리 확인해 보세요.", "시작하기", "art_testdesk_anim.webp"),
     ),
     "vectormesh": Info(
