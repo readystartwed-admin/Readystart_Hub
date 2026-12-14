@@ -1,4 +1,5 @@
-"""설계사무소: READYSTART 3D 설계사무소 화면(office/readystart-3d-office.html)을 Hub 창 안에서 보여 준다.
+"""설계사무소: READYSTART 사옥 3D 화면(office/hq/index.html)을 Hub 창 안에서 보여 준다.
+(예전 3D 설계사무소 office/readystart-3d-office.html 은 화면 오른쪽 위 버튼으로 오간다)
 
 - Windows: Qt WebView 의 WebView2 (Windows 에 기본으로 있는 Edge 웹 엔진)를 Hub 화면 안에 넣는다 (make_page).
   웹 엔진을 Hub 에 같이 넣지 않아서 설치 파일 크기 · 시작 속도는 거의 그대로다.
@@ -24,7 +25,8 @@ import threading
 import urllib.request
 import webbrowser
 
-PAGE = "readystart-3d-office.html"
+PAGE = "hq/index.html"          # v2.5.0: READYSTART 사옥 3D (공장 + 사무실 + 외부). 예전 3D 설계사무소는 화면 안 버튼으로 오감
+OLD_PAGE = "readystart-3d-office.html"
 PORT = 47815
 PING = "/__readystart_office__"
 
@@ -403,7 +405,7 @@ def smoke(out_png: str) -> int:
     print("office-smoke: load", page.ensure_loaded() or "ok")
     res = {"code": 1}
     js = ("[typeof THREE, typeof THREE.FBXLoader, typeof THREE.OBJLoader, typeof fflate, "
-          "document.querySelectorAll('#roster button').length, !!document.querySelector('canvas')].join(',')")
+          "document.querySelectorAll('#roster button, #chips > *').length, !!document.querySelector('canvas')].join(',')")
 
     def check():
         def got(r):
@@ -508,7 +510,7 @@ def smoke_hub(out_png: str) -> int:
         if w.office is None:
             finish()
             return
-        js = ("[typeof THREE, typeof THREE.FBXLoader, document.querySelectorAll('#roster button').length, "
+        js = ("[typeof THREE, typeof THREE.FBXLoader, document.querySelectorAll('#roster button, #chips > *').length, "
               "!!document.querySelector('canvas'), innerWidth, innerHeight].join(',')")
 
         def got(r):
