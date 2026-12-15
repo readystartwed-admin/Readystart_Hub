@@ -24,10 +24,19 @@ class Info:
     quick: list[tuple[str, str]] = field(default_factory=list)   # 빠른 작업: (아이콘, 이름)
     # 움직이는 추천 배너: (그림 띠, 장 수, 초당 장 수). 그림 띠 = 같은 크기 장면을 위에서 아래로 이어 붙인 jpg
     banner_anim: tuple[str, int, int] | None = None
+    # 앱 카드 · 세부 정보 머리글 (사용자 문구, 2026-12-15): 한글 분류 / 영문 분류 / 한 줄 설명
+    ko: str = ""
+    en: str = ""
+    short: str = ""
+    # 설명 애니메이션: 움직이는 WebP 이름, 또는 (그림 띠 jpg, 장 수, 초당 장 수). 세부 정보 큰 그림 · 설치 중 화면에 쓴다
+    anim: str | tuple[str, int, int] | None = None
 
 
 INFO = {
     "nexus": Info(
+        ko="통합 문서 및 데이터 관리", en="Document & Data Management",
+        short="프로젝트와 업무에 필요한 문서 및 데이터를 하나의 공간에서 체계적으로 관리하고 편리하게 활용할 수 있습니다.",
+        anim=("art_nexus_anim.jpg", 80, 10),
         long_desc=("Nexus 는 BOM 구성, 원자재 단가, KS / ISO 규격, 업체 리스트, 전자 문서와 계산 양식까지 "
                    "모든 업무 데이터를 하나의 공간에서 관리하는 데스크탑 앱입니다. 엑셀 가져오기 · 내보내기와 "
                    "도면(DWG · PDF) 개체 삽입, 하나은행 환율 연동, 구글 캘린더 일정까지 한 화면에서 다룹니다."),
@@ -49,6 +58,9 @@ INFO = {
         quick=[("layers", "새 BOM 만들기"), ("import", "엑셀 가져오기"), ("rate", "환율 확인"), ("calendar", "일정 보기")],
     ),
     "vectorflow": Info(
+        ko="금형 유동 해석", en="Mold Flow Simulation",
+        short="금형 내부의 소재 흐름과 온도 변화를 시뮬레이션하고, 열이 전달되는 과정과 냉각 상태를 분석하여 효율적인 금형 설계를 지원합니다.",
+        anim="anim_vectorflow.webp",
         long_desc=("VectorFlow 는 다이캐스팅 제품의 STEP 을 넣고 합금 · 게이트만 정하면 쇳물이 채워지는 과정(충전)과 "
                    "식어서 굳는 과정(응고)을 초보자도 단계별로 해석할 수 있는 데스크탑 앱입니다. "
                    "ALDC12 · ALDC12.1 등 다이캐스팅 합금 물성표와 결함 위험(미충전 · 공기 갇힘 · 수축 기공) 설명을 함께 제공합니다."),
@@ -68,6 +80,9 @@ INFO = {
         banner=("VectorFlow 로 다이캐스팅 충전 · 응고를 미리 확인해 보세요.", "시작하기", "anim_vectorflow.webp"),
     ),
     "testdesk": Info(
+        ko="신뢰성 시험 해석", en="Reliability Test Simulation",
+        short="제품의 신뢰성 시험을 시뮬레이션하여 다양한 시험 조건에서 제품의 성능과 안정성을 확인하고 설계 개선을 지원합니다.",
+        anim="art_testdesk_anim.webp",
         long_desc=("TestDesk 는 포장 낙하 시험과 IP 방수(에어 리크) 시험을 실제 시험 전에 미리 해석해 보는 데스크탑 앱입니다. "
                    "제품 · 완충재 3D 모델을 불러오면 외박스는 재질과 크기로 자동으로 만들고, 낙하 애니메이션과 함께 "
                    "제품이 받는 충격과 합격 여부를 보여 줍니다. 조립품을 불러오면 내부 체적을 자동 계산해 압력 강하 시험 조건을 정합니다."),
@@ -87,6 +102,9 @@ INFO = {
         banner=("TestDesk 로 시험 전에 낙하 · 방수 결과를 미리 확인해 보세요.", "시작하기", "art_testdesk_anim.webp"),
     ),
     "vectormesh": Info(
+        ko="구조 및 동역학 해석", en="Static & Dynamic Analysis",
+        short="제품에 가해지는 힘과 움직임에 따른 응력, 변형 및 진동을 분석하여 제품의 구조적 안정성과 내구성을 검토합니다.",
+        anim=("art_vectormesh_anim.jpg", 48, 16),
         long_desc=("VectorMesh 는 힘의 벡터(정역학 · 동역학)를 초보자도 단계별로 해석하는 데스크탑 앱입니다. 정적 구조 · 좌굴 · 진동 · "
                    "주파수 응답 · 충격 · 낙하를 다루고, 지지 반력과 힘의 흐름을 화살표로 보여 줍니다. 3D 모델 없이 트러스 · 보 · "
                    "기구를 바로 계산하는 역학 계산기도 함께 제공합니다."),
@@ -106,6 +124,9 @@ INFO = {
         banner_anim=("art_vectormesh_anim.jpg", 48, 16),   # VectorMesh 저장소 tools/make_vectormesh_anim.py 로 만든 그림
     ),
     "autoexplode": Info(
+        ko="조립 및 분해도 자동 생성", en="Assembly & Exploded View Automation",
+        short="3D 조립 모델을 기반으로 부품의 조립 및 분해 과정을 자동으로 구성하여 조립도와 분해도를 쉽고 빠르게 생성합니다.",
+        anim="art_autoexplode_anim.webp",
         long_desc=("AutoExplode 는 조립품(어셈블리) 파일을 올리면 분해도를 자동으로 만들어 주는 데스크탑 앱입니다. "
                    "부품끼리 부딪히는지 검사해서 빠질 수 있는 방향과 순서를 찾고, 분해도와 분해 · 조립 애니메이션을 바로 보여 줍니다. "
                    "STEP · IGES · BREP · GLB · OBJ · STL 파일을 열 수 있고, 분해도 PNG 와 애니메이션 영상으로 저장합니다."),
@@ -121,9 +142,15 @@ INFO = {
             ("분해 방향 직접 바꾸기", "기능 소개 · 2분", "art_autoexplode.jpg"),
             ("작업 지시서용 영상 저장", "기능 소개 · 2분", "art_autoexplode.jpg"),
         ],
-        banner=("AutoExplode 로 어셈블리 분해도와 조립 애니메이션을 자동으로 만들어 보세요.", "시작하기", "art_autoexplode.jpg"),
+        banner=("AutoExplode 로 어셈블리 분해도와 조립 애니메이션을 자동으로 만들어 보세요.", "시작하기", "art_autoexplode_anim.webp"),
     ),
 }
+
+def desc_of(p) -> str:
+    """앱 한 줄 설명 (사용자 문구가 있으면 그것, 없으면 app/products.py 설명)."""
+    i = INFO.get(p.id)
+    return i.short if i and i.short else p.desc
+
 
 # 가로 배너 그림 (사용자 작품 W_Design_02/04/05/06, 1200 x 350). 넓은 영역에는 세로 그림 대신 이것을 쓴다.
 HOME_BANNER = "banner_01.jpg"                       # 홈 '추천 항목' 맨 위 (W_Design_01, 홈 배너는 이것 하나)

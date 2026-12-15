@@ -15,7 +15,7 @@ from app.products import APPS
 from app.ui import icons
 from app.ui.spectrum import AppTile, ThinBar
 
-from .catalog import FAQ
+from .catalog import FAQ, INFO
 from .widgets import Link, Spinner, clear, icon_label, pal, text
 
 
@@ -150,7 +150,7 @@ class SearchPopup(QWidget):
             col = QVBoxLayout()
             col.setSpacing(0)
             col.addWidget(text(p.name, "ink"))
-            col.addWidget(text(p.desc, "sub"))
+            col.addWidget(text(INFO[p.id].ko if p.id in INFO and INFO[p.id].ko else p.desc, "sub"))
             h.addLayout(col, 1)
             can_run = bool(m.installed.get(p.id)) and m.can_use(p.id)
             h.addWidget(text("실행" if can_run else "자세히 알아보기", "small"), 0, Qt.AlignTop)
