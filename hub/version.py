@@ -1,7 +1,10 @@
 """Readystart Hub 버전과 업데이트 내역. 수정할 때마다 VERSION 을 올리고 CHANGELOG 맨 위에 추가한다."""
-VERSION = "2.7.0"
+VERSION = "2.7.2"
 
 CHANGELOG = [
+    ("2.7.2", "2026-12-15", [
+        "AutoExplode 가 '서버에 연결할 수 없음' 으로 보이고 설치가 안 되던 문제 수정: 배포 서버의 설치 파일 목록을 앞쪽 40개만 읽던 것을 전부 읽도록 바꿈 (앱이 늘어도 계속 찾음)",
+    ]),
     ("2.7.0", "2026-12-15", [
         "앱 카드 · 제품 세부 정보에 앱 이름 아래 한글 분류 · 영문 분류(예: 통합 문서 및 데이터 관리 / Document & Data Management)와 호환 운영체제(Windows · Mac) · 설치 여부를 표시하고, 앱 설명을 새 문구로 바꿈",
         "제품 세부 정보의 큰 그림이 각 앱의 설명 애니메이션(Nexus · VectorFlow · TestDesk · VectorMesh · AutoExplode)으로 바뀜",
