@@ -15,8 +15,13 @@ from app.ui import icons
 from app.ui.spectrum import AppTile, ThinBar
 
 from .catalog import DETAIL_BANNER, INFO
-from .widgets import (AppCard, ArtThumb, BannerCard, Card, Link, SoonCard, chip, clear, icon_label, pal, pill,
+from .widgets import (AnimView, AppCard, ArtThumb, BannerCard, Card, Link, SoonCard, chip, clear, icon_label, pal, pill,
                       size_text, text)
+
+
+def _info_text(p) -> str:
+    i = INFO.get(p.id)
+    return f" {i.ko} {i.en} {i.short}" if i else ""
 
 
 def _scroll(page: QWidget, margins=(40, 18, 40, 30)) -> QVBoxLayout:
@@ -80,7 +85,7 @@ class AppsPage(QWidget):
         v.addSpacing(6)
         if self.query:
             q = self.query.lower()
-            found = [p for p in APPS if q in (p.name + p.desc + p.summary + " ".join(p.credits)).lower()]
+            found = [p for p in APPS if q in (p.name + p.desc + p.summary + " ".join(p.credits) + _info_text(p)).lower()]
             v.addWidget(text(f"'{self.query}' 검색 결과", "h2"))
             if found:
                 self._grid(v, [self._card(p) for p in found])
@@ -217,7 +222,14 @@ class DetailPage(QWidget):
         top.addWidget(AppTile(p, 56))
         nm = QLabel(p.name)
         nm.setStyleSheet(f"color:{k['ink']};font-size:17pt;font-weight:bold;")
-        top.addWidget(nm, 1)
+        nmc = QVBoxLayout()
+        nmc.setSpacing(2)
+        nmc.addWidget(nm)
+        if info and info.ko:
+            nmc.addWidget(text(info.ko, "ink", wrap=True))
+        if info and info.en:
+            nmc.addWidget(text(info.en, "sub", wrap=True))
+        top.addLayout(nmc, 1)
         cl.addLayout(top)
         cl.addSpacing(4)
         tabs = QHBoxLayout()
@@ -247,12 +259,14 @@ class DetailPage(QWidget):
         cl.addWidget(text(f"{' · '.join(oses)} 데스크톱 앱입니다"
                           + (" (Mac: Apple 실리콘 · Intel)" if "Mac" in oses else "")
                           + ". 모바일 · 태블릿 · 웹은 지원하지 않습니다.", "sub", wrap=True))
-        desc = info.long_desc if info else p.desc
-        short = desc if self.expanded or len(desc) < 90 else desc[:88].rstrip() + "…"
-        d = text(short, "ink", wrap=True)
+        lead = info.short if info and info.short else p.desc
+        d = text(lead, "ink", wrap=True)
         d.setStyleSheet("line-height:140%;")
         cl.addWidget(d)
-        if len(desc) >= 90:
+        desc = info.long_desc if info else ""
+        if self.expanded and desc:
+            cl.addWidget(text(desc, "p", wrap=True))
+        if desc:
             more = Link("간단히 보기" if self.expanded else "자세히 보기", bold=False, color=k["link"])
             more.clicked.connect(self._toggle_desc)
             cl.addWidget(more, 0, Qt.AlignLeft)
@@ -282,7 +296,11 @@ class DetailPage(QWidget):
         right.setSpacing(16)
         # 가로 배너(1200 x 350)는 높이를 폭에 맞춰 그림 전체(오른쪽 아래 READYSTART 로고 포함)가 보이게
         name = DETAIL_BANNER.get(p.id)
-        if name:
+        if info and info.anim:
+            # 설명 애니메이션 (화면에 보일 때만 재생, 그림 전체가 보이게)
+            hero = AnimView(info.anim, radius=12)
+            hero.setFixedHeight(340)
+        elif name:
             hero = ArtThumb(name, radius=12, fy=0.5, ratio=350 / 1200)
             hero.setFixedHeight(220)
         else:
@@ -345,7 +363,8 @@ class DetailPage(QWidget):
             dk.setToolTip(" · ".join(self.win.model.os_list(q)) + " 데스크톱")
             t.addWidget(dk, 0, Qt.AlignTop)
             cv.addLayout(t)
-            cv.addWidget(text(q.desc, "p", wrap=True))
+            qi = INFO.get(q.id)
+            cv.addWidget(text(qi.short if qi and qi.short else q.desc, "p", wrap=True))
             cv.addStretch(1)
             line = QFrame()
             line.setFixedHeight(1)

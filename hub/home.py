@@ -19,7 +19,7 @@ from app.ui import icons
 from app.ui.spectrum import AppTile, paint_product
 
 from . import recent
-from .catalog import HOME_BANNER, INFO
+from .catalog import HOME_BANNER, INFO, desc_of
 from .widgets import ArtThumb, Card, Link, chip, clear, icon_label, pal, pill, text
 
 
@@ -273,10 +273,10 @@ class HomePage(QWidget):
                                 else (lambda pid=p.id: win.do(pid, "request"))))
                 continue
             if st in ("installed", "update"):
-                out.append((p, f"{p.name} 에서 작업 이어서 하기", p.desc, f"{p.name} 열기",
+                out.append((p, f"{p.name} 에서 작업 이어서 하기", desc_of(p), f"{p.name} 열기",
                             lambda pid=p.id: win.do(pid, "open")))
             elif st != "busy":
-                out.append((p, f"{p.name} 시작하기", p.desc, "설치", lambda pid=p.id: win.do(pid, "install")))
+                out.append((p, f"{p.name} 시작하기", desc_of(p), "설치", lambda pid=p.id: win.do(pid, "install")))
             if info and info.uses:
                 t, d = info.uses[0]
                 out.append((p, f"{p.name} 로 {t}", d, "자세히 알아보기", lambda pid=p.id: win.show_detail(pid)))
