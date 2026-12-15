@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<script src="sync.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>READYSTART 3D 사무소</title>
 <meta name="claude:search" content="READYSTART 기구설계 사무소를 신축 건물 같은 3D 아이소메트릭 오피스로 보여 주는 페이지. 영업실, 회의실, 개발실, 설계실, 구매 자재창고, 제조실, 품질실, 라운지, 서버실에 컨베이어와 로봇팔, 측정 장비, 서버랙, 커피머신 같은 장비가 놓여 있고, 일곱 명의 3D 치비 캐릭터가 작업 중, 휴식 중 이름표를 달고 오간다. 바위산, 가로수, 보도블록, 횡단보도가 있는 거리 위에 서 있고, 업무 흐름 재생을 누르면 서류가 고객 요구사항부터 출도까지 담당자를 따라 이동한다. 화면 아래 직원 사진 바에서 사람을 고르면 그 캐릭터의 2D 이미지와 역할 카드가 열린다. 미니어처 디오라마, 가상 오피스.">
@@ -75,7 +76,7 @@ button.pri{background:#ffc400}
 <div id="stage"></div>
 <div id="labels"></div>
 <h1 class="sr">READYSTART 설계사무소</h1>
-<div class="ctl"><button class="pri" id="play" type="button">업무 흐름 재생</button><button id="rest" type="button">모두 휴식</button><button id="lbT" type="button" aria-pressed="false">이름표 끄기</button><button id="hqT" type="button" onclick="location.href='hq/index.html'">사옥 3D 보기</button></div>
+<div class="ctl"><button class="pri" id="play" type="button">업무 흐름 재생</button><button id="rest" type="button">모두 휴식</button><button id="lbT" type="button" aria-pressed="false">이름표 끄기</button><button id="hqT" type="button" onclick="window.RSSync?RSSync.go('hq/index.html'):location.href='hq/index.html'">사옥 3D 보기</button></div>
 <div id="cap" role="status"></div>
 <div class="flow" id="flow" hidden></div>
 <nav id="roster" aria-label="직원 선택"></nav>
@@ -694,7 +695,7 @@ function poseRig(R,J,P){const b=R.b,a=R.armRest;
  b.thL.rotation.x=P.thL;b.thR.rotation.x=P.thR;b.knL.rotation.x=P.knL;b.knR.rotation.x=P.knR}
 
 // ---- optional GLB models (e.g. from Meshy/Tripo/Blender), dropped on a role card, kept in this browser ----
-const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open("rs-office-glb",1);r.onupgradeneeded=()=>r.result.createObjectStore("m");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const idb=()=>(window.RSSync?RSSync.ready:Promise.resolve()).then(()=>new Promise((res,rej)=>{const r=indexedDB.open("rs-office-glb",1);r.onupgradeneeded=()=>r.result.createObjectStore("m");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
 const idbDo=(mode,f)=>idb().then(d=>new Promise((res,rej)=>{const tx=d.transaction("m",mode);const q=f(tx.objectStore("m"));tx.oncomplete=()=>res(q&&q.result);tx.onerror=()=>rej(tx.error)}));
 function clearGLB(p){if(p.glb){p.root.remove(p.glb);p.glb=null;p.mixer=null;p.clips=null;p.clipNow=null;p.rig=null}p.hips.visible=true;p.parts.legL.visible=true;p.parts.legR.visible=true}
 // a model "pack" is {files:[{name,buf}]}: one .glb/.gltf/.obj/.fbx plus any .mtl/.bin/texture files it points to (a .zip is unpacked first)
