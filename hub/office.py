@@ -320,7 +320,7 @@ def make_page(parent=None):
             self.setAttribute(Qt.WA_NativeWindow, True)
             self.web = None
             v = QVBoxLayout(self)
-            self.wait = QLabel("설계사무소를 불러오는 중…", self)
+            self.wait = QLabel("READY START 를 불러오는 중…", self)
             self.wait.setAlignment(Qt.AlignCenter)
             v.addWidget(self.wait)
 

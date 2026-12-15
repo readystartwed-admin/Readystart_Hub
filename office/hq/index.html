@@ -20,20 +20,34 @@
   .sl.min span{display:none}.sl.min{font-size:10px;padding:2px 6px 2px 5px;opacity:.9}
   .sl.sel{background:#1d1d1f;color:#fff;z-index:3}.sl.sel span{color:#d5d5d8;display:inline}
   body.night .sl{background:rgba(24,28,44,.92);color:#fff}body.night .sl span{color:#b9c0d8}
-  #ui{position:fixed;right:14px;top:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:92vw;z-index:5}
-  #ui button,#card button{border:0;border-radius:10px;padding:8px 12px;background:rgba(255,255,255,.9);color:#222;font:600 13px inherit;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.15);font-family:inherit}
-  #ui button:hover{background:#fff}
-  #clock{position:fixed;left:14px;top:14px;z-index:5;background:rgba(255,255,255,.9);border-radius:12px;padding:8px 12px;box-shadow:0 2px 8px rgba(0,0,0,.15);color:#222;max-width:60vw}
-  #clock .ct{display:flex;align-items:baseline;gap:10px}#clock .ct b{font-size:20px;font-variant-numeric:tabular-nums}#clock .ct span{font-size:13px;color:#555}
-  #clock .cb{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}#clock .cb button{border:0;border-radius:8px;padding:5px 8px;background:#eef0f4;color:#222;font:600 12px inherit;font-family:inherit;cursor:pointer}#clock .cb button:hover{background:#dfe3ea}
-  body.night #clock{background:rgba(30,34,48,.9);color:#eee}body.night #clock .ct span{color:#bbb}body.night #clock .cb button{background:#3a4158;color:#eee}
-  @media(min-width:701px){#ui{max-width:calc(100vw - 420px)}}
+  #card button{border:0;border-radius:10px;padding:8px 12px;background:rgba(255,255,255,.9);color:#222;font:600 13px inherit;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.15);font-family:inherit}
+  #rib{position:fixed;left:14px;top:14px;z-index:5;background:rgba(255,255,255,.93);border-radius:12px;padding:7px 10px;box-shadow:0 2px 10px rgba(0,0,0,.18);color:#222;max-width:calc(100vw - 28px);box-sizing:border-box}
+  #ribH{display:flex;align-items:baseline;gap:10px}#ribH b{font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}#ribH span{font-size:13px;color:#555;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #ribT{border:0;border-radius:8px;padding:5px 10px;background:#1d1d1f;color:#fff;font:600 12px inherit;font-family:inherit;cursor:pointer;white-space:nowrap;align-self:center}
+  #ribB{display:flex;flex-wrap:wrap;gap:6px 0;margin-top:7px;border-top:1px solid #dfe2e8;padding-top:6px}body.ribx #ribB{display:none}
+  .rg{display:flex;flex-direction:column;justify-content:space-between;gap:3px;padding:0 10px;border-right:1px solid #dfe2e8}.rg:first-child{padding-left:0}.rg:last-child{border-right:0;padding-right:0}
+  .rg i{font-style:normal;font-size:10.5px;color:#7a7f89;text-align:center;font-weight:600;letter-spacing:.02em}
+  .rb{display:flex;gap:5px;flex-wrap:wrap}.rb button,.rb select{border:0;border-radius:8px;padding:6px 9px;background:#eef0f4;color:#222;font:600 12px inherit;font-family:inherit;cursor:pointer}.rb button:hover,.rb select:hover{background:#dfe3ea}.rb button.on{background:#2f6fe0;color:#fff}
+  body.night #rib{background:rgba(30,34,48,.93);color:#eee}body.night #ribH span{color:#bbb}body.night .rb button,body.night .rb select{background:#3a4158;color:#eee}body.night #ribB,body.night .rg{border-color:#4a5270}body.night .rg i{color:#a9b0c6}body.night #ribT{background:#fff;color:#111}
+  #mg{display:none;position:fixed;left:14px;top:112px;z-index:6;width:min(780px,calc(100vw - 28px));max-height:calc(100vh - 300px);overflow:auto;background:rgba(255,255,255,.97);border-radius:12px;padding:10px 12px 12px;box-shadow:0 4px 16px rgba(0,0,0,.22);color:#222;font-size:12.5px;box-sizing:border-box}
+  #mg .mh{display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap}#mg .mh b{font-size:15px;margin-right:6px}#mg .mh button{border:0;border-radius:999px;padding:5px 12px;background:#eef0f4;color:#222;font:600 12px inherit;font-family:inherit;cursor:pointer}#mg .mh button.on{background:#1d1d1f;color:#fff}#mg .mh .sp{flex:1}
+  #mg .hint{color:#666;font-size:11.5px;margin:0 0 8px;line-height:1.45}#mg .flow{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:8px}#mg .flow span{background:#eef3ff;border:1px solid #cfdcff;border-radius:8px;padding:4px 8px;font-weight:600}#mg .flow span em{font-style:normal;color:#2f6fe0;margin-left:4px}#mg .flow u{text-decoration:none;color:#99a}
+  #mg .mi{border:1px solid #d9dde4;border-radius:10px;padding:8px;margin-bottom:7px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px 8px;align-items:end}#mg .mi.pr{grid-template-columns:26px 1.2fr .8fr 2fr auto;align-items:center}
+  #mg .mi label{display:flex;flex-direction:column;gap:2px;font-size:10.5px;font-weight:700;color:#777;min-width:0}#mg .mi .w2{grid-column:span 2}#mg .mi .w4{grid-column:1/-1}
+  #mg input,#mg select,#mg textarea{width:100%;box-sizing:border-box;border:1px solid #c5cad3;border-radius:7px;padding:5px 7px;font:500 12.5px inherit;font-family:inherit;background:#fff;color:#222;min-width:0}#mg textarea{resize:vertical;min-height:34px}
+  #mg .no{width:24px;height:24px;border-radius:50%;background:#1d1d1f;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:12px}
+  #mg .bar{height:8px;border-radius:5px;background:#e6e9ee;overflow:hidden}#mg .bar div{height:100%;background:#2f9e6b;border-radius:5px}#mg .bar.w div{background:#e0a020}
+  #mg .ab{display:flex;gap:5px;justify-content:flex-end;align-items:center;flex-wrap:wrap}#mg .ab button,#mg .add{border:0;border-radius:8px;padding:6px 10px;background:#eef0f4;color:#222;font:600 12px inherit;font-family:inherit;cursor:pointer}#mg .ab button.del{color:#c0392b}#mg .add{background:#2f6fe0;color:#fff;padding:8px 14px}
+  #mg .st{display:inline-block;border-radius:6px;padding:1px 6px;font-size:10.5px;font-weight:700;color:#fff;background:#2f9e6b}
+  body.night #mg{background:rgba(30,34,48,.97);color:#eee}body.night #mg input,body.night #mg select,body.night #mg textarea{background:#262b3d;color:#eee;border-color:#4a5270}body.night #mg .mi{border-color:#4a5270}body.night #mg .mh button,body.night #mg .ab button{background:#3a4158;color:#eee}body.night #mg .mh button.on{background:#fff;color:#111}body.night #mg .hint{color:#aab}body.night #mg .flow span{background:#2a3358;border-color:#44508a}body.night #mg .mi label{color:#aab}
+  #card textarea{width:100%;box-sizing:border-box;border:1px solid #cfcac0;border-radius:9px;padding:7px 9px;font:500 13px inherit;font-family:inherit;background:#fff;color:#111;resize:vertical;min-height:70px;line-height:1.45}
+  @media(max-width:700px){#rib{left:8px;top:8px;max-width:calc(100vw - 16px);padding:6px 8px}#ribH b{font-size:16px}#ribB{max-height:38vh;overflow:auto}.rg{padding:0 6px}#mg{left:8px;width:calc(100vw - 16px)}#mg .mi{grid-template-columns:repeat(2,1fr)}#mg .mi.pr{grid-template-columns:26px 1fr 1fr}#mg .mi.pr .w2x{grid-column:1/-1}}
   #sched{display:none;position:fixed;left:14px;top:112px;z-index:6;width:300px;max-height:calc(100vh - 300px);overflow:auto;background:rgba(255,255,255,.96);border-radius:12px;padding:10px 12px;box-shadow:0 4px 16px rgba(0,0,0,.22);color:#222;font-size:12.5px}
   #sched h3{margin:0 0 6px;font-size:15px}#sched h3 small{display:block;font-weight:400;font-size:11.5px;color:#666;margin-top:2px}#sched fieldset{border:1px solid #d9dde4;border-radius:8px;margin:0 0 7px;padding:5px 8px 7px}#sched legend{font-weight:700;padding:0 4px;font-size:12px}
   #sched label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px}#sched input{width:96px;border:1px solid #c5cad3;border-radius:6px;padding:3px 5px;font:inherit;background:#fff;color:#222}#sched input[type=number]{width:60px}
   #sched .sb{display:flex;gap:6px}#sched .sb button{flex:1;border:0;border-radius:8px;padding:7px 0;background:#eef0f4;color:#222;font:600 12.5px inherit;font-family:inherit;cursor:pointer}#sched .sb #scOk{background:#2f6fe0;color:#fff}#sched p{margin:6px 0 0;color:#2f6f4a;font-size:11.5px;min-height:14px}
   body.night #sched{background:rgba(30,34,48,.96);color:#eee}body.night #sched fieldset{border-color:#4a5270}body.night #sched input{background:#262b3d;color:#eee;border-color:#4a5270}body.night #sched .sb button{background:#3a4158;color:#eee}body.night #sched h3 small{color:#aab}
-  @media(max-width:700px){#sched{top:8px;left:8px;right:8px;width:auto;max-height:55vh}#clock{top:auto;bottom:calc(var(--barh,150px) + 8px);padding:6px 8px}#clock .ct b{font-size:16px}}
+  @media(max-width:700px){#sched{left:8px;right:8px;width:auto;max-height:50vh}}
   #bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:rgba(250,248,244,.94);backdrop-filter:blur(8px);box-shadow:0 -2px 14px rgba(0,0,0,.16);padding:8px 10px 10px}
   body.night #bar,body.night #card{background:rgba(22,26,42,.94);color:#eef}
   #tabs{display:flex;gap:6px;margin-bottom:7px;overflow-x:auto}
@@ -60,15 +74,22 @@
   #card .mrow{display:flex;gap:6px}#card .mrow button{flex:1;background:#e7e2d8;color:#222;box-shadow:none;padding:7px 8px}#card .mmsg{font-size:11px;color:#666;margin-top:5px;line-height:1.4}body.night #card .mmsg{color:#b9c0d8}
   #card{max-height:calc(100vh - 150px);overflow:auto}
   #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:#5a5248;z-index:9}
-  @media(max-width:700px){.chip{min-width:128px}#ui button{padding:6px 9px;font-size:12px}}
+  @media(max-width:700px){.chip{min-width:128px}}
 </style>
 </head>
 <body>
 <div id="load">공간을 조립하는 중…</div>
 <canvas id="c"></canvas>
-<div id="clock"></div>
+<div id="rib"><div id="ribH"><b id="ckT"></b><span id="ckP"></span><button id="ribT">메뉴 닫기 ▲</button></div>
+<div id="ribB">
+<div class="rg"><div class="rb" id="ribTime"></div><i>시간 이동</i></div>
+<div class="rg"><div class="rb"><select id="ckS" title="속도 설정"></select><button id="bPause">일시정지</button></div><i>속도 설정</i></div>
+<div class="rg"><div class="rb"><button id="ckE">일과 편집</button></div><i>일과</i></div>
+<div class="rg"><div class="rb"><button id="bNight">🌙 밤 모드</button><button id="bStatus">상태 표시 끄기</button><button id="bFloor">1층만 보기</button><button id="bLabel">구역 이름 끄기</button><button id="bCam">시점 초기화</button></div><i>보기</i></div>
+<div class="rg"><div class="rb"><button data-mg="proc">프로세스</button><button data-mg="proj">프로젝트</button><button data-mg="prod">양산</button></div><i id="mgCap">회사 관리</i></div>
+</div></div>
 <div id="sched"></div>
-<div id="ui"><button id="bNight">🌙 밤 모드</button><button id="bStatus">상태 표시 끄기</button><button id="bFloor">1층만 보기</button><button id="bLabel">구역 이름 끄기</button><button id="bCam">시점 초기화</button><button id="bPause">일시정지</button><button id="bOffice" onclick="window.RSSync ? RSSync.go('../readystart-3d-office.html') : location.href='../readystart-3d-office.html'">설계사무소 보기</button></div>
+<div id="mg"></div>
 <div id="card"></div>
 <div id="bar"><div id="tabs"></div><div id="chips"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
@@ -2084,7 +2105,7 @@ function shop(z, name, sub, col, stripe, kind) {       // v10: 지붕 없는 단
     { const b = grp(STATIC, 5.6 + Dp / 2 + .9, GY, z + W / 2 + .2); add(b, CY(.07, .09, 3.4, 10), MAT.steelDark, 0, 1.7, 0); add(b, CY(.3, .34, .12, 14), MAT.steelDark, 0, .06, 0); const u = grp(b, 0, 3.6, 0); add(u, CY(.62, .56, .22, 24), M(0xd9a25a, .7, 0), 0, 0, 0); add(u, CY(.66, .66, .16, 24), M(0x5a3220, .85, 0), 0, .19, 0); add(u, RB(1.25, .05, 1.25, .01), M(0xf6c315, .5, 0), 0, .3, 0, 0, .78, 0); add(u, CY(.7, .7, .06, 16), M(0x5aa64a, .7, 0), 0, .36, 0); add(u, CY(.64, .64, .05, 20), M(0xd2462e, .6, 0), 0, .42, 0); const top = add(u, new T.SphereGeometry(.64, 24, 14, 0, TAU, 0, PI / 2), M(0xd9a25a, .65, 0), 0, .45, 0); top.scale.y = .62; for (let q = 0; q < 14; q++) add(u, SP(.025, 6, 4), M(0xfbf3dc, .6, 0), Math.cos(q * 2.4) * (.15 + (q % 4) * .1), .45 + Math.sqrt(Math.max(0, .41 - (.15 + (q % 4) * .1) ** 2)) * .62, Math.sin(q * 2.4) * (.15 + (q % 4) * .1)); }
     clerk = P(-1.15, -1.3, PI / 2); cust = [P(.62, -1.3, -PI / 2, 'pick', '햄버거 사는 중 (햄버거 가게)'), P(.9, 1.85, 0, 'console', '햄버거 주문하는 중 (햄버거 가게)')];
   }
-  { const a = grp(g, Dp / 2 + 1.3, 0, .2, .5); add(a, RB(.04, .9, .6, .01), trim, -.12, .45, 0, 0, 0, .25); add(a, RB(.04, .9, .6, .01), trim, .12, .45, 0, 0, 0, -.25); }      // 입간판
+  { const a = grp(g, Dp / 2 + 1.3, 0, .2, .5); add(a, RB(.04, .9, .6, .01), trim, -.12, .45, 0, 0, 0, -.25); add(a, RB(.04, .9, .6, .01), trim, .12, .45, 0, 0, 0, .25); }      // 입간판
   pLight(0xffe2b0, .4, 8, 5.6, GY + 2.4, z, 1.6);
   SHOPS.push({ kind, name, clerk, cust });
 }
@@ -2580,13 +2601,13 @@ const CEO_SEATS = [-13.82, -13.2, -12.58].flatMap(x => [U(S(x, -11.65, 0, 'talk'
 const BEDS = [9.0, 10.5, 12.0, 15.5, 17.0, 18.5].map((x, i) => { const st = S(x, -20.8, 0, 'sleep', '당직실에서 취침 중', 1); st.f = i > 2; return st; });
 const SHOP_CUST = SHOPS.flatMap(sh => sh.cust.map(q => { const st = O(S(q[0], q[1], q[2], q[3], q[4])); st.shop = sh.name; return st; }));
 const OT_DEPTS = ['대표', '구매', '영업', '개발', '설계', '제조', '품질'];
-const SCHED_DEF = { start: 8, lunch: 12, lunchEnd: 12.5, breakEnd: 13, ceo: 14, ceoEnd: 14 + 40 / 60, meet: 15, meetEnd: 16, end: 19, ot1: 20.5, ot2: 23.5, nOt1: 4, nOt2: 4, nSleep: 2, nShop: 6, nMeet: 2, carSize: 3, bus: 7.5, snackEvery: 50, snackMin: 10, nSnack: 10 };
+const SCHED_DEF = { start: 8, lunch: 12, lunchEnd: 12.5, breakEnd: 13, ceo: 14, ceoEnd: 14 + 40 / 60, meet: 15, meetEnd: 16, end: 19, ot1: 20.5, ot2: 23.5, nOt1: 4, nOt2: 4, nSleep: 2, nShop: 6, nMeet: 2, carSize: 3, bus: 7.5, snackEvery: 50, snackMin: 10, nSnack: 10, nGym: 2, nWc: 3, nLounge: 3, nGolf: 2, nShower: 2 };
 const SCHED = { ...SCHED_DEF }; try { Object.assign(SCHED, JSON.parse(localStorage.getItem('rs-hq-sched') || '{}')); } catch (e) { }
 function fixSched() {     // 순서가 뒤집히지 않게 정리
   const c = (k, lo, hi) => { const v = +SCHED[k]; SCHED[k] = clamp(isFinite(v) ? v : SCHED_DEF[k], lo, hi); };
   c('start', 5, 10); c('lunch', SCHED.start + .5, 13.5); c('lunchEnd', SCHED.lunch + .25, 14.5); c('breakEnd', SCHED.lunchEnd, 15); c('ceo', SCHED.breakEnd, 17); c('ceoEnd', SCHED.ceo + .25, 18); c('meet', SCHED.ceoEnd, 19); c('meetEnd', SCHED.meet + .25, 20);
   c('end', SCHED.meetEnd, 21.5); c('ot1', SCHED.end + .5, 22.75); c('ot2', SCHED.ot1 + .5, 23.75);
-  for (const [k, hi] of [['nOt1', 12], ['nOt2', 12], ['nSleep', 6], ['nShop', 8], ['nMeet', 2], ['carSize', 4], ['nSnack', 14]]) { c(k, k === 'carSize' ? 1 : 0, hi); SCHED[k] = Math.round(SCHED[k]); }
+  for (const [k, hi] of [['nOt1', 12], ['nOt2', 12], ['nSleep', 6], ['nShop', 8], ['nMeet', 2], ['carSize', 4], ['nSnack', 14], ['nGym', 14], ['nWc', 14], ['nLounge', 14], ['nGolf', 8], ['nShower', 12]]) { c(k, k === 'carSize' ? 1 : 0, hi); SCHED[k] = Math.round(SCHED[k]); }
   c('bus', 5, SCHED.start); c('snackEvery', 20, 240); SCHED.snackEvery = Math.round(SCHED.snackEvery); c('snackMin', 3, 40); SCHED.snackMin = Math.round(SCHED.snackMin);
 }
 fixSched();
@@ -2596,11 +2617,19 @@ const npcMorning = () => CLOCK.h >= SCHED.bus - .3 && CLOCK.h < SCHED.start;    
 // v11: 군것질 자리 (가게 안 손님 자리 + 가게 앞)
 const SNACK = [...SHOPS.flatMap(sh => sh.cust.map(q => { const st = O(S(q[0], q[1], q[2], q[3], '군것질 중 (' + sh.name + ')')); st.shop = sh.name; return st; })),
   ...[[10.4, 28.0, '커피숍'], [10.4, 26.6, '커피숍'], [10.2, 34.4, '베이커리'], [10.2, 41.0, '편의점'], [10.4, 47.4, '햄버거 가게'], [10.4, 49.6, '햄버거 가게']].map(([x, z, n], i) => { const st = O(S(x, z, -PI / 2, i % 2 ? 'chat' : 'drink', '군것질 중 (' + n + ' 앞)')); st.shop = n; return st; })];
-function pickSnack() {         // 일정 시간마다 모든 인원 중 몇 명이 가게에 가서 군것질
-  const sp = shuf(SNACK.filter(s => !s.by)), L = shuf(STAFF.filter(C => { const A = C.agent; return A.dept !== '방문' && !A.out && !A.stay && !A.meet && !A.snack && A.state === 'work' && A.target === (A.station || A.float); }));
-  L.slice(0, Math.min(SCHED.nSnack, sp.length)).forEach((C, i) => { const A = C.agent, s = sp[i]; A.snack = s; A.snackT = SCHED.snackMin * CLOCK.hourSec / 60; goStation(C, s, false, true); A.status = '군것질하러 가는 중 (' + s.shop + ')'; });
+// v12: 휴게 시간 — 가게 · 헬스장 · 화장실 · 라운지 · 골프장 · 샤워실에 정해진 인원이 무작위로 감
+const WC = [false, true].flatMap(f => { const xw = f ? -2 : -8, L = [S(xw + 1.2, 1.1, -PI / 2, 'pick', '손 씻는 중 (화장실)'), S(xw + 1.2, 2.3, -PI / 2, 'look', '거울 보는 중 (화장실)'),
+  ...(f ? [S(xw + 2.9, 5.0, -PI / 2, 'phoneStand', '화장실 이용 중'), S(xw + 2.9, 8.0, -PI / 2, 'look', '화장실 이용 중')] : [3.9, 4.85, 5.8].map(z => S(xw + .95, z, -PI / 2, 'look', '화장실 이용 중')))];
+  const all = [...L, ...L.map(o => U({ ...o }))]; all.forEach(o => o.f = f); return all; });
+const SHOWER = [[4, 13, false], [13, 22, true]].flatMap(([z0, z1, f]) => { const L = [...[0, 1, 2].map(k => S(57.95, z1 - .75 - k * 1.1, PI / 2, 'stretch', '샤워 중 (샤워실)')), S(61.3, z0 + 4.3, PI / 2, 'pick', '머리 말리는 중 (샤워실)'), S(61.3, z0 + 5.7, PI / 2, 'look', '거울 보는 중 (샤워실)'), S(58.3, z0 + 1.1, PI, 'pick', '옷 갈아입는 중 (샤워실)')]; L.forEach(o => o.f = f); return L; });
+const REST_PLACES = [['nSnack', SNACK, '가게'], ['nGym', BREAK.filter(s => /헬스장/.test(s.st)), '헬스장'], ['nWc', WC, '화장실'], ['nLounge', BREAK.slice(0, 21), '라운지'], ['nGolf', BREAK.filter(s => /스크린 골프/.test(s.st)), '골프장'], ['nShower', SHOWER, '샤워실']];
+function pickSnack() {         // 일정 시간마다 모든 인원 중 무작위로 장소별 정해진 인원이 쉬러 감
+  const L = shuf(STAFF.filter(C => { const A = C.agent; return A.dept !== '방문' && !A.out && !A.stay && !A.meet && !A.snack && A.state === 'work' && A.target === (A.station || A.float); }));
+  for (const [key, list, name] of REST_PLACES) { const sp = shuf(list.filter(s => !s.by));
+    for (let n = SCHED[key] | 0; n > 0 && L.length && sp.length; n--) { let ci = 0, si = -1; for (; ci < L.length; ci++) { const fem = !!L[ci].o.lashes; si = sp.findIndex(s => s.f === undefined || s.f === fem); if (si >= 0) break; } if (si < 0) break;
+      const C = L.splice(ci, 1)[0], s = sp.splice(si, 1)[0], A = C.agent; A.snack = s; A.snackT = SCHED.snackMin * CLOCK.hourSec / 60; goStation(C, s, false, true); A.status = key === 'nSnack' ? '군것질하러 가는 중 (' + s.shop + ')' : name + ' 가는 중 (휴게 시간)'; } }
 }
-const PHASE_KO = { off: '퇴근 (근무 시간 외)', work: '근무 중', lunch: '점심 식사', break: '점심 휴식', ceo: '대표실 회의 · 근무', meet: '회의실 회의 · 근무', ot1: '퇴근 · 야근', ot2: '야근 · 당직' };
+const PHASE_KO = { off: '퇴근 (근무 시간 외)', work: '근무 중', lunch: '점심 식사', break: '점심 휴식', ceo: '대표실 회의 · 근무', meet: '업무 회의 · 근무', ot1: '퇴근 · 야근', ot2: '야근 · 당직' };
 const isDay = ph => ph !== 'ot1' && ph !== 'ot2' && ph !== 'off';
 const phaseAt = h => { const S = SCHED; return h < S.start - .4 ? 'off' : h < S.lunch ? 'work' : h < S.lunchEnd ? 'lunch' : h < S.breakEnd ? 'break' : h < S.ceo ? 'work' : h < S.ceoEnd ? 'ceo' : h < S.meet ? 'work' : h < S.meetEnd ? 'meet' : h < S.end ? 'work' : h < S.ot1 ? 'ot1' : h < S.ot2 ? 'ot2' : 'off'; };
 const shuf = a => a.map(v => [rand(), v]).sort((p, q) => p[0] - q[0]).map(v => v[1]);
@@ -2747,11 +2776,11 @@ const LOOKS = [
 ];
 const INIT_DEPT = ['구매', '구매', '영업', '구매', '영업', '영업', '영업', '설계', '개발', '설계', '개발', '개발', '설계', '설계', '개발', '구매', '제조', '제조', '제조', '제조', '제조', '제조', '품질', '품질', '품질', '품질', '인사', '재무', '지원', 'IT', '대표'];
 let SAVED = {}; try { SAVED = JSON.parse(localStorage.getItem('rs-hq-staff-v2') || '{}'); } catch (e) { }
-function saveStaff() { try { const o = {}; STAFF.forEach(C => o[C.agent.id] = { n: C.agent.name, d: C.agent.dept, u: C.agent.duty }); localStorage.setItem('rs-hq-staff-v2', JSON.stringify(o)); } catch (e) { } }
+function saveStaff() { try { const o = {}; STAFF.forEach(C => o[C.agent.id] = { n: C.agent.name, d: C.agent.dept, u: C.agent.duty, x: C.agent.note || undefined }); localStorage.setItem('rs-hq-staff-v2', JSON.stringify(o)); } catch (e) { } }
 LOOKS.forEach((look, i) => {
   const sv = SAVED[i] || {}, dept = DEPT_LIST.includes(sv.d) ? sv.d : INIT_DEPT[i];
   const C = makeChar({ ...look, helmet: dept === '제조' });
-  C.agent = { id: i, name: sv.n || NAMES[i], dept, duty: sv.u || '', zone: 1, speed: rr(1.15, 1.4), state: 'work', timer: 0, sub: 5, status: '', seq: 0, ot: 0 };
+  C.agent = { id: i, name: sv.n || NAMES[i], dept, duty: sv.u || '', note: sv.x || '', zone: 1, speed: rr(1.15, 1.4), state: 'work', timer: 0, sub: 5, status: '', seq: 0, ot: 0 };
   C.root.userData.C = C; STAFF.push(C); assignDept(C, dept, true);
   C.agent.timer = 4 + (i * 37 % 26) * 5.5;
 });
@@ -2885,13 +2914,15 @@ function buildBar() {
 function selectStaff(C) {
   SEL = C; follow = !!C; buildBar(); const card = $('card');
   if (!C) { card.style.display = 'none'; return; }
-  const A = C.agent; card.style.display = 'block'; card.style.bottom = (BAR_H() + 12) + 'px';
+  const A = C.agent; card.style.display = 'block'; card.style.bottom = (BAR_H() + 12) + 'px'; card.style.maxHeight = Math.max(220, innerHeight - BAR_H() - panelTop() - 16) + 'px';
   card.innerHTML = `<div class="bc" style="--dc:${DEPT_COL[A.dept]}"><div class="ph" id="cPh">${C.photo ? `<img src="${C.photo}" alt="">` : avatar(C.o)}</div><div><div class="co">READYSTART</div><h3>${esc(A.name)}</h3><div class="dp2" id="cDp">${A.dept}부 · ${esc(A.duty || DEPT_DUTY[A.dept])}</div></div></div>
     <div class="mrow"><button class="g" id="cPhoto">명함 사진 넣기</button><button class="g" id="cPhotoX">사진 지우기</button><input id="cPhotoF" type="file" accept="image/*" hidden></div>
     <div class="now" id="cNow">지금: ${esc(A.status)}</div>
     <label>이름</label><input id="cName" value="${esc(A.name)}" maxlength="12">
     <label>부서</label><select id="cDept">${DEPT_LIST.map(d => `<option${d === A.dept ? ' selected' : ''}>${d}</option>`).join('')}</select>
     <label>담당 업무</label><input id="cDuty" value="${esc(A.duty || DEPT_DUTY[A.dept])}" maxlength="40" placeholder="예: 도면 출도 관리">
+    <label>업무 상세</label><textarea id="cNote" rows="4" maxlength="2000" placeholder="담당 업무의 자세한 내용을 적어 두세요 (하는 일, 넘겨받는 것, 넘기는 것, 기준 등)">${esc(A.note || '')}</textarea>
+    <div class="mmsg" id="cJobs">${jobsOf(A.id).map(esc).join('<br>')}</div>
     <label>3D 모델 파일 (GLB · GLTF · FBX · OBJ)</label>
     <div class="mrow"><button class="g" id="cPick">모델 파일 넣기</button><button class="g" id="cReset">기본으로</button><input id="cFile" type="file" multiple accept=".glb,.gltf,.fbx,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bin,.tga" hidden></div>
     <div class="mmsg" id="cMsg">${C.rig ? '넣은 모델 사용 중: ' + esc(C.modelName || '') : '정면을 보고 서 있는 사람 모델(A 또는 T 자세)이 가장 잘 맞아요. OBJ는 .mtl과 그림 파일을 함께 선택하세요.'}</div>
@@ -2901,12 +2932,13 @@ function selectStaff(C) {
   $('cPhotoF').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { C.photo = await photoURL(f); mput('photo:' + A.id, C.photo); if (SEL === C) $('cPh').innerHTML = `<img src="${C.photo}" alt="">`; buildBar(); } catch (er) { $('cMsg').textContent = '사진을 읽지 못했어요.'; } };
   $('cPick').onclick = () => $('cFile').click();
   $('cReset').onclick = () => { clearModel(C); mput(A.id, null); $('cMsg').textContent = '기본 모델로 되돌렸어요.'; };
-  $('cFile').onchange = async e => { const fl = [...e.target.files]; if (!fl.length) return; const msg = $('cMsg'); msg.textContent = '모델을 읽는 중…';
+  $('cFile').onchange = async e => { const fl = [...e.target.files]; if (!fl.length) return; const msg = $('cMsg'); msg.textContent = '모델을 읽고 가볍게 줄이는 중… (큰 파일은 시간이 걸려요)'; await new Promise(r => setTimeout(r, 60));
     try { const files = await Promise.all(fl.map(async f => ({ name: f.name, buf: await f.arrayBuffer() }))); const info = await loadModelFiles(C, files, true);
-      if (SEL === C) msg.textContent = `넣었어요 (삼각형 약 ${info.tris.toLocaleString()}개).` + (info.arms && info.legs ? '' : ' 팔다리를 뚜렷이 찾지 못해 동작이 어색할 수 있어요.') + (info.tris > 300000 ? ' 모델이 무거워 느려질 수 있어요.' : '');
+      if (SEL === C) msg.textContent = (info.tris0 > info.tris * 1.05 ? `가볍게 줄여서 넣었어요 (삼각형 ${info.tris0.toLocaleString()}개 → ${info.tris.toLocaleString()}개${info.tex ? ', 큰 그림 ' + info.tex + '장 축소' : ''}).` : `넣었어요 (삼각형 약 ${info.tris.toLocaleString()}개).`) + (info.arms && info.legs ? '' : ' 팔다리를 뚜렷이 찾지 못해 동작이 어색할 수 있어요.');
     } catch (er) { if (SEL === C) msg.textContent = '읽지 못했어요: ' + (er && er.message || er); } };
   $('cName').onchange = e => { A.name = e.target.value.trim() || A.name; saveStaff(); card.querySelector('h3').textContent = A.name; buildBar(); };
   $('cDuty').onchange = e => { A.duty = e.target.value.trim(); saveStaff(); $('cDp').textContent = A.dept + '부 · ' + (A.duty || DEPT_DUTY[A.dept]); };
+  $('cNote').onchange = e => { A.note = e.target.value.trim(); saveStaff(); };
   $('cDept').onchange = e => { A.duty = ''; assignDept(C, e.target.value, false); saveStaff(); $('cDuty').value = DEPT_DUTY[A.dept]; $('cDp').textContent = A.dept + '부 · ' + DEPT_DUTY[A.dept]; card.querySelector('.bc').style.setProperty('--dc', DEPT_COL[A.dept]); buildBar(); };
   $('cFollow').onclick = () => { follow = true; if (camera.zoom < 2.4) zoomTo = 2.6; };
   $('cClose').onclick = () => selectStaff(null);
@@ -3010,17 +3042,78 @@ function parseModelFiles(files) {   // files: [{name, buf(ArrayBuffer)}] → Pro
     } catch (er) { rej(er); }
   });
 }
-function applyModel(C, obj) {
+/* v12: 넣은 모델 자동 경량화 — 삼각형 수를 격자 묶기로 줄이고, 큰 그림(텍스처)은 작게 줄임 */
+const LIGHT = { tris: 30000, map: 1024, other: 512 };
+function lighten(wrap, target = LIGHT.tris) {
+  wrap.updateMatrixWorld(true); const src = []; wrap.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) src.push(o); });
+  const parts = [], v = new T.Vector3(); let tris0 = 0;
+  for (const m of src) { const g = m.geometry, P = g.attributes.position; if (!P) continue; const UV = g.attributes.uv, CL = g.attributes.color, n = P.count, pos = new Float32Array(n * 3), uv = UV ? new Float32Array(n * 2) : null, col = CL ? new Float32Array(n * 3) : null;
+    for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z; if (uv) { uv[i * 2] = UV.getX(i); uv[i * 2 + 1] = UV.getY(i); } if (col) { col[i * 3] = CL.getX(i); col[i * 3 + 1] = CL.getY(i); col[i * 3 + 2] = CL.getZ(i); } }
+    const ia = g.index ? g.index.array : null, cnt = ia ? ia.length : n, mats = Array.isArray(m.material) ? m.material : [m.material];
+    const groups = Array.isArray(m.material) && g.groups.length ? g.groups : [{ start: 0, count: cnt, materialIndex: 0 }];
+    for (const gr of groups) { const c = Math.floor(Math.min(gr.count, cnt - gr.start) / 3) * 3; if (c < 3) continue; const idx = new Uint32Array(c); for (let k = 0; k < c; k++) idx[k] = ia ? ia[gr.start + k] : gr.start + k; parts.push({ pos, uv, col, idx, mat: mats[gr.materialIndex] || mats[0] }); tris0 += c / 3; }
+  }
+  if (!parts.length) return { tris0: 0, tris: 0 };
+  // 같은 칸(cell)에 든 점은 한 위치로 모음(틈이 생기지 않게 위치는 칸 평균). 그림 좌표(uv)가 크게 다른 점은 따로 둬서 무늬가 번지지 않게 함
+  const run = cell => { let total = 0; const cmap = new Map(), cacc = []; let nc = 0;
+    const out = parts.map(p => { const n0 = p.pos.length / 3, vmap = new Map(), remap = new Int32Array(n0).fill(-1), vcell = [], acc = [], uvq = 16; let nv = 0;
+      const vid = i => { let r = remap[i]; if (r >= 0) return r; const x = p.pos[i * 3], y = p.pos[i * 3 + 1], z = p.pos[i * 3 + 2];
+        let ck = cell > 0 ? (Math.floor(x / cell) + 2048) + (Math.floor(y / cell) + 2048) * 4096 + (Math.floor(z / cell) + 2048) * 16777216 : -1, ci;
+        if (ck < 0) { ci = nc++; cacc.push(0, 0, 0, 0); } else { ci = cmap.get(ck); if (ci === undefined) { ci = nc++; cmap.set(ck, ci); cacc.push(0, 0, 0, 0); } }
+        cacc[ci * 4] += x; cacc[ci * 4 + 1] += y; cacc[ci * 4 + 2] += z; cacc[ci * 4 + 3]++;
+        let vk = i; if (cell > 0) { vk = ci * 1024; if (p.uv) { const a = p.uv[i * 2], b = p.uv[i * 2 + 1]; vk += Math.floor((a - Math.floor(a)) * uvq) + Math.floor((b - Math.floor(b)) * uvq) * 32; } }
+        r = vmap.get(vk); if (r === undefined) { r = nv++; vmap.set(vk, r); vcell.push(ci); acc.push(0, 0, 0, 0, 0, 0); }
+        const o = r * 6; if (p.uv) { acc[o] += p.uv[i * 2]; acc[o + 1] += p.uv[i * 2 + 1]; } if (p.col) { acc[o + 2] += p.col[i * 3]; acc[o + 3] += p.col[i * 3 + 1]; acc[o + 4] += p.col[i * 3 + 2]; } acc[o + 5]++; remap[i] = r; return r; };
+      const idx = []; for (let k = 0; k < p.idx.length; k += 3) { const a = vid(p.idx[k]), b = vid(p.idx[k + 1]), c = vid(p.idx[k + 2]), ca = vcell[a], cb = vcell[b], cc = vcell[c]; if (ca !== cb && cb !== cc && ca !== cc) idx.push(a, b, c); }
+      total += idx.length / 3; return { nv, acc, vcell, idx, p }; }); return { total, out, cacc }; };
+  let cell = 0, R = null;
+  if (tris0 > target) { cell = .004; R = run(cell); for (let k = 0; k < 8 && R.total > target; k++) { cell *= Math.max(1.1, Math.sqrt(R.total / target) * 1.03); R = run(cell); } } else R = run(0);
+  const holder = new T.Group(); holder.matrix.copy(wrap.matrixWorld).invert(); holder.matrixAutoUpdate = false;
+  for (const o of R.out) { if (!o.idx.length) continue; const n = o.nv, pos = new Float32Array(n * 3), uv = o.p.uv ? new Float32Array(n * 2) : null, col = o.p.col ? new Float32Array(n * 3) : null, ca = R.cacc;
+    for (let i = 0; i < n; i++) { const a = i * 6, c = o.acc[a + 5] || 1, q = o.vcell[i] * 4, cn = ca[q + 3] || 1; pos[i * 3] = ca[q] / cn; pos[i * 3 + 1] = ca[q + 1] / cn; pos[i * 3 + 2] = ca[q + 2] / cn; if (uv) { uv[i * 2] = o.acc[a] / c; uv[i * 2 + 1] = o.acc[a + 1] / c; } if (col) { col[i * 3] = o.acc[a + 2] / c; col[i * 3 + 1] = o.acc[a + 3] / c; col[i * 3 + 2] = o.acc[a + 4] / c; } }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); if (uv) g.setAttribute('uv', new T.BufferAttribute(uv, 2)); if (col) g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setIndex(new T.BufferAttribute(n > 65535 ? new Uint32Array(o.idx) : new Uint16Array(o.idx), 1)); g.computeVertexNormals();
+    holder.add(new T.Mesh(g, o.p.mat)); }
+  src.forEach(m => { if (m.parent) m.parent.remove(m); m.geometry.dispose(); }); wrap.add(holder); wrap.updateMatrixWorld(true);
+  return { tris0: Math.round(tris0), tris: Math.round(R.total) };
+}
+const TEX_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'specularMap', 'alphaMap'];
+function shrinkTextures(root) {   // 큰 그림을 줄임. 아직 읽는 중인 그림이 있으면 pending > 0
+  let done = 0, pending = 0; const seen = new Set();
+  root.traverse(o => { if (!o.isMesh) return; (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (!m || seen.has(m)) return; seen.add(m);
+    for (const k of TEX_KEYS) { const t = m[k]; if (!t || t.__lt) continue; const im = t.image; if (!im || im.data) continue; const w = im.naturalWidth || im.videoWidth || im.width || 0, h = im.naturalHeight || im.height || 0; if (!w || !h) { pending++; continue; }
+      const max = k === 'map' || k === 'emissiveMap' ? LIGHT.map : LIGHT.other; t.__lt = 1; if (Math.max(w, h) <= max) continue;
+      const s = max / Math.max(w, h), [c, x] = cv(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))); x.imageSmoothingQuality = 'high'; try { x.drawImage(im, 0, 0, c.width, c.height); } catch (e) { continue; }
+      t.image = c; t.needsUpdate = true; if (im.close) try { im.close(); } catch (e) { } done++; } }); });
+  return { done, pending };
+}
+function texBlob(t) { return new Promise(res => { try { const im = t.image, w = im.naturalWidth || im.width, h = im.naturalHeight || im.height; if (!w || !h || im.data) return res(null); const s = Math.min(1, LIGHT.map / Math.max(w, h)), [c, x] = cv(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))); x.drawImage(im, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/webp', .86); } catch (e) { res(null); } }); }
+async function packModel(C) {     // 가볍게 만든 결과만 저장 (원본 큰 파일은 저장하지 않음)
+  const parts = []; if (!C.rig) return null; const ms = []; C.rig.group.traverse(o => { if (o.isMesh) ms.push(o); });
+  for (const o of ms) { const g = o.geometry, m = Array.isArray(o.material) ? o.material[0] : o.material, a = g.attributes, ab = t => t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength), rec = { p: ab(a.position.array), uv: a.uv ? ab(a.uv.array) : null, c: a.color ? ab(Float32Array.from(a.color.array)) : null, cs: a.color ? a.color.itemSize : 0, i: g.index ? ab(g.index.array) : null, i32: !!(g.index && g.index.array.BYTES_PER_ELEMENT === 4),
+      m: { color: m.color ? m.color.getHex() : 0xffffff, rough: m.roughness !== undefined ? m.roughness : .8, metal: m.metalness !== undefined ? m.metalness : 0, opacity: m.opacity, transparent: !!m.transparent, alphaTest: m.alphaTest || 0, side: m.side, vc: !!m.vertexColors, emissive: m.emissive ? m.emissive.getHex() : 0, ei: m.emissiveIntensity || 0 } };
+    for (const k of ['map', 'normalMap', 'emissiveMap']) { const t = m[k]; if (t && t.image) { const b = await texBlob(t); if (b) rec.m[k] = { b, flipY: t.flipY, ws: t.wrapS, wt: t.wrapT, rep: [t.repeat.x, t.repeat.y], off: [t.offset.x, t.offset.y] }; } }
+    parts.push(rec); }
+  return { opt: 1, name: C.modelName || '', parts };
+}
+function unpackModel(v) { const root = new T.Group();
+  for (const r of v.parts) { const g = new T.BufferGeometry(); const fa = x => x instanceof ArrayBuffer ? new Float32Array(x) : x; g.setAttribute('position', new T.BufferAttribute(fa(r.p), 3)); if (r.uv) g.setAttribute('uv', new T.BufferAttribute(fa(r.uv), 2)); if (r.c) g.setAttribute('color', new T.BufferAttribute(fa(r.c), r.cs || 3)); if (r.i) g.setIndex(new T.BufferAttribute(r.i instanceof ArrayBuffer ? (r.i32 ? new Uint32Array(r.i) : new Uint16Array(r.i)) : r.i, 1)); g.computeVertexNormals();
+    const q = r.m, m = new T.MeshStandardMaterial({ color: q.color, roughness: q.rough, metalness: q.metal, opacity: q.opacity, transparent: q.transparent, alphaTest: q.alphaTest, side: q.side, vertexColors: q.vc, emissive: q.emissive, emissiveIntensity: q.ei });
+    for (const k of ['map', 'normalMap', 'emissiveMap']) { const d = q[k]; if (!d || !d.b) continue; const im = new Image(), t = new T.Texture(im); t.__lt = 1; t.flipY = d.flipY; t.wrapS = d.ws; t.wrapT = d.wt; t.repeat.set(d.rep[0], d.rep[1]); t.offset.set(d.off[0], d.off[1]); if (k !== 'normalMap') t.encoding = T.sRGBEncoding; t.anisotropy = MAXANI; const u = URL.createObjectURL(d.b); im.onload = () => { t.needsUpdate = true; URL.revokeObjectURL(u); }; im.src = u; m[k] = t; }
+    root.add(new T.Mesh(g, m)); }
+  return root;
+}
+function applyModel(C, obj, packed) {
   bakeSkinned(obj);
   const wrap = new T.Group(); wrap.add(obj); wrap.updateMatrixWorld(true);
   let bb = new T.Box3().setFromObject(wrap), sz = bb.getSize(new T.Vector3());
   if (sz.z > sz.y * 1.4) { obj.rotation.x = -PI / 2; wrap.updateMatrixWorld(true); bb.setFromObject(wrap); sz = bb.getSize(new T.Vector3()); }   // Z가 위인 모델 세우기
   if (!(sz.y > 0)) throw new Error('모델 크기를 읽지 못했어요');
   const k = MODEL_H / sz.y, c = bb.getCenter(new T.Vector3()); wrap.scale.setScalar(k); wrap.position.set(-c.x * k, -bb.min.y * k, -c.z * k); wrap.updateMatrixWorld(true);
+  const lt = packed ? null : lighten(wrap);
   let tris = 0; wrap.traverse(o => { if (o.isMesh) { tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (m.envMapIntensity !== undefined) m.envMapIntensity = .3; }); } });
   const R = autoRig(wrap, MODEL_H); if (!R) throw new Error('모델에서 몸체를 찾지 못했어요');
   clearModel(C); R.group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  C.rig = R; C.root.add(R.group); C.body.visible = false; return { tris: Math.round(tris), arms: R.info.arms, legs: R.info.legs };
+  C.rig = R; C.root.add(R.group); C.body.visible = false; return { tris: Math.round(tris), tris0: lt ? lt.tris0 : Math.round(tris), arms: R.info.arms, legs: R.info.legs };
 }
 function clearModel(C) { if (C.rig) { C.root.remove(C.rig.group); C.rig.group.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); C.rig = null; } C.body.visible = true; }
 function syncRig(C) {   // 코드 인물과 같은 관절 값으로 넣은 모델의 뼈를 움직인다
@@ -3040,11 +3133,15 @@ const mput = (id, v) => mdb().then(db => new Promise((res, rej) => { const tx = 
 const mget = id => mdb().then(db => new Promise(res => { const r = db.transaction('m').objectStore('m').get(id); r.onsuccess = () => res(r.result); r.onerror = () => res(null); })).catch(() => null);
 async function loadModelFiles(C, files, save) {
   const obj = await parseModelFiles(files); const info = applyModel(C, obj); C.modelName = files.map(f => f.name).find(n => /\.(glb|gltf|fbx|obj)$/i.test(n));
-  if (save) await mput(C.agent.id, { files }); return info;
+  const rig = C.rig, id = C.agent.id; info.tex = 0;
+  const pass = async last => { if (C.rig !== rig) return true; const r = shrinkTextures(rig.group); info.tex += r.done; if (save && (!r.pending || last)) { const v = await packModel(C); if (v && C.rig === rig) await mput(id, v); } return !r.pending; };
+  if (!(await pass(false))) { (async () => { for (const ms of [800, 2500, 6000, 15000]) { await new Promise(r => setTimeout(r, ms)); if (await pass(ms === 15000)) break; } })(); if (save) { const v = await packModel(C); if (v) await mput(id, v); } }
+  return info;
 }
+async function loadSavedModel(C, v) { if (v.opt) { C.modelName = v.name; return applyModel(C, unpackModel(v), true); } return loadModelFiles(C, v.files, true); }   // 예전에 원본째 저장된 모델은 이번에 가볍게 바꿔 다시 저장
 window.loadModelFiles = loadModelFiles;
 Promise.all(STAFF.filter(C => C.agent.zone !== 2).map(C => mget('photo:' + C.agent.id).then(v => { if (typeof v === 'string') C.photo = v; }))).then(() => { if (STAFF.some(C => C.photo)) buildBar(); });
-STAFF.forEach(C => { if (C.agent.zone !== 2) mget(C.agent.id).then(v => { if (v && v.files) loadModelFiles(C, v.files, false).catch(e => console.warn('model', e)); }); });
+STAFF.forEach(C => { if (C.agent.zone !== 2) mget(C.agent.id).then(v => { if (v && (v.files || v.opt)) loadSavedModel(C, v).catch(e => console.warn('model', e)); }); });
 
 /* =================== 낮 / 밤 =================== */
 const ENVM = []; scene.traverse(o => { if (o.isMesh && o.material.envMapIntensity !== undefined && !o.material.__nb) { o.material.__nb = 1; ENVM.push([o.material, o.material.envMapIntensity]); } });
@@ -3259,18 +3356,26 @@ function stepCars(dt) {
   }
 }
 /* =================== 시계 (하루 일과) =================== */
-let SPEED = 1; const SPEEDS = [1, 4, 10];
+let SPEED = 1; const SPEEDS = [1, 2, 4, 8, 10];
 const hm = h => { const a = Math.floor(h + 1e-6), m = Math.round((h - a) * 60); return String(a).padStart(2, '0') + ':' + String(m).padStart(2, '0'); };
-const SCHED_UI = [['출근 · 퇴근', [['bus', '알바생 통근버스 도착', 't'], ['start', '근무 시작', 't'], ['end', '퇴근 (직원 · 알바생)', 't']]], ['군것질 (가게 방문)', [['snackEvery', '몇 분마다', 'm'], ['snackMin', '머무는 시간(분)', 'm'], ['nSnack', '한 번에 가는 인원', 'n']]], ['점심', [['lunch', '점심 시작', 't'], ['lunchEnd', '점심 끝 · 휴식 시작', 't'], ['breakEnd', '휴식 끝', 't'], ['nShop', '가게에서 사 오는 인원', 'n']]],
-  ['대표실 회의 (부서별 1명)', [['ceo', '시작', 't'], ['ceoEnd', '끝', 't']]], ['회의실 회의', [['meet', '시작', 't'], ['meetEnd', '끝', 't'], ['nMeet', '부서별 참석 인원', 'n']]],
+const SCHED_UI = [['출근 · 퇴근', [['bus', '알바생 통근버스 도착', 't'], ['start', '근무 시작', 't'], ['end', '퇴근 (직원 · 알바생)', 't']]],
+  ['휴게 시간', [['snackEvery', '몇 분마다', 'm'], ['snackMin', '쉬는 시간(분)', 'm'], ['nSnack', '가게 방문 인원', 'n'], ['nGym', '헬스장 인원', 'n'], ['nWc', '화장실 인원', 'n'], ['nLounge', '라운지 인원', 'n'], ['nGolf', '골프장 인원', 'n'], ['nShower', '샤워실 인원', 'n']]],
+  ['점심', [['lunch', '점심 시작', 't'], ['lunchEnd', '점심 끝 · 휴식 시작', 't'], ['breakEnd', '휴식 끝', 't'], ['nShop', '가게에서 사 오는 인원', 'n']]],
+  ['대표실 회의 (부서별 1명)', [['ceo', '시작', 't'], ['ceoEnd', '끝', 't']]], ['업무 회의 (회의실)', [['meet', '시작', 't'], ['meetEnd', '끝', 't'], ['nMeet', '부서별 참석 인원', 'n']]],
   ['야근 · 당직', [['ot1', '야근 1차 끝', 't'], ['nOt1', '야근 1차 인원', 'n'], ['ot2', '야근 2차 끝', 't'], ['nOt2', '야근 2차 인원', 'n'], ['nSleep', '당직실 취침 인원', 'n']]], ['자동차 퇴근', [['carSize', '차 한 대에 타는 인원', 'n']]]];
-function buildClockUI() { const c = $('clock'); if (!c) return; const S = SCHED;
-  c.innerHTML = '<div class="ct"><b id="ckT"></b><span id="ckP"></span></div><div class="cb">' + [['출근', S.start - .12], ['점심', S.lunch - .03], ['대표실 회의', S.ceo - .03], ['회의', S.meet - .03], ['퇴근', S.end - .03], ['야근 1차 끝', S.ot1 - .03], ['야근 2차 끝', S.ot2 - .03]].map(([t, h]) => '<button data-h="' + h + '">' + t + '</button>').join('') + '<button id="ckS">빠르기 ' + SPEED + '배</button><button id="ckE">일과 편집</button></div>';
+function buildClockUI() { const c = $('ribTime'); if (!c) return; const S = SCHED;
+  c.innerHTML = [['출근', S.start - .12], ['점심', S.lunch - .03], ['대표실 회의', S.ceo - .03], ['업무 회의', S.meet - .03], ['퇴근', S.end - .03]].map(([t, h]) => '<button data-h="' + h + '">' + t + '</button>').join('');
   c.querySelectorAll('button[data-h]').forEach(b => b.onclick = () => setClock(+b.dataset.h));
-  $('ckS').onclick = e => { SPEED = SPEEDS[(SPEEDS.indexOf(SPEED) + 1) % SPEEDS.length]; e.target.textContent = '빠르기 ' + SPEED + '배'; };
-  $('ckE').onclick = () => { const p = $('sched'); if (p.style.display === 'block') { p.style.display = 'none'; return; } buildSchedUI(); p.style.display = 'block'; };
   _ckTxt = '';
 }
+$('ckS').innerHTML = SPEEDS.map(v => '<option value="' + v + '">' + v + '배</option>').join(''); $('ckS').onchange = e => { SPEED = +e.target.value || 1; };
+const panelTop = () => Math.round($('rib').getBoundingClientRect().bottom + 8);
+function placePanels() { const t = panelTop(), h = 'calc(100vh - ' + (t + 12) + 'px - var(--barh,150px))'; for (const id of ['sched', 'mg']) { const p = $(id); p.style.top = t + 'px'; p.style.maxHeight = h; } }
+$('ckE').onclick = () => { const p = $('sched'); if (p.style.display === 'block') { p.style.display = 'none'; return; } $('mg').style.display = 'none'; mgBtns(); buildSchedUI(); placePanels(); p.style.display = 'block'; };
+/* 리본 메뉴 열기 · 닫기 */
+let ribOpen = innerWidth > 700; try { const v = localStorage.getItem('rs-hq-rib'); if (v) ribOpen = v === '1'; } catch (e) { }
+function setRib(o) { ribOpen = o; document.body.classList.toggle('ribx', !o); $('ribT').textContent = o ? '메뉴 닫기 ▲' : '메뉴 열기 ▼'; try { localStorage.setItem('rs-hq-rib', o ? '1' : '0'); } catch (e) { } placePanels(); }
+$('ribT').onclick = () => setRib(!ribOpen); addEventListener('resize', () => placePanels());
 function buildSchedUI() { const p = $('sched');
   p.innerHTML = '<h3>일과 편집 <small>시간과 인원을 바꾸고 적용을 누르세요</small></h3>' + SCHED_UI.map(([t, rows]) => '<fieldset><legend>' + t + '</legend>' + rows.map(([k, lb, ty]) => '<label><span>' + lb + '</span>' + (ty === 't' ? '<input type="time" data-k="' + k + '" value="' + hm(SCHED[k]) + '">' : '<input type="number" min="0" max="' + (ty === 'm' ? 240 : 14) + '" data-k="' + k + '" value="' + SCHED[k] + '">') + '</label>').join('') + '</fieldset>').join('') + '<div class="sb"><button id="scOk">적용</button><button id="scDef">기본값</button><button id="scX">닫기</button></div><p id="scMsg"></p>';
   $('scX').onclick = () => p.style.display = 'none';
@@ -3279,6 +3384,55 @@ function buildSchedUI() { const p = $('sched');
 }
 function applySched(msg) { fixSched(); try { localStorage.setItem('rs-hq-sched', JSON.stringify(SCHED)); } catch (e) { } buildClockUI(); buildSchedUI(); $('scMsg').textContent = msg; }
 let _ckTxt = ''; buildClockUI();
+
+/* =================== 회사 관리: 프로세스 · 프로젝트 · 양산 (브라우저에 저장) =================== */
+const MG_DEF = () => ({ proc: [['고객 요구사항', '영업'], ['설계', '개발'], ['도면', '설계'], ['검토 / 감리', '품질'], ['검수', '품질'], ['출도', '설계']].map(([name, dept], i) => ({ id: 'p' + i, name, dept, desc: '' })), proj: [], prod: [] });
+let MG = MG_DEF(); try { const v = JSON.parse(localStorage.getItem('rs-hq-mgmt') || 'null'); if (v && Array.isArray(v.proc)) MG = { proc: v.proc, proj: Array.isArray(v.proj) ? v.proj : [], prod: Array.isArray(v.prod) ? v.prod : [] }; } catch (e) { }
+let mgTab = 'proc', mgSeq = 0, mgDel = null;
+const mgId = () => 'm' + Date.now().toString(36) + (mgSeq++);
+const MG_PJ = ['진행 중', '보류', '완료'], MG_PD = ['양산 중', '일시 중단', '단종'], MG_COL = { '진행 중': '#2f6fe0', 보류: '#e0a020', 완료: '#2f9e6b', '양산 중': '#2f9e6b', '일시 중단': '#e0a020', 단종: '#8a8f98' };
+function mgBadge() { const a = MG.proj.filter(p => p.state === '진행 중').length, b = MG.prod.filter(p => p.state === '양산 중').length; $('mgCap').textContent = '회사 관리 · 프로젝트 ' + a + ' · 양산 ' + b; }
+function mgSave() { try { localStorage.setItem('rs-hq-mgmt', JSON.stringify(MG)); } catch (e) { } mgBadge(); }
+function mgBtns() { const open = $('mg').style.display === 'block'; document.querySelectorAll('#rib [data-mg]').forEach(b => b.classList.toggle('on', open && b.dataset.mg === mgTab)); }
+const mgOwners = () => [['', '미정'], ...realStaff().map(C => [String(C.agent.id), C.agent.name + ' (' + C.agent.dept + ')'])];
+const mgIn = (k, v, ph = '', ty = 'text', ex = '') => '<input type="' + ty + '" data-k="' + k + '" value="' + esc(v == null ? '' : v) + '" placeholder="' + ph + '"' + ex + '>';
+const mgSel = (k, v, opts) => '<select data-k="' + k + '">' + opts.map(o => { const [a, b] = Array.isArray(o) ? o : [o, o]; return '<option value="' + esc(a) + '"' + (String(v == null ? '' : v) === String(a) ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('') + '</select>';
+const mgLab = (t, h, c = '') => '<label class="' + c + '">' + t + h + '</label>';
+const mgDelBtn = i => '<button class="del" data-a="del">' + (mgDel === mgTab + i ? '한 번 더 누르면 삭제' : '삭제') + '</button>';
+function renderMg() { const p = $('mg'); let h = '<div class="mh"><b>회사 관리</b>' + [['proc', '프로세스'], ['proj', '프로젝트 ' + MG.proj.length], ['prod', '양산 ' + MG.prod.length]].map(([k, t]) => '<button data-t="' + k + '" class="' + (k === mgTab ? 'on' : '') + '">' + t + '</button>').join('') + '<span class="sp"></span><button data-t="x">닫기</button></div>';
+  if (mgTab === 'proc') {
+    h += '<p class="hint">회사의 업무 흐름을 순서대로 적어 두는 곳입니다. 단계 이름 옆 숫자는 지금 그 단계에 있는 진행 중 프로젝트 수입니다.</p><div class="flow">' + MG.proc.map(s => '<span>' + esc(s.name || '이름 없음') + '<em>' + MG.proj.filter(j => j.step === s.id && j.state === '진행 중').length + '</em></span>').join('<u>▶</u>') + '</div>';
+    h += MG.proc.map((s, i) => '<div class="mi pr" data-i="' + i + '"><span class="no">' + (i + 1) + '</span>' + mgIn('name', s.name, '단계 이름') + mgSel('dept', s.dept, [['', '담당 부서'], ...DEPT_LIST]) + '<span class="w2x">' + mgIn('desc', s.desc, '하는 일 · 넘기는 것 · 기준') + '</span><span class="ab"><button data-a="up">▲</button><button data-a="dn">▼</button>' + mgDelBtn(i) + '</span></div>').join('') + '<button class="add" data-a="add">+ 단계 추가</button>';
+  } else if (mgTab === 'proj') {
+    h += '<p class="hint">진행 중인 프로젝트를 등록하고 현재 단계와 진행률을 관리합니다. 완료된 프로젝트는 양산으로 넘길 수 있습니다.</p>' + (MG.proj.length ? '' : '<p class="hint">아직 등록된 프로젝트가 없습니다. 아래 버튼으로 추가하세요.</p>');
+    h += MG.proj.map((j, i) => '<div class="mi" data-i="' + i + '">' + mgLab('프로젝트 이름', mgIn('name', j.name, '프로젝트 이름'), 'w2') + mgLab('고객사', mgIn('client', j.client, '고객사')) + mgLab('상태', mgSel('state', j.state, MG_PJ)) +
+      mgLab('담당자', mgSel('owner', j.owner, mgOwners())) + mgLab('현재 단계', mgSel('step', j.step, [['', '미정'], ...MG.proc.map(s => [s.id, s.name])])) + mgLab('시작일', mgIn('start', j.start, '', 'date')) + mgLab('납기일', mgIn('due', j.due, '', 'date')) +
+      mgLab('진행률 (%)', mgIn('prog', j.prog, '0', 'number', ' min="0" max="100"')) + '<div class="w2"><span class="st" style="background:' + MG_COL[j.state] + '">' + esc(j.state) + '</span> ' + (+j.prog || 0) + '%<div class="bar"><div style="width:' + clamp(+j.prog || 0, 0, 100) + '%"></div></div></div><span class="ab"><button data-a="mass">양산으로 넘기기</button>' + mgDelBtn(i) + '</span>' +
+      mgLab('메모', '<textarea data-k="memo" rows="2" placeholder="진행 내용 · 문제점 · 다음 할 일">' + esc(j.memo || '') + '</textarea>', 'w4') + '</div>').join('') + '<button class="add" data-a="add">+ 프로젝트 추가</button>';
+  } else {
+    h += '<p class="hint">양산 중인 제품을 등록하고 이번 달 계획 대비 생산 수량과 불량률을 관리합니다.</p>' + (MG.prod.length ? '' : '<p class="hint">아직 등록된 양산 제품이 없습니다. 아래 버튼으로 추가하세요.</p>');
+    h += MG.prod.map((j, i) => { const r = +j.plan > 0 ? clamp((+j.done || 0) / +j.plan * 100, 0, 100) : 0; return '<div class="mi" data-i="' + i + '">' + mgLab('제품 이름', mgIn('name', j.name, '제품 이름'), 'w2') + mgLab('고객사', mgIn('client', j.client, '고객사')) + mgLab('상태', mgSel('state', j.state, MG_PD)) +
+      mgLab('담당자', mgSel('owner', j.owner, mgOwners())) + mgLab('이번 달 계획 수량', mgIn('plan', j.plan, '0', 'number', ' min="0"')) + mgLab('이번 달 생산 수량', mgIn('done', j.done, '0', 'number', ' min="0"')) + mgLab('불량률 (%)', mgIn('defect', j.defect, '0', 'number', ' min="0" max="100" step="0.1"')) +
+      '<div class="w2"><span class="st" style="background:' + MG_COL[j.state] + '">' + esc(j.state) + '</span> 계획 대비 ' + Math.round(r) + '%<div class="bar' + (+j.defect >= 3 ? ' w' : '') + '"><div style="width:' + r + '%"></div></div></div><span class="w2 ab">' + mgDelBtn(i) + '</span>' +
+      mgLab('메모', '<textarea data-k="memo" rows="2" placeholder="생산 현황 · 품질 문제 · 납품 일정">' + esc(j.memo || '') + '</textarea>', 'w4') + '</div>'; }).join('') + '<button class="add" data-a="add">+ 양산 제품 추가</button>';
+  }
+  p.innerHTML = h; mgBtns();
+}
+function openMg(tab) { const p = $('mg'); if (p.style.display === 'block' && mgTab === tab) { p.style.display = 'none'; mgBtns(); return; } mgTab = tab; mgDel = null; $('sched').style.display = 'none'; renderMg(); placePanels(); p.style.display = 'block'; mgBtns(); }
+document.querySelectorAll('#rib [data-mg]').forEach(b => b.onclick = () => openMg(b.dataset.mg));
+$('mg').addEventListener('change', e => { const el = e.target, k = el.dataset.k, row = el.closest('.mi'); if (!k || !row) return; const it = MG[mgTab][+row.dataset.i]; if (!it) return;
+  it[k] = el.type === 'number' ? (el.value === '' ? '' : clamp(+el.value || 0, 0, k === 'prog' || k === 'defect' ? 100 : 1e9)) : el.value; if (k === 'state' && it.state === '완료' && mgTab === 'proj') it.prog = 100; mgSave();
+  if (['prog', 'plan', 'done', 'defect', 'state', 'step'].includes(k) || (mgTab === 'proc' && k === 'name')) renderMg(); });
+$('mg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const t = b.dataset.t, a = b.dataset.a;
+  if (t) { if (t === 'x') { $('mg').style.display = 'none'; mgBtns(); return; } mgTab = t; mgDel = null; renderMg(); return; } if (!a) return;
+  const L = MG[mgTab], row = b.closest('.mi'), i = row ? +row.dataset.i : -1; const today = new Date().toISOString().slice(0, 10);
+  if (a === 'add') L.push(mgTab === 'proc' ? { id: mgId(), name: '', dept: '', desc: '' } : mgTab === 'proj' ? { id: mgId(), name: '', client: '', owner: '', step: MG.proc[0] ? MG.proc[0].id : '', start: today, due: '', prog: 0, state: '진행 중', memo: '' } : { id: mgId(), name: '', client: '', owner: '', plan: '', done: '', defect: '', state: '양산 중', memo: '' });
+  else if (a === 'del') { if (mgDel !== mgTab + i) { mgDel = mgTab + i; renderMg(); return; } const [d] = L.splice(i, 1); if (mgTab === 'proc') MG.proj.forEach(j => { if (j.step === d.id) j.step = ''; }); }
+  else if (a === 'up' && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]]; else if (a === 'dn' && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
+  else if (a === 'mass') { const j = L[i]; j.state = '완료'; j.prog = 100; MG.prod.push({ id: mgId(), name: j.name, client: j.client, owner: j.owner, plan: '', done: '', defect: '', state: '양산 중', memo: '' }); mgTab = 'prod'; }
+  mgDel = null; mgSave(); renderMg(); });
+mgBadge(); setRib(ribOpen);
+const jobsOf = id => [...MG.proj.filter(j => String(j.owner) === String(id) && j.state !== '완료').map(j => '프로젝트: ' + (j.name || '이름 없음') + ' (' + j.state + ', ' + (+j.prog || 0) + '%)'), ...MG.prod.filter(j => String(j.owner) === String(id) && j.state !== '단종').map(j => '양산: ' + (j.name || '이름 없음') + ' (' + j.state + ')')];
 
 const setBarH = () => document.documentElement.style.setProperty('--barh', BAR_H() + 'px'); setBarH(); addEventListener('resize', setBarH);
 function updateClockUI() { if (!$('ckT')) return; const h = Math.floor(CLOCK.h), m = Math.floor((CLOCK.h - h) * 60), tx = (h < 12 ? '오전 ' : '오후 ') + ((h + 11) % 12 + 1) + ':' + String(m).padStart(2, '0'); if (tx === _ckTxt) return; _ckTxt = tx; $('ckT').textContent = tx; $('ckP').textContent = PHASE_KO[CLOCK.phase]; }
