@@ -15,14 +15,26 @@ from app.ui import icons
 from app.ui.brand import asset
 from app.ui.spectrum import AppTile, art, paint_cover
 
+from .catalog import INFO
+
 
 class MovingArt:
-    """움직이는 그림 (애니메이션 WebP · GIF). 이름이 .webp / .gif 면 화면에 보일 때만 재생하고,
-    아니면(또는 못 읽으면) 보통 그림(art)을 그대로 쓴다."""
+    """움직이는 그림. name 이 .webp / .gif 이름이면 그 파일을, (그림 띠 jpg, 장 수, 초당 장 수) 이면 띠를 잘라 재생한다.
+    화면에 보일 때만 재생(play)하고, 못 읽으면 보통 그림(art)을 그대로 쓴다."""
 
-    def __init__(self, widget, name: str):
-        self.name = name
+    def __init__(self, widget, name):
         self.movie = None
+        self.frames, self.frame_i, self.timer = [], 0, None
+        if isinstance(name, tuple):                 # 그림 띠
+            strip, count, fps = name
+            self.name = strip
+            self.frames = anim_frames(strip, count)
+            if self.frames:
+                self.timer = QTimer(widget)
+                self.timer.setInterval(max(16, round(1000 / max(1, fps))))
+                self.timer.timeout.connect(lambda: self._next(widget))
+            return
+        self.name = name
         if name.lower().endswith((".webp", ".gif")):
             m = QMovie(asset(name), parent=widget)
             if m.isValid() and m.frameCount() != 1:
@@ -30,7 +42,17 @@ class MovingArt:
                 m.frameChanged.connect(lambda _i: widget.update())
                 self.movie = m
 
+    @property
+    def animated(self) -> bool:
+        return self.movie is not None or bool(self.frames)
+
+    def _next(self, widget):
+        self.frame_i = (self.frame_i + 1) % len(self.frames)
+        widget.update()
+
     def pixmap(self):
+        if self.frames:
+            return self.frames[self.frame_i]
         if self.movie is not None:
             pm = self.movie.currentPixmap()
             if not pm.isNull():
@@ -42,12 +64,52 @@ class MovingArt:
         return pm
 
     def play(self, on: bool):
+        if self.timer is not None:
+            self.timer.start() if on else self.timer.stop()
+            return
         if self.movie is None:
             return
         if on and self.movie.state() != QMovie.Running:
             self.movie.start()
         elif not on and self.movie.state() == QMovie.Running:
             self.movie.setPaused(True)
+
+
+class AnimView(QWidget):
+    """설명 애니메이션 상자: 그림 전체가 보이게(잘리지 않게) 가운데 놓고, 남는 곳은 그림 가장자리 색으로 채운다.
+    화면에 보일 때만 재생한다 (제품 세부 정보 큰 그림 · 설치 중 화면)."""
+
+    def __init__(self, name, radius=12, parent=None):
+        super().__init__(parent)
+        self.radius = radius
+        self.moving = MovingArt(self, name)
+        pm = self.moving.pixmap()
+        img = pm.toImage() if not pm.isNull() else None
+        self.bg = QColor(img.pixelColor(2, 2)) if img is not None and img.width() > 2 else QColor("#000000")
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.moving.play(True)
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self.moving.play(False)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = QRectF(self.rect())
+        path = QPainterPath()
+        path.addRoundedRect(r, self.radius, self.radius)
+        p.setClipPath(path)
+        p.fillRect(r, self.bg)
+        pm = self.moving.pixmap()
+        if pm.isNull():
+            return
+        s = min(r.width() / pm.width(), r.height() / pm.height())
+        w, h = pm.width() * s, pm.height() * s
+        p.drawPixmap(QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h), pm, QRectF(pm.rect()))
 
 
 def clear(layout: QLayout):
@@ -250,15 +312,10 @@ class BannerCard(QFrame):
     def __init__(self, product, title: str, button: str, art_name: str, fy=0.2, anim=None, parent=None):
         super().__init__(parent)
         self.art_name, self.fy = art_name, fy
-        self.moving = MovingArt(self, art_name)     # .webp 면 영상처럼 움직임
-        self.frames, self.frame_i = [], 0
-        self.timer = None
-        if anim:
-            self.frames = anim_frames(anim[0], anim[1])
-            if self.frames:
-                self.timer = QTimer(self)
-                self.timer.setInterval(max(16, round(1000 / max(1, anim[2]))))
-                self.timer.timeout.connect(self._next_frame)
+        # .webp 면 영상처럼, anim(그림 띠)이 있으면 그 띠로 움직임
+        self.moving = MovingArt(self, anim) if anim else MovingArt(self, art_name)
+        if anim and not self.moving.animated:
+            self.moving = MovingArt(self, art_name)
         self.setMinimumHeight(200)
         self.setCursor(Qt.PointingHandCursor)
         h = QHBoxLayout(self)
@@ -284,24 +341,6 @@ class BannerCard(QFrame):
         h.addSpacing(16)
         h.addStretch(44)
 
-    def _next_frame(self):
-        self.frame_i = (self.frame_i + 1) % len(self.frames)
-        w = self.width()
-        self.update(int(w * 0.56) - 1, 0, w - int(w * 0.56) + 1, self.height())
-
-    def showEvent(self, e):
-        super().showEvent(e)
-        if self.timer:
-            self.timer.start()
-        else:
-            self.moving.play(True)
-
-    def hideEvent(self, e):
-        super().hideEvent(e)
-        if self.timer:
-            self.timer.stop()
-        self.moving.play(False)
-
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton:
             self.clicked.emit()
@@ -323,10 +362,7 @@ class BannerCard(QFrame):
         p.setClipPath(path)
         p.fillRect(r, QColor("#000000"))
         ar = QRectF(r.width() * 0.56, 0, r.width() * 0.44, r.height())
-        if self.frames:
-            paint_cover(p, self.frames[self.frame_i], ar, 0.5, 0.5)
-        else:
-            paint_cover(p, self.moving.pixmap(), ar, 0.5, self.fy)
+        paint_cover(p, self.moving.pixmap(), ar, 0.5, 0.5 if self.moving.frames else self.fy)
         g = QLinearGradient(ar.left() - 1, 0, ar.left() + 48, 0)
         g.setColorAt(0, QColor(0, 0, 0, 255))
         g.setColorAt(1, QColor(0, 0, 0, 0))
@@ -340,26 +376,32 @@ class AppCard(Card):
     def __init__(self, p, model, installed_view=False, parent=None):
         super().__init__("card", 14, True, parent)
         self.p, self.model, self.installed_view = p, model, installed_view
-        self.setMinimumHeight(200)
+        self.setMinimumHeight(270)          # 이름 · 한글 · 영문 분류 + 호환 · 설치 여부 + 설명 3~4줄
         self.setMinimumWidth(230)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         v = QVBoxLayout(self)
         v.setContentsMargins(16, 16, 14, 14)
         v.setSpacing(8)
         top = QHBoxLayout()
         top.setSpacing(10)
-        top.addWidget(AppTile(p, 34))
+        top.addWidget(AppTile(p, 34), 0, Qt.AlignTop)
+        info = INFO.get(p.id)
+        # 이름 / 한글 분류 / 영문 분류 (사용자 정한 순서)
         name = QLabel(p.name)
-        name.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:10pt;")
+        name.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:10.5pt;font-weight:bold;")
         nc = QVBoxLayout()
-        nc.setSpacing(0)
+        nc.setSpacing(1)
         nc.addWidget(name)
-        oses = model.os_list(p) if hasattr(model, "os_list") else []
-        if oses:                                    # 지원 운영체제 (Windows · Mac)
-            osl = QLabel(" · ".join(oses))
-            osl.setToolTip(" · ".join(oses) + " 데스크톱에서 사용할 수 있습니다.")
-            osl.setStyleSheet(f"color:{theme.t('sub')};background:transparent;font-size:8pt;")
-            nc.addWidget(osl)
+        if info and info.ko:
+            ko = QLabel(info.ko)
+            ko.setWordWrap(True)
+            ko.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:9pt;")
+            nc.addWidget(ko)
+        if info and info.en:
+            en = QLabel(info.en)
+            en.setWordWrap(True)
+            en.setStyleSheet(f"color:{theme.t('sub')};background:transparent;font-size:8pt;")
+            nc.addWidget(en)
         top.addLayout(nc, 1)
         self.more = QToolButton()
         self.more.setPopupMode(QToolButton.InstantPopup)
@@ -373,6 +415,11 @@ class AppCard(Card):
         self.more.setMenu(self.menu)
         top.addWidget(self.more)
         v.addLayout(top)
+        # 호환 운영체제 (Windows · Mac) + 설치 여부
+        self.oses = model.os_list(p) if hasattr(model, "os_list") else []
+        self.compat = QLabel()
+        self.compat.setToolTip(" · ".join(self.oses) + " 데스크톱에서 사용할 수 있습니다." if self.oses else "")
+        v.addWidget(self.compat)
         st = QHBoxLayout()
         st.setSpacing(6)
         self.spin = Spinner(14)
@@ -383,10 +430,17 @@ class AppCard(Card):
         self.status_row.setLayout(st)
         st.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.status_row)
-        d = QLabel(p.desc)
-        d.setWordWrap(True)
-        d.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:9.5pt;")
-        v.addWidget(d)
+        self.desc = QLabel(info.short if info and info.short else p.desc)
+        self.desc.setWordWrap(True)
+        self.desc.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:9pt;")
+        v.addWidget(self.desc)
+        # 설치 · 업데이트 중에는 설명 대신 설명 애니메이션
+        self.anim = None
+        if info and info.anim:
+            self.anim = AnimView(info.anim, radius=8)
+            self.anim.setFixedHeight(120)
+            self.anim.hide()
+            v.addWidget(self.anim)
         self.detail = Link("제품 세부 정보 보기")
         self.detail.clicked.connect(lambda: self.action.emit(p.id, "detail"))
         v.addWidget(self.detail, 0, Qt.AlignLeft)
@@ -428,8 +482,6 @@ class AppCard(Card):
             text_, act, kind = "업데이트", "update", "primary"
         elif st == "installed":
             text_, act = "열기", "open"
-            if not self.installed_view:
-                status = f"설치됨 · v{inst['version']}"
         elif st == "none":
             text_, act = "설치", "install"
         elif st == "nomac":
@@ -438,6 +490,20 @@ class AppCard(Card):
         else:
             status = "서버에 연결할 수 없음"
             text_, act = "설치", ""
+        os_txt = " · ".join(self.oses)
+        if inst:
+            inst_txt = f"설치됨 · v{inst['version']}"
+            icol = k["ok"]
+        else:
+            inst_txt, icol = "설치 안 됨", k["sub"]
+        self.compat.setText(f"<span style='color:{k['sub']}'>{os_txt}</span>"
+                            + (f"<span style='color:{k['line2']}'>  |  </span>" if os_txt else "")
+                            + f"<span style='color:{icol}'>{inst_txt}</span>")
+        self.compat.setStyleSheet("background:transparent;font-size:8.5pt;")
+        busy = st == "busy"
+        if self.anim is not None:
+            self.anim.setVisible(busy)
+            self.desc.setVisible(not busy)
         self.status_row.setVisible(bool(status))
         self.spin.setVisible(spin)
         self.status.setText(status)
