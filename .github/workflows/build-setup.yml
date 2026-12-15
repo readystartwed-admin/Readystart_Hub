@@ -150,6 +150,11 @@ jobs:
           - runner: macos-15          # Apple 실리콘 (arm64)
             prefix: ReadystartHub_Mac_v
             optional: false
+          # Apple 실리콘 예비: GitHub 의 macos-15 arm64 서버가 모자라 작업이 시작도 못 하고 취소되는 일이 있어(2.6.0 · 2.7.0)
+          # 같은 dmg 를 macos-14(arm64)에서도 만든다. 둘 중 먼저 된 것이 올라간다.
+          - runner: macos-14
+            prefix: ReadystartHub_Mac_v
+            optional: true
           - runner: macos-15-intel    # Intel (x86_64)
             prefix: ReadystartHub_Mac_Intel_v
             optional: true
