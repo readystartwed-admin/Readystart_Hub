@@ -4,6 +4,7 @@
 - Windows: Qt WebView 의 WebView2 (Windows 에 기본으로 있는 Edge 웹 엔진)를 Hub 화면 안에 넣는다 (make_page).
   웹 엔진을 Hub 에 같이 넣지 않아서 설치 파일 크기 · 시작 속도는 거의 그대로다.
   사무소 저장소(카드 · 넣은 모델 · 명함 사진)는 %LOCALAPPDATA%\\Readystart Hub\\WebView2 에 남는다.
+  v2.6.0: 그 내용은 로그인한 계정에도 저장된다 (office/sync.js ↔ 아래 /__sync/ ↔ hub/usersync.py).
 - Mac, 또는 WebView2 를 쓸 수 없으면 예전처럼 별도 창(Edge/Chrome 앱 모드)으로 연다 (open_office).
 
 - Hub 안에 작은 웹 서버(127.0.0.1 전용)를 띄워 office/ 폴더를 보여 준다.
@@ -15,9 +16,12 @@
 from __future__ import annotations
 
 import functools
+import hmac
 import http.server
+import json
 import mimetypes
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -43,6 +47,10 @@ def office_dir() -> str:
     return os.path.join(base, "office")
 
 
+SYNC_KEY = secrets.token_urlsafe(18)    # 이 Hub 가 연 사무소 페이지만 계정 저장(/__sync/)을 쓸 수 있게
+MAX_BODY = 60 * 1024 * 1024
+
+
 class _Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == PING:
@@ -51,7 +59,74 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"ok")
             return
+        if self.path.startswith("/__sync/"):
+            return self._sync("GET")
         super().do_GET()
+
+    def do_PUT(self):
+        self._sync("PUT")
+
+    def do_DELETE(self):
+        self._sync("DELETE")
+
+    # ------------------------------------------------ 계정 저장 (office/sync.js ↔ hub/usersync.py)
+    def _send(self, code: int, body: bytes = b"", ctype="application/json"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def _sync(self, method: str):
+        from urllib.parse import parse_qs, urlsplit
+
+        from hub import usersync
+        from app.cloud import CloudError
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost") or not hmac.compare_digest(
+                self.headers.get("X-Readystart", ""), SYNC_KEY):
+            return self._send(403, b'{"error":"forbidden"}')
+        u = urlsplit(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        body = b""
+        if method == "PUT":
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                return self._json({"error": "too large"}, 413)
+            body = self.rfile.read(n) if n else b""
+        b = q.get("b", "")
+        if u.path.endswith("/blob") and (not b.startswith("blob:rs-") or len(b) > 300):
+            return self._json({"error": "bad key"}, 400)
+        try:
+            if u.path == "/__sync/state" and method == "GET":
+                return self._json(usersync.state())
+            if u.path == "/__sync/kv" and method == "PUT":
+                j = json.loads(body or b"{}")
+                st = {str(k): str(v) for k, v in (j.get("set") or {}).items()}
+                dl = [str(k) for k in (j.get("del") or [])]
+                if any(not k.startswith("rs-") or len(k) > 200 for k in [*st, *dl]):
+                    return self._json({"error": "bad key"}, 400)
+                usersync.kv_put(st, dl)
+                return self._json({"ok": True})
+            if u.path == "/__sync/blob" and method == "GET":
+                return self._send(200, usersync.blob_get(b), "application/octet-stream")
+            if u.path == "/__sync/blob" and method == "PUT":
+                usersync.blob_put(b, q.get("v", "")[:40] or "1", body)
+                return self._json({"ok": True})
+            if u.path == "/__sync/blob" and method == "DELETE":
+                usersync.blob_delete(b)
+                return self._json({"ok": True})
+        except CloudError as e:
+            log("sync:", method, u.path, b, e.status, e)
+            return self._json({"error": str(e)}, 503 if e.offline else 502)
+        except Exception as e:
+            log_exc("sync: " + u.path)
+            return self._json({"error": str(e)}, 500)
+        return self._json({"error": "not found"}, 404)
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")
@@ -115,7 +190,10 @@ def _find_browser() -> str | None:
 
 
 def url() -> str:
-    return f"http://127.0.0.1:{start_server()}/{PAGE}"
+    port = start_server()
+    # 이 Hub 가 띄운 서버일 때만 열쇠를 붙인다 (다른 Hub 창의 서버면 그 Hub 의 로그인이라 계정 저장을 쓰지 않음)
+    k = f"?k={SYNC_KEY}" if _server is not None and _server.server_address[1] == port else ""
+    return f"http://127.0.0.1:{port}/{PAGE}{k}"
 
 
 def open_office(*_) -> str:

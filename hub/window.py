@@ -112,6 +112,7 @@ class HubWindow(QMainWindow):
     jobs_tick = Signal(str)        # 진행률이 바뀜 (product id)
     jobs_changed = Signal()        # 작업이 시작 / 끝남
     access_fetched = Signal(object)   # 백그라운드에서 읽은 앱 권한 (승인 즉시 반영)
+    avatar_synced = Signal()          # 계정에서 프로필 사진을 받아 옴
 
     ACCESS_POLL_MS = 20 * 1000        # 관리자가 승인하면 로그아웃 없이 몇십 초 안에 반영
 
@@ -220,6 +221,11 @@ class HubWindow(QMainWindow):
         if hasattr(accounts, "fetch_access"):
             self._access_timer = QTimer(self, interval=self.ACCESS_POLL_MS, timeout=self.refresh_access)
             self._access_timer.start()
+        # 작업 내용을 계정에 저장 (v2.6.0): 설계사무소 페이지(office/sync.js) · 프로필 사진
+        from . import usersync
+        usersync.set_cloud(getattr(accounts, "sb", None))
+        self.avatar_synced.connect(self.avatar.update)
+        threading.Thread(target=self._sync_avatar, args=(False,), daemon=True).start()
 
     # 머리글 ---------------------------------------------------------------
     def _make_top(self):
@@ -750,7 +756,24 @@ class HubWindow(QMainWindow):
         return pnl
 
     def edit_photo(self):
-        account.edit_photo(self, self.user, self.avatar.update)
+        def changed():
+            self.avatar.update()
+            threading.Thread(target=self._sync_avatar, args=(True,), daemon=True).start()
+        account.edit_photo(self, self.user, changed)
+
+    def _sync_avatar(self, push: bool):
+        """프로필 사진을 계정과 맞춘다 (push: 이 PC 에서 바꿈 → 올리기, 아니면 로그인할 때 받기)."""
+        from app.ui.spectrum import avatar_path
+        from . import usersync
+        from .office import log
+        try:
+            path, st = avatar_path(self.user.username), QSettings("WorkManager", "NexusHub")
+            if push:
+                usersync.avatar_push(path, st)
+            elif usersync.avatar_pull(path, st):
+                self.avatar_synced.emit()
+        except Exception as e:                 # 인터넷 끊김 · SQL 실행 전 등: 이 PC 사진은 그대로
+            log("sync: avatar", "push" if push else "pull", e)
 
     def request_logout(self):
         from .dialogs import confirm_logout
@@ -770,4 +793,6 @@ class HubWindow(QMainWindow):
         self.settings.setValue("geometry", self.saveGeometry())
         super().closeEvent(e)
         if self._logging_out:
+            from . import usersync
+            usersync.set_cloud(None)
             self.logout_requested.emit()
