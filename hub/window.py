@@ -163,7 +163,7 @@ class HubWindow(QMainWindow):
             self.members_btn = self.rail.add("people", "회원", bottom=True)
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
         # 업데이트 바로 아래. 버튼 번호(RAIL)가 바뀌지 않게 맨 나중에 추가한다 (위쪽 버튼은 추가한 순서대로 쌓임).
-        self.office_btn = self.rail.add("building", "READY START")
+        self.office_btn = self.rail.add("building", "레디\n스타트")   # 두 줄로 써서 좁은 메뉴에서도 글자가 다 보이게
         from .office import log_exc, make_page
         try:
             self.office = make_page()           # Windows WebView2 를 못 쓰면 None → 예전처럼 별도 창
