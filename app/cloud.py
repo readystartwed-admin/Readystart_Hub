@@ -37,8 +37,14 @@ class Supabase:
         self._lock = threading.RLock() # 권한 확인(백그라운드)과 화면 작업이 토큰을 동시에 갱신하지 않게
 
     # 저수준 -----------------------------------------------------------------
-    def _req(self, method: str, path: str, body=None, auth=True, headers=None):
-        h = {"apikey": self.key, "Content-Type": "application/json", "Accept": "application/json"}
+    def _req(self, method: str, path: str, body=None, auth=True, headers=None, timeout=12):
+        data = json.dumps(body).encode() if body is not None else None
+        raw = self._raw(method, path, data, auth=auth, headers=headers, timeout=timeout)
+        return json.loads(raw) if raw else None
+
+    def _raw(self, method: str, path: str, data: bytes | None = None, auth=True, headers=None,
+             ctype="application/json", timeout=12) -> bytes:
+        h = {"apikey": self.key, "Content-Type": ctype, "Accept": "application/json"}
         if auth and self.access_token:
             with self._lock:
                 self._ensure_fresh()
@@ -46,16 +52,14 @@ class Supabase:
             if tok:
                 h["Authorization"] = f"Bearer {tok}"
         h.update(headers or {})
-        data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.url + path, data=data, method=method, headers=h)
         try:
-            with urllib.request.urlopen(req, timeout=12, context=self.ctx) as r:
-                raw = r.read()
+            with urllib.request.urlopen(req, timeout=timeout, context=self.ctx) as r:
+                return r.read()
         except urllib.error.HTTPError as e:
             raise CloudError(self._err_text(e.read()), e.code) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise CloudError("온라인 회원 서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.", offline=True) from e
-        return json.loads(raw) if raw else None
 
     @staticmethod
     def _err_text(raw: bytes) -> str:

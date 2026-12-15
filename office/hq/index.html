@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<script src="../sync.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>READYSTART 사옥 3D</title>
 <meta name="claude:search" content="READYSTART 사옥 전체(공장, 사무실, 회의실, 식당, 테라스, 주차장, 분수 광장)를 아이소메트릭 쿼터뷰로 본 3D 미니어처 디오라마. 노란 로봇 팔과 컨베이어가 움직이고 직원들이 벽과 가구를 피해 걸어 다니며 일하고 쉰다. 하단 바에서 인물의 이름·부서·담당 업무를 지정하고 현재 상태를 볼 수 있으며 낮/밤 모드를 바꿀 수 있다. 스마트 팩토리, 가상 사무실, Three.js 씬.">
@@ -67,7 +68,7 @@
 <canvas id="c"></canvas>
 <div id="clock"></div>
 <div id="sched"></div>
-<div id="ui"><button id="bNight">🌙 밤 모드</button><button id="bStatus">상태 표시 끄기</button><button id="bFloor">1층만 보기</button><button id="bLabel">구역 이름 끄기</button><button id="bCam">시점 초기화</button><button id="bPause">일시정지</button><button id="bOffice" onclick="location.href='../readystart-3d-office.html'">설계사무소 보기</button></div>
+<div id="ui"><button id="bNight">🌙 밤 모드</button><button id="bStatus">상태 표시 끄기</button><button id="bFloor">1층만 보기</button><button id="bLabel">구역 이름 끄기</button><button id="bCam">시점 초기화</button><button id="bPause">일시정지</button><button id="bOffice" onclick="window.RSSync ? RSSync.go('../readystart-3d-office.html') : location.href='../readystart-3d-office.html'">설계사무소 보기</button></div>
 <div id="card"></div>
 <div id="bar"><div id="tabs"></div><div id="chips"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
@@ -3034,7 +3035,7 @@ function syncRig(C) {   // 코드 인물과 같은 관절 값으로 넣은 모�
 function photoURL(file) { return new Promise((res, rej) => { const im = new Image(), u = URL.createObjectURL(file); im.onload = () => { const s = Math.min(im.width, im.height), [c, x] = cv(320, 320); x.imageSmoothingQuality = 'high'; x.drawImage(im, (im.width - s) / 2, Math.max(0, (im.height - s) * .3), s, s, 0, 0, 320, 320); URL.revokeObjectURL(u); let d = c.toDataURL('image/webp', .86); if (!d.startsWith('data:image/webp')) d = c.toDataURL('image/jpeg', .88); res(d); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('img')); }; im.src = u; }); }
 // 저장 (브라우저 IndexedDB) — 다음에 열어도 유지
 const MDB = { db: null };
-function mdb() { return new Promise((res, rej) => { if (MDB.db) return res(MDB.db); let r; try { r = indexedDB.open('rs-hq-models', 1); } catch (e) { return rej(e); } r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => { MDB.db = r.result; res(MDB.db); }; r.onerror = () => rej(r.error); }); }
+function mdb() { return (window.RSSync ? RSSync.ready : Promise.resolve()).then(() => new Promise((res, rej) => { if (MDB.db) return res(MDB.db); let r; try { r = indexedDB.open('rs-hq-models', 1); } catch (e) { return rej(e); } r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => { MDB.db = r.result; res(MDB.db); }; r.onerror = () => rej(r.error); })); }
 const mput = (id, v) => mdb().then(db => new Promise((res, rej) => { const tx = db.transaction('m', 'readwrite'); v ? tx.objectStore('m').put(v, id) : tx.objectStore('m').delete(id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); })).catch(() => { });
 const mget = id => mdb().then(db => new Promise(res => { const r = db.transaction('m').objectStore('m').get(id); r.onsuccess = () => res(r.result); r.onerror = () => res(null); })).catch(() => null);
 async function loadModelFiles(C, files, save) {
