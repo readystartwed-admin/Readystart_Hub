@@ -47,6 +47,8 @@ var
   UiLastPct: Integer;
 
 function UiGetTickCount: DWORD; external 'GetTickCount@kernel32.dll stdcall';
+function UiGetWindowLong(Wnd: HWND; Index: Integer): Longint; external 'GetWindowLongW@user32.dll stdcall';
+function UiSetWindowLong(Wnd: HWND; Index: Integer; NewLong: Longint): Longint; external 'SetWindowLongW@user32.dll stdcall';
 function UiGetSystemMetrics(Index: Integer): Integer; external 'GetSystemMetrics@user32.dll stdcall';
 
 // 설치 중 화면은 진행률 글자와 막대가 1초에도 여러 번 바뀐다. 투명 글자를 다시 그릴 때마다
@@ -56,12 +58,12 @@ procedure UiSetComposited(On: Boolean);
 var
   Ex: Longint;
 begin
-  Ex := GetWindowLong(WizardForm.Handle, GWL_EXSTYLE);
+  Ex := UiGetWindowLong(WizardForm.Handle, GWL_EXSTYLE);
   if On then
     Ex := Ex or WS_EX_COMPOSITED
   else
     Ex := Ex and not WS_EX_COMPOSITED;
-  SetWindowLong(WizardForm.Handle, GWL_EXSTYLE, Ex);
+  UiSetWindowLong(WizardForm.Handle, GWL_EXSTYLE, Ex);
 end;
 
 function UiLabel(X, Y, W, H: Integer; const S: String; Size: Integer; Bold: Boolean; Color: TColor): TLabel;
