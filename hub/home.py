@@ -8,8 +8,8 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSettings, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QEasingCurve, QRectF, QSettings, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
                                QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
@@ -68,7 +68,7 @@ class QuickBar(Card):
         if home is not None and hasattr(home, "set_recent_visible"):
             shown = home.recent_visible()
             mm.addSeparator()
-            mm.addAction("최근 파일 닫기" if shown else "최근 파일 보기",
+            mm.addAction("최근 파일 접기" if shown else "최근 파일 펼치기",
                          lambda: home.set_recent_visible(not shown))
         more.setMenu(mm)
         more.setPopupMode(QToolButton.InstantPopup)
@@ -121,9 +121,10 @@ class HomePage(QWidget):
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(12)
         h.addWidget(sa, 1)
-        self.recent = RecentPanel(win, on_close=lambda: self.set_recent_visible(False))
-        h.addWidget(self.recent)
-        self.recent.setVisible(self.recent_visible())
+        self.recent_dock = RecentDock(win, self.recent_visible())
+        self.recent_dock.toggled.connect(self._recent_toggled)
+        self.recent = self.recent_dock.panel
+        h.addWidget(self.recent_dock)
         self.quick = None
         self.tabs_row = None
 
@@ -156,16 +157,20 @@ class HomePage(QWidget):
         self.left.addStretch(1)
         self.recent.refresh()
 
-    # 최근 파일 패널 닫기 / 다시 보기 (닫은 상태는 기억, 다시 열기: 위 ⋯ 메뉴 · 빠른 작업 '최근 파일 보기')
+    # 최근 파일 패널 접기 / 펼치기 (오른쪽 손잡이 또는 위 ⋯ 메뉴, 접은 상태는 기억)
     def recent_visible(self) -> bool:
         return QSettings("WorkManager", "NexusHub").value("home/recent_visible", "1") != "0"
 
     def set_recent_visible(self, on: bool):
+        self.recent_dock.set_open(on)
+
+    def _recent_toggled(self, on: bool):
         QSettings("WorkManager", "NexusHub").setValue("home/recent_visible", "1" if on else "0")
-        self.recent.setVisible(on)
-        self.refresh()
-        if not on and hasattr(self.win, "toast"):
-            self.win.toast("최근 파일을 닫았습니다. 위쪽 ⋯ 메뉴의 '최근 파일 보기'로 다시 열 수 있습니다.")
+        if self.quick is not None:      # ⋯ 메뉴 글자(접기/펼치기)를 맞추려고 위 빠른 실행 줄만 다시 만든다
+            old = self.quick
+            self.quick = QuickBar(self.win)
+            self.left.replaceWidget(old, self.quick)
+            old.deleteLater()
 
     def set_tab(self, name):
         self.tab = name
@@ -396,13 +401,134 @@ class HomePage(QWidget):
         cv.addLayout(body)
 
 
+class _FoldHandle(QWidget):
+    """최근 파일 패널 왼쪽의 세로 손잡이. 펼침: '>' (접기) / 접힘: '<' + 세로 글씨 '최근 파일' (펼치기)."""
+
+    clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.open = True
+        self.hover = False
+        self.setFixedWidth(22)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+        self._tip()
+
+    def set_open(self, on: bool):
+        self.open = on
+        self._tip()
+        self.update()
+
+    def _tip(self):
+        self.setToolTip("최근 파일 접기" if self.open else "최근 파일 펼치기")
+
+    def enterEvent(self, e):
+        self.hover = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self.hover = False
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
+    def paintEvent(self, e):
+        k = pal()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 0, -1, 0)
+        path = QPainterPath()
+        path.addRoundedRect(r, 11, 11)
+        p.fillPath(path, QColor(k["line2"] if self.hover else (k["card"] if not self.open else k["chip"])))
+        if not self.open:
+            p.setPen(QPen(QColor(k["line"]), 1))
+            p.drawPath(path)
+        # 화살표: 펼친 상태는 '>' (오른쪽으로 밀어 넣기), 접힌 상태는 '<' (꺼내기)
+        cx, cy = r.center().x(), 40.0
+        pen = QPen(QColor(k["ink"]), 1.8)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        p.setPen(pen)
+        d = 3.5 if self.open else -3.5
+        ch = QPainterPath()
+        ch.moveTo(cx - d, cy - 6)
+        ch.lineTo(cx + d, cy)
+        ch.lineTo(cx - d, cy + 6)
+        p.drawPath(ch)
+        if not self.open:
+            f = QFont(self.font())
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor(k["ink"]))
+            y = cy + 18          # 한글은 눕히지 않고 한 글자씩 세로로 쌓는다
+            for ch_ in "최근파일":
+                p.drawText(QRectF(r.left(), y, r.width(), 18), Qt.AlignCenter, ch_)
+                y += 18
+
+
+class RecentDock(QWidget):
+    """오른쪽 '최근 파일' 영역: 세로 손잡이 + 옆으로 미끄러지며 접히고 펼쳐지는 패널."""
+
+    toggled = Signal(bool)
+    WIDTH = 292
+
+    def __init__(self, win, open_=True):
+        super().__init__()
+        self.open = open_
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        self.handle = _FoldHandle()
+        self.handle.clicked.connect(lambda: self.set_open(not self.open))
+        h.addWidget(self.handle)
+        self.clip = QWidget()               # 패널을 잘라 보여 주는 창: 이 폭만 0 ↔ 292 로 움직인다
+        self.clip.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        h.addWidget(self.clip)
+        self.panel = RecentPanel(win)
+        self.panel.setParent(self.clip)
+        self.clip.resizeEvent = lambda e: self._place()
+        self.anim = QVariantAnimation(self)
+        self.anim.setDuration(220)
+        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.anim.valueChanged.connect(self._set_w)
+        self.anim.finished.connect(self._done)
+        self.handle.set_open(open_)
+        self._set_w(self.WIDTH if open_ else 0)
+        self.panel.setVisible(open_)
+
+    def _set_w(self, w):
+        self.clip.setFixedWidth(int(w))
+        self._place()
+
+    def _place(self):
+        # 패널은 늘 같은 폭: 접을 때 내용이 찌그러지지 않고 오른쪽으로 밀려 나간다
+        self.panel.setGeometry(0, 0, self.WIDTH, self.clip.height())
+
+    def _done(self):
+        self.panel.setVisible(self.open)
+
+    def set_open(self, on: bool):
+        if on == self.open and self.anim.state() != QVariantAnimation.Running:
+            return
+        self.open = on
+        self.handle.set_open(on)
+        self.panel.setVisible(True)
+        self.anim.stop()
+        self.anim.setStartValue(self.clip.width())
+        self.anim.setEndValue(self.WIDTH if on else 0)
+        self.anim.start()
+        self.toggled.emit(on)
+
+
 class RecentPanel(Card):
     """오른쪽 '최근 파일' 카드: 분류 선택 · 목록/격자 보기 · 폴더 열기."""
 
-    def __init__(self, win, on_close=None):
+    def __init__(self, win):
         super().__init__("card", 16, False)
         self.win = win
-        self.on_close = on_close
         self.filter = "모두"
         self.as_list = False
         self.setFixedWidth(292)
@@ -419,10 +545,6 @@ class RecentPanel(Card):
         add = _icon_btn("plus", "파일 열기")
         add.clicked.connect(self._open_file)
         head.addWidget(add)
-        if self.on_close:
-            cl = _icon_btn("close", "최근 파일 닫기")
-            cl.clicked.connect(self.on_close)
-            head.addWidget(cl)
         self.v.addLayout(head)
         tools = QHBoxLayout()
         tools.setSpacing(4)
