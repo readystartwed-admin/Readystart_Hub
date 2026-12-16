@@ -145,8 +145,8 @@ EN: dict[str, str] = {
     "업무 폴더 추가": "Add work folder", "업무 폴더 추가…": "Add work folder…",
     "파일 · 폴더 · 본문 검색": "Search files, folders and text",
     "지도": "Map", "계층": "Tree", "목록": "List", "{t} 보기": "{t} view", "크게 보기": "Full screen", "새 창에서 보기": "Open in new window", "대시보드": "Dashboard",
-    "자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다":
-        "Auto-rotate on / off  ·  drag with the wheel button (or Shift + left button) to rotate by hand",
+    "자동 회전 켜기 / 끄기  ·  오른쪽 버튼(또는 휠 버튼 · Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다":
+        "Auto-rotate on / off  ·  drag with the right button (or wheel button / Shift + left button) to rotate by hand",
     "속도": "Speed", "회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로":
         "Rotation speed 0.1–2.0x (1.0 = default)  ·  double-click to reset to 1.0",
     "모두 접기": "Collapse all", "계층을 모두 접기": "Collapse the whole tree",
