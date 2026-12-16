@@ -5,7 +5,7 @@
 - 오래 쓰는 refresh token 은 Windows 계정으로 암호화(DPAPI)해 이 PC 의 QSettings 'gcal/google' 에만 저장.
 - CLIENT_ID / CLIENT_SECRET 은 Google Cloud 의 'OAuth 클라이언트 (데스크톱 앱)' 값.
   설치형 앱의 client secret 은 구글 문서대로 비밀이 아니다 (앱 안에 넣어 배포해도 됨).
-  비어 있으면 'Google 로그인' 단추를 숨기고 iCal 주소 방식만 보인다.
+  둘 중 하나라도 비어 있으면 'Google 로그인' 단추를 숨기고 iCal 주소 방식만 보인다.
   개발용: 환경 변수 RSH_GCAL_CLIENT_ID / RSH_GCAL_CLIENT_SECRET 이 있으면 그것을 쓴다.
 """
 from __future__ import annotations
@@ -24,8 +24,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-CLIENT_ID = ""          # 예: 1234567890-abc….apps.googleusercontent.com
-CLIENT_SECRET = ""      # 예: GOCSPX-…
+# Google Cloud 프로젝트 'Nexus' (conductive-set-517312-t6) 의 데스크톱 OAuth 클라이언트 'Nexus Desktop'.
+CLIENT_ID = "760810661108-27f8r2i95kv6mku3ggut7ja67deq53nn.apps.googleusercontent.com"
+# client secret 은 저장소(공개)에 두지 않는다: 빌드할 때 GitHub Actions Secret GCAL_CLIENT_SECRET 으로
+# hub/_gcal_secret.py 를 만들어 exe 안에 넣는다 (.gitignore). 없으면 Google 로그인 단추가 숨는다.
+try:
+    from ._gcal_secret import CLIENT_SECRET
+except ImportError:
+    CLIENT_SECRET = ""
 
 SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -45,7 +51,8 @@ def client() -> tuple[str, str]:
 
 
 def available() -> bool:
-    return bool(client()[0])
+    cid, csec = client()
+    return bool(cid and csec)
 
 
 def _ctx():
