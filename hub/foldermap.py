@@ -1413,15 +1413,17 @@ class FolderGuide(QFrame):
         h = QHBoxLayout(f)
         h.setContentsMargins(3, 3, 3, 3)
         h.setSpacing(0)
-        for t, tip, fn in (("−", "축소", lambda: self._canvas().zoom(0.8)), ("+", "확대", lambda: self._canvas().zoom(1.25)),
-                           ("맞춤", "화면에 맞춤", lambda: self._canvas().fit())):
-            b = _btn(t, tip)
-            b.clicked.connect(fn)
-            h.addWidget(b)
+        # 도구 막대 표시 / 숨기기: 숨기면 이 작은 단추 하나만 남는다 (상태는 기억)
+        self.bar_shown = QSettings("WorkManager", "NexusHub").value("dashboard/brain_bar", "1") != "0"
+        self.bar_btn = _btn("", "")
+        self.bar_btn.clicked.connect(lambda: self._set_bar(not self.bar_shown))
+        h.addWidget(self.bar_btn)
+        self.bar_items = []
         self.spin_btn = _btn("", "자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다",
                              checkable=True)
         self.spin_btn.clicked.connect(self._toggle_spin)
         h.addWidget(self.spin_btn)
+        self.bar_items.append(self.spin_btn)
         # 회전 속도 막대: 0.1 ~ 2.0 (1.0 = 기본, 2.0 = 예전 v2.9.1 속도)
         from PySide6.QtWidgets import QSlider
         self.speed_box = QWidget()
@@ -1452,14 +1454,29 @@ class FolderGuide(QFrame):
         sb.addWidget(self.speed_lbl)
         self._speed_changed(self.speed.value())
         h.addWidget(self.speed_box)
-        front = _btn("정면", "회전을 처음 각도로")
-        front.clicked.connect(self._front)
-        h.addWidget(front)
-        self.front_btn = front
+        self.bar_items.append(self.speed_box)
         self.collapse_btn = _btn("모두 접기", "계층을 모두 접기")
         self.collapse_btn.clicked.connect(lambda: self.tree.collapse_all())
         h.addWidget(self.collapse_btn)
+        self.bar_items.append(self.collapse_btn)
         return f
+
+    def _set_bar(self, shown):
+        self.bar_shown = shown
+        QSettings("WorkManager", "NexusHub").setValue("dashboard/brain_bar", "1" if shown else "0")
+        self._bar_vis()
+        self.place_overlays()
+
+    def _bar_vis(self):
+        i = self.stack.currentIndex()
+        on = self.bar_shown
+        self.bar_btn.setText("›" if on else "‹ 도구")
+        self.bar_btn.setToolTip("도구 막대 숨기기" if on else "도구 막대 표시 (회전 · 속도)")
+        for b in self.bar_items:
+            b.setVisible(on)
+        self.collapse_btn.setVisible(on and i == 1)
+        for w in (self.spin_btn, self.speed_box):
+            w.setVisible(on and i == 0)
 
     def _toggle_spin(self):
         self.map.set_spin(not self.map.spin)
@@ -1473,10 +1490,6 @@ class FolderGuide(QFrame):
         self.spin_btn.setChecked(self.map.spin)
         self.spin_btn.setText("회전 멈춤" if self.map.spin else "회전")
 
-    def _front(self):
-        self.map.yaw, self.map.pitch = 0.0, 0.5
-        self.map.project()
-
     def _fill_menu(self):
         m = self.menu
         m.clear()
@@ -1489,6 +1502,9 @@ class FolderGuide(QFrame):
         a.setEnabled(self.data is not None and bool(self.data.cats))
         if not self.big:
             m.addAction("크게 보기", self.open_big)
+        bar = m.addAction("아래 도구 막대 표시", lambda: self._set_bar(not self.bar_shown))
+        bar.setCheckable(True)
+        bar.setChecked(self.bar_shown)
         m.addSeparator()
         info = m.addAction("등록 폴더: " + (" · ".join(os.path.basename(r.rstrip('\\/')) or r for r in roots) or "없음"))
         info.setEnabled(False)
@@ -1539,10 +1555,7 @@ class FolderGuide(QFrame):
         for j, b in enumerate(self.view_btns):
             b.setChecked(j == i)
         self.zoombar.setVisible(i != 2)
-        self.collapse_btn.setVisible(i == 1)
-        self.spin_btn.setVisible(i == 0)
-        self.speed_box.setVisible(i == 0)
-        self.front_btn.setVisible(i == 0)
+        self._bar_vis()
         self._spin_label()
         self.legend.setVisible(i == 0 and self.data is not None and bool(self.data.cats))
         if i == 1 and self.preview.node is not None and self.preview.isVisible():
@@ -1714,6 +1727,11 @@ class FolderGuide(QFrame):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.place_overlays()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        # 처음 보일 때는 아직 배치 전이라 분야 목록이 검색 줄 위로 겹칠 수 있다 → 배치 뒤 다시 놓기
+        QTimer.singleShot(0, self.place_overlays)
 
     def place_overlays(self):
         top = self.stack.geometry().top()
