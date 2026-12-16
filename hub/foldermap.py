@@ -30,12 +30,34 @@ from . import folderscan as fs
 
 ROOTS_KEY = "dashboard/folder_roots"
 
-# 길잡이 맵은 라이트 · 다크 모드와 상관없이 밤하늘 같은 어두운 화면으로 그린다 (색 무리가 가장 잘 보임)
-C = {
+# 다크 모드: 밤하늘 같은 어두운 화면 + 밝은 분야 색 / 라이트 모드: 흰 바탕 + 진한 분야 색 (글자 대비를 위해)
+DARK_C = {
     "bg1": "#0d1018", "bg2": "#05070b", "panel": "#10141c", "panel2": "#161b25", "line": "#232a36",
-    "line2": "#323b4a", "ink": "#eef1f6", "mut": "#9aa3b3", "sub": "#677085", "acc": "#ffb874",
-    "hover": "#1c2230", "sel": "#2a3346",
+    "line2": "#323b4a", "ink": "#eef1f6", "mut": "#9aa3b3", "sub": "#677085", "acc": "#6f9cf0",
+    "hover": "#1c2230", "sel": "#2a3346", "halo": "#ffffff", "shadow": "#000000", "tagbg": "#05070b",
+    "root_fill": "#bcd3ff", "root_ring": "#eef4ff", "root_star": "#1d3f7a", "on_acc": "#06101f", "grid": "#ffffff",
 }
+LIGHT_C = {
+    "bg1": "#ffffff", "bg2": "#f6f8fb", "panel": "#ffffff", "panel2": "#f3f5f9", "line": "#e3e7ee",
+    "line2": "#cbd2dd", "ink": "#121826", "mut": "#4b5565", "sub": "#7a8394", "acc": "#2b5ea7",
+    "hover": "#eef2f8", "sel": "#dfe8f7", "halo": "#121826", "shadow": "#ffffff", "tagbg": "#ffffff",
+    "root_fill": "#2b5ea7", "root_ring": "#ffffff", "root_star": "#ffffff", "on_acc": "#ffffff", "grid": "#1f2a44",
+}
+C = dict(DARK_C)
+# 라이트 모드의 분야 색: 같은 순서의 진한 색
+LIGHT_PALETTE = ["#1f6fd1", "#d0701a", "#13906a", "#d23f50", "#6a4ed6", "#a88508",
+                 "#138aa3", "#c2418c", "#4a9120", "#cc5a26", "#3f56c6", "#8b4ec6"]
+_LIGHT_OF = dict(zip(fs.PALETTE, LIGHT_PALETTE))
+
+
+def set_palette(dark: bool):
+    C.clear()
+    C.update(DARK_C if dark else LIGHT_C)
+
+
+def tone(col: str) -> str:
+    """분야 색을 지금 모드에 맞게 (라이트 모드면 진한 색)."""
+    return col if C is not None and C.get("bg1") == DARK_C["bg1"] else _LIGHT_OF.get(col, col)
 MONO = "Consolas" if sys.platform.startswith("win") else ("Menlo" if sys.platform == "darwin" else "DejaVu Sans Mono")
 
 
@@ -292,7 +314,7 @@ class Canvas(QWidget):
                     pts.append(QPointF(x, y))
                     x += step
                 y += step
-            p.setPen(QPen(qc("#ffffff", 22), 1.4))
+            p.setPen(QPen(qc(C["grid"], 22), 1.4))
             p.drawPoints(pts)
 
     def label(self, p: QPainter, pt: QPointF, txt: str, col=None, bold=False, size=8.5, center=False, bg=False):
@@ -308,8 +330,8 @@ class Canvas(QWidget):
         if bg:
             path = QPainterPath()
             path.addRoundedRect(QRectF(x - 5, pt.y() - fm.height() / 2 - 2, w + 10, fm.height() + 4), 6, 6)
-            p.fillPath(path, qc("#05070b", 200))
-        p.setPen(qc("#000000", 160))
+            p.fillPath(path, qc(C["tagbg"], 215))
+        p.setPen(qc(C["shadow"], 160))
         p.drawText(QPointF(x + 0.8, y + 0.8), txt)
         p.setPen(QColor(col or C["ink"]))
         p.drawText(QPointF(x, y), txt)
@@ -426,9 +448,9 @@ class MapCanvas(Canvas):
             rad = c.radius * s * 1.25
             g = QRadialGradient(cen, max(rad, 1))
             a = 30 if dim_on else 46
-            g.setColorAt(0, qc(c.color, a))
-            g.setColorAt(0.6, qc(c.color, a // 3))
-            g.setColorAt(1, qc(c.color, 0))
+            g.setColorAt(0, qc(tone(c.color), a))
+            g.setColorAt(0.6, qc(tone(c.color), a // 3))
+            g.setColorAt(1, qc(tone(c.color), 0))
             p.setPen(Qt.NoPen)
             p.setBrush(g)
             p.drawEllipse(cen, rad, rad)
@@ -440,7 +462,7 @@ class MapCanvas(Canvas):
                 continue
             n = d.nodes[c.node]
             a = 150 if (self.sel in (0, n.id)) else 46
-            p.setPen(QPen(qc(c.color, a), 1.1))
+            p.setPen(QPen(qc(tone(c.color), a), 1.1))
             p.setBrush(Qt.NoBrush)
             q = self.to_screen(n.x, n.y)
             mid = QPointF((rp.x() + q.x()) / 2, (rp.y() + q.y()) / 2)
@@ -458,7 +480,7 @@ class MapCanvas(Canvas):
             if not self.visible_cat(ci):
                 continue
             lines, files, dirs, files_dim, dirs_dim = self._cache[ci]
-            pen = QPen(qc(c.color, 22 if dim_on else 40), 0.8)
+            pen = QPen(qc(tone(c.color), 22 if dim_on else 40), 0.8)
             pen.setCosmetic(True)
             p.setPen(pen)
             if lines:
@@ -466,14 +488,14 @@ class MapCanvas(Canvas):
             for pts, alpha, w in ((files_dim, 40, dot), (files, 70, dot * 2.6), (files, 235, dot)):
                 if pts.isEmpty():
                     continue
-                pn = QPen(qc(c.color, alpha), w, Qt.SolidLine, Qt.RoundCap)
+                pn = QPen(qc(tone(c.color), alpha), w, Qt.SolidLine, Qt.RoundCap)
                 pn.setCosmetic(True)
                 p.setPen(pn)
                 p.drawPoints(pts)
             for pts, alpha in ((dirs_dim, 60), (dirs, 255)):
                 if not pts:
                     continue
-                pn = QPen(qc(c.color, alpha), dot * 1.9, Qt.SolidLine, Qt.SquareCap)
+                pn = QPen(qc(tone(c.color), alpha), dot * 1.9, Qt.SolidLine, Qt.SquareCap)
                 pn.setCosmetic(True)
                 p.setPen(pn)
                 p.drawPoints(QPolygonF(pts))
@@ -481,7 +503,7 @@ class MapCanvas(Canvas):
         # 4) 고른 노드와 이어진 선을 밝게
         if self.sel is not None and self.sel != 0:
             n = d.nodes[self.sel]
-            col = d.cats[n.cat].color if n.cat >= 0 else C["acc"]
+            col = tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"]
             p.setPen(QPen(qc(col, 210), 1.3))
             sp = self.to_screen(n.x, n.y)
             for k in n.children[:300] + ([n.parent] if n.parent else []):
@@ -494,13 +516,13 @@ class MapCanvas(Canvas):
             n = d.nodes[c.node]
             q = self.to_screen(n.x, n.y)
             g = QRadialGradient(q, 20)
-            g.setColorAt(0, qc(c.color, 150))
-            g.setColorAt(1, qc(c.color, 0))
+            g.setColorAt(0, qc(tone(c.color), 150))
+            g.setColorAt(1, qc(tone(c.color), 0))
             p.setPen(Qt.NoPen)
             p.setBrush(g)
             p.drawEllipse(q, 20, 20)
-            p.setBrush(QColor(c.color))
-            p.setPen(QPen(qc("#ffffff", 230), 1.6))
+            p.setBrush(QColor(tone(c.color)))
+            p.setPen(QPen(qc(C["root_ring"], 230), 1.6))
             p.drawEllipse(q, 6.5, 6.5)
         # 6) 가운데 길잡이
         pulse = 1 + 0.08 * math.sin(self._pulse)
@@ -511,10 +533,10 @@ class MapCanvas(Canvas):
         p.setPen(Qt.NoPen)
         p.setBrush(g)
         p.drawEllipse(rp, 46 * pulse, 46 * pulse)
-        p.setBrush(QColor("#ffcf9e"))
-        p.setPen(QPen(QColor("#fff3e6"), 2))
+        p.setBrush(QColor(C["root_fill"]))
+        p.setPen(QPen(QColor(C["root_ring"]), 2))
         p.drawEllipse(rp, 11, 11)
-        p.setPen(QPen(qc("#ffffff", 160), 1))
+        p.setPen(QPen(qc(C["halo"], 120), 1))
         p.setBrush(Qt.NoBrush)
         p.drawEllipse(rp, 15, 15)
         star = QPainterPath()
@@ -524,7 +546,7 @@ class MapCanvas(Canvas):
             pt = QPointF(rp.x() + r * math.cos(a), rp.y() + r * math.sin(a))
             star.moveTo(pt) if i == 0 else star.lineTo(pt)
         star.closeSubpath()
-        p.fillPath(star, QColor("#7a3d10"))
+        p.fillPath(star, QColor(C["root_star"]))
         self.label(p, QPointF(rp.x(), rp.y() + 26), root.name, bold=True, center=True, size=8.5)
         # 7) 이름표: 분야 · (확대하면) 폴더 · 파일 · 검색 결과 · 고른 것 · 마우스
         for ci, c in enumerate(d.cats):
@@ -552,8 +574,8 @@ class MapCanvas(Canvas):
             if not self.visible_cat(n.cat):
                 continue
             q = self.to_screen(n.x, n.y)
-            col = d.cats[n.cat].color if n.cat >= 0 else C["acc"]
-            p.setPen(QPen(QColor("#ffffff"), 1.5))
+            col = tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"]
+            p.setPen(QPen(QColor(C["root_ring"]), 1.5))
             p.setBrush(qc(col, 255))
             p.drawEllipse(q, 4.5, 4.5)
             self.label(p, QPointF(q.x() + 9, q.y()), n.name, bold=nid == self.sel, size=8, bg=True)
@@ -561,13 +583,13 @@ class MapCanvas(Canvas):
             n = d.nodes[self.sel]
             q = self.to_screen(n.x, n.y)
             rr = 10 + 2 * math.sin(self._pulse * 2)
-            p.setPen(QPen(qc("#ffffff", 220), 1.6))
+            p.setPen(QPen(qc(C["halo"], 220), 1.6))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(q, rr, rr)
         if self.hover is not None and self.hover != self.sel:
             n = d.nodes[self.hover]
             q = self.to_screen(n.x, n.y)
-            p.setPen(QPen(qc("#ffffff", 200), 1.2))
+            p.setPen(QPen(qc(C["halo"], 200), 1.2))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(q, 7, 7)
             if n.kind != "root":
@@ -722,7 +744,7 @@ class TreeCanvas(Canvas):
             px, py = self.pos[n.parent]
             top = y - self.CH / 2
             bot = py + (48 if n.parent == 0 else self.CH / 2 + 8)
-            col = d.cats[n.cat].color
+            col = tone(d.cats[n.cat].color)
             a = 230 if self.sel in (nid, n.parent) else 150
             pen = QPen(qc(col, a), 1.4)
             pen.setCosmetic(True)
@@ -754,7 +776,7 @@ class TreeCanvas(Canvas):
                 continue
             if not self.visible_cat(n.cat):
                 continue
-            col = d.cats[n.cat].color
+            col = tone(d.cats[n.cat].color)
             r = self._rect(nid)
             path = QPainterPath()
             path.addRoundedRect(r, 9, 9)
@@ -833,7 +855,7 @@ class ListView(QTreeWidget):
         it = QTreeWidgetItem([n.name + ("/" if n.is_dir else ""), d.cats[n.cat].name if n.cat >= 0 else "",
                               ago(n.mtime), f"{n.files:,}개" if n.is_dir else human_size(n.size)])
         it.setData(0, Qt.UserRole, n.id)
-        col = d.cats[n.cat].color if n.cat >= 0 else C["acc"]
+        col = tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"]
         it.setIcon(0, _dot_icon(col, square=n.is_dir))
         it.setForeground(1, QColor(col))
         for c in (2, 3):
@@ -976,7 +998,7 @@ class Legend(QFrame):
             h.setSpacing(8)
             dot = QLabel()
             dot.setFixedSize(8, 8)
-            dot.setStyleSheet(f"background:{c.color if on else C['line2']}; border-radius:4px;")
+            dot.setStyleSheet(f"background:{tone(c.color) if on else C['line2']}; border-radius:4px;")
             h.addWidget(dot)
             nm = QLabel(c.name)
             nm.setStyleSheet(f"color:{C['ink'] if on else C['sub']}; font-size:8.5pt;")
@@ -1085,7 +1107,7 @@ class Preview(QFrame):
 
     def show_node(self, d: fs.FolderData, n: fs.Node):
         self.data, self.node = d, n
-        col = d.cats[n.cat].color if n.cat >= 0 else C["acc"]
+        col = tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"]
         cat = d.cats[n.cat].name if n.cat >= 0 else "길잡이"
         self.badge.setText(f"{cat} · {n.type_name()}")
         self.badge.setStyleSheet(f"color:{col}; border:1px solid {col}; border-radius:9px; padding:2px 9px;"
@@ -1125,7 +1147,7 @@ class Preview(QFrame):
             self.list_t.setText(f"같은 폴더  ·  {par.name}  ({len(ids)})")
         for i in ids[:200]:
             m = d.nodes[i]
-            it = QListWidgetItem(_dot_icon(d.cats[m.cat].color if m.cat >= 0 else C["acc"], m.is_dir),
+            it = QListWidgetItem(_dot_icon(tone(d.cats[m.cat].color) if m.cat >= 0 else C["acc"], m.is_dir),
                                  m.name + ("/" if m.is_dir else ""))
             it.setData(Qt.UserRole, i)
             it.setToolTip(f"{m.name}\n{ago(m.mtime)}")
@@ -1186,6 +1208,9 @@ class FolderGuide(QFrame):
 
     def __init__(self, opener=None, big=False, parent=None):
         super().__init__(parent)
+        from app import theme
+        set_palette(theme.dark_mode)          # 만들 때의 라이트 · 다크 모드로 그린다 (모드를 바꾸면 대시보드가 새로 만든다)
+        self.dark = theme.dark_mode
         self.opener = opener or self._open_default
         self.big = big
         self.st = store()
@@ -1236,7 +1261,7 @@ class FolderGuide(QFrame):
         self.status.setStyleSheet(f"color:{C['mut']}; background:transparent; font-size:9.5pt;")
         self.empty_btn = QPushButton("업무 폴더 추가", self)
         self.empty_btn.setCursor(Qt.PointingHandCursor)
-        self.empty_btn.setStyleSheet(f"QPushButton {{ background:{C['acc']}; color:#1a0f05; border:none; border-radius:14px;"
+        self.empty_btn.setStyleSheet(f"QPushButton {{ background:{C['acc']}; color:{C['on_acc']}; border:none; border-radius:14px;"
                                      f" padding:7px 18px; font-weight:bold; }}")
         self.empty_btn.clicked.connect(self.add_root)
         self.empty_btn.hide()
@@ -1458,7 +1483,7 @@ class FolderGuide(QFrame):
                 it.setFlags(Qt.NoItemFlags)
                 self.results.addItem(it)
             for n in res[:30]:
-                it = QListWidgetItem(_dot_icon(self.data.cats[n.cat].color if n.cat >= 0 else C["acc"], n.is_dir),
+                it = QListWidgetItem(_dot_icon(tone(self.data.cats[n.cat].color) if n.cat >= 0 else C["acc"], n.is_dir),
                                      f"{n.name}    ·  {self.data.rel(n)}")
                 it.setData(Qt.UserRole, n.id)
                 it.setToolTip(n.path)

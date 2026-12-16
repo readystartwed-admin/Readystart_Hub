@@ -10,7 +10,7 @@
   SCHEDULE : 캘린더 일정 {"YYYY-MM-DD": "내용"}
   LIBRARY  : 라이브러리 종류 (이름, 아이콘, 확장자들)
   TAGS     : 라이브러리 사용 정리 상태 (이름, 색)
-  ACCENT   : 구역 위 강조선 · 오늘 표시 색
+  ACCENT_LIGHT / ACCENT_DARK : 구역 위 강조선 · 오늘 표시 · 체크 색 (라이트 / 다크 모드)
 양식은 hub/forms.py 의 FORMS, 메일은 hub/mailbox.py 의 PROVIDERS 에서 고친다.
 """
 from __future__ import annotations
@@ -39,7 +39,9 @@ from .mailbox import PROVIDERS, Mailbox
 from .widgets import Card, clear, pal, pill, text
 
 # 편집하는 곳 -------------------------------------------------------------------
-ACCENT = "#ff7a45"
+ACCENT_LIGHT = "#2b5ea7"     # 차분한 진한 블루 (라이트 모드)
+ACCENT_DARK = "#5b8ee0"      # 어두운 바탕에서 같은 느낌으로 보이는 블루 (다크 모드)
+ACCENT = ACCENT_LIGHT        # 지금 모드의 강조색 (화면을 다시 그릴 때 정함)
 
 LAYOUT = {
     "left": ["todo", "calendar", "recent", "library"],
@@ -441,24 +443,23 @@ class LibrarySection(Section):
             on = i == self.kind
             b = Tile(lambda i=i: self._kind(i))
             b.setObjectName("libtile")
-            b.setFixedHeight(60)
+            b.setFixedHeight(34)
+            b.setToolTip(f"{name} 파일 보기")
             b.setStyleSheet(f"QFrame#libtile {{ background:{k['sel'] if on else k['card2']}; border:1.5px solid "
-                            f"{ACCENT if on else k['line']}; border-radius:10px; }}"
+                            f"{ACCENT if on else k['line']}; border-radius:9px; }}"
                             f"QFrame#libtile:hover {{ border-color:{ACCENT}; }}")
-            v = QVBoxLayout(b)
-            v.setContentsMargins(8, 6, 8, 6)
-            v.setSpacing(0)
-            top = QHBoxLayout()
-            top.setSpacing(4)
+            top = QHBoxLayout(b)
+            top.setContentsMargins(8, 0, 8, 0)
+            top.setSpacing(5)
+            top.addStretch(1)
             il = QLabel()
             il.setPixmap(icons.pixmap(ic, ACCENT if on else k["mut"], 14))
             top.addWidget(il)
-            top.addWidget(text(name, "sub"))
+            nm = QLabel(name)
+            nm.setStyleSheet(f"font-size:8.5pt; color:{k['ink'] if on else k['mut']};"
+                             f" font-weight:{'bold' if on else 'normal'};")
+            top.addWidget(nm)
             top.addStretch(1)
-            v.addLayout(top)
-            num = QLabel("…" if loading else f"{len(_lib_files(i)):,}")
-            num.setStyleSheet(f"font-size:14pt; font-weight:bold; color:{k['ink']};")
-            v.addWidget(num)
             tiles.addWidget(b, 1)
         self.body.addLayout(tiles)
         if loading:
@@ -607,8 +608,16 @@ class BrainSection(Section):
         self.guide.stats_changed.connect(self.sub.setText)
         self.sub.setText("업무 폴더를 살펴보는 중…")
 
-    def refresh(self):                       # 길잡이 맵은 한 번만 만든다 (테마를 바꿔도 다시 살펴보지 않게)
+    def refresh(self):
+        """폴더는 한 번만 살펴보고(결과를 같이 씀), 라이트 · 다크 모드가 바뀌면 맵 화면만 새로 만든다."""
         self.ic.setPixmap(icons.pixmap(self.icon_name, ACCENT, 16))
+        if self.guide.dark != theme.dark_mode:
+            old = self.guide
+            self.body.removeWidget(old)
+            old.hide()
+            old.deleteLater()
+            self.guide = FolderGuide(opener=self.win.open_path)
+            self.guide.stats_changed.connect(self.sub.setText)
         if self.body.indexOf(self.guide) < 0:
             self.body.addWidget(self.guide, 1)
 
@@ -976,6 +985,8 @@ class DashboardPage(QWidget):
             s.refresh()
 
     def refresh(self):
+        global ACCENT
+        ACCENT = ACCENT_DARK if theme.dark_mode else ACCENT_LIGHT
         h = time.localtime().tm_hour
         hello = "좋은 아침입니다" if h < 12 else ("좋은 오후입니다" if h < 18 else "오늘도 수고하셨습니다")
         name = getattr(self.win.user, "display", "") or getattr(self.win.user, "username", "")

@@ -27,7 +27,7 @@ SKIP = {"node_modules", "__pycache__", ".git", ".svn", ".venv", "venv", "env", "
 # 분야 색 (어두운 바탕에서 잘 보이는 밝은 색 12가지, 이웃한 색끼리 겹치지 않게 순서를 섞음)
 PALETTE = ["#5ab0ff", "#f2a65a", "#4fd1a5", "#ff7a85", "#a98bff", "#f5d061",
            "#5fd4e8", "#ff9ed2", "#9fdc6a", "#ffb38a", "#8ea3ff", "#d6a8ff"]
-ROOT_COLOR = "#ffb874"
+ROOT_COLOR = "#2b5ea7"
 
 KIND_NAMES = {
     ".xlsx": "엑셀", ".xls": "엑셀", ".xlsm": "엑셀", ".csv": "CSV", ".pdf": "PDF", ".dwg": "도면", ".dxf": "도면",
