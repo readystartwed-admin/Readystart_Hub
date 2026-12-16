@@ -1,0 +1,404 @@
+"""업무 폴더 길잡이 맵의 데이터: 폴더를 훑어 노드(분야 · 폴더 · 파일)를 만들고, 지도/계층 배치와 길잡이 문서를 만든다.
+
+- 분야 = 등록한 업무 폴더 바로 아래의 폴더 하나 (색 하나). 등록 폴더 바로 아래 파일은 '<폴더> 낱개 파일' 분야로 모은다.
+- 숨김 · 시스템 폴더, 프로그램 폴더(node_modules, .git 등)와 바로가기 연결(정션)은 건너뛴다.
+- 화면을 멈추지 않도록 scan() 은 백그라운드 스레드에서 부른다.
+"""
+from __future__ import annotations
+
+import math
+import os
+import sys
+import time
+from dataclasses import dataclass, field
+
+MAX_FILES = 5000          # 이보다 많으면 나머지는 세기만 하고 그리지 않는다
+MAX_DEPTH = 6
+MAX_PER_DIR = 400
+BODY_EXTS = {".md", ".txt", ".csv", ".json", ".log"}
+BODY_MAX = 200_000        # 본문 검색용으로 읽는 파일 크기 한도 (바이트)
+BODY_FILES = 1500
+GUIDE_NAMES = ("길잡이.md", "readme.md", "agents.md", "claude.md", "index.md", "안내.md", "readme.txt")
+
+SKIP = {"node_modules", "__pycache__", ".git", ".svn", ".venv", "venv", "env", "$recycle.bin", "appdata",
+        "system volume information", "my music", "my pictures", "my videos", "내 음악", "내 사진", "내 비디오",
+        ".idea", ".vscode", "dist", "build", "obj", "bin", ".cache", "site-packages", "windowspowershell"}
+
+# 분야 색 (어두운 바탕에서 잘 보이는 밝은 색 12가지, 이웃한 색끼리 겹치지 않게 순서를 섞음)
+PALETTE = ["#5ab0ff", "#f2a65a", "#4fd1a5", "#ff7a85", "#a98bff", "#f5d061",
+           "#5fd4e8", "#ff9ed2", "#9fdc6a", "#ffb38a", "#8ea3ff", "#d6a8ff"]
+ROOT_COLOR = "#2b5ea7"
+
+KIND_NAMES = {
+    ".xlsx": "엑셀", ".xls": "엑셀", ".xlsm": "엑셀", ".csv": "CSV", ".pdf": "PDF", ".dwg": "도면", ".dxf": "도면",
+    ".docx": "워드", ".doc": "워드", ".hwp": "한글", ".hwpx": "한글", ".pptx": "PPT", ".ppt": "PPT",
+    ".md": "MD 파일", ".txt": "텍스트", ".json": "JSON", ".png": "이미지", ".jpg": "이미지", ".jpeg": "이미지",
+    ".gif": "이미지", ".bmp": "이미지", ".webp": "이미지", ".mp4": "영상", ".mov": "영상", ".avi": "영상",
+    ".zip": "압축", ".7z": "압축", ".step": "3D", ".stp": "3D", ".igs": "3D", ".sldprt": "3D", ".sldasm": "3D",
+    ".py": "코드", ".js": "코드", ".html": "웹 문서",
+}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"}
+TEXT_EXTS = {".md", ".txt", ".csv", ".json", ".log", ".py", ".js", ".html", ".css", ".ini", ".yaml", ".yml"}
+
+
+@dataclass
+class Node:
+    id: int
+    name: str
+    path: str
+    kind: str                 # root / cat / dir / file
+    parent: int | None
+    cat: int                  # 분야 번호 (root 는 -1)
+    depth: int
+    size: int = 0
+    mtime: float = 0.0
+    children: list[int] = field(default_factory=list)
+    files: int = 0            # 아래에 든 파일 수 (하위 폴더 포함)
+    x: float = 0.0            # 지도 위치
+    y: float = 0.0
+    body: str = ""            # 본문 검색용 (소문자)
+
+    @property
+    def ext(self) -> str:
+        return os.path.splitext(self.name)[1].lower() if self.kind == "file" else ""
+
+    @property
+    def is_dir(self) -> bool:
+        return self.kind != "file"
+
+    def type_name(self) -> str:
+        if self.kind == "root":
+            return "길잡이"
+        if self.kind == "cat":
+            return "분야 폴더"
+        if self.kind == "dir":
+            return "폴더"
+        return KIND_NAMES.get(self.ext, (self.ext[1:].upper() + " 파일") if self.ext else "파일")
+
+
+@dataclass
+class Category:
+    name: str
+    color: str
+    node: int                 # 분야 노드 id
+    count: int = 0            # 파일 수
+    radius: float = 0.0
+
+
+@dataclass
+class FolderData:
+    roots: list[str]
+    nodes: list[Node]
+    cats: list[Category]
+    skipped: int = 0          # 한도를 넘어 그리지 않은 파일 수
+    scanned_at: float = 0.0
+
+    @property
+    def root(self) -> Node:
+        return self.nodes[0]
+
+    def rel(self, n: Node) -> str:
+        """등록 폴더 기준 경로 (화면 표시용)."""
+        for r in self.roots:
+            if n.path.startswith(r):
+                base = os.path.basename(r.rstrip("\\/")) or r
+                tail = n.path[len(r):].lstrip("\\/")
+                return base + ("/" + tail.replace("\\", "/") if tail else "")
+        return n.path
+
+    def search(self, q: str, limit=60) -> list[Node]:
+        """이름 · 경로 · 본문(.md · .txt 등) 검색. 이름이 맞는 것을 먼저."""
+        q = q.strip().lower()
+        if not q:
+            return []
+        words = q.split()
+        by_name, by_path, by_body = [], [], []
+        for n in self.nodes[1:]:
+            nm = n.name.lower()
+            if all(w in nm for w in words):
+                by_name.append(n)
+            elif all(w in n.path.lower() for w in words):
+                by_path.append(n)
+            elif n.body and all(w in n.body for w in words):
+                by_body.append(n)
+        by_name.sort(key=lambda n: (n.kind == "file", len(n.name)))
+        return (by_name + by_body + by_path)[:limit]
+
+    def guide_file(self, n: Node) -> Node | None:
+        """폴더 안의 길잡이 문서 (README.md · AGENTS.md 등)."""
+        for c in n.children:
+            m = self.nodes[c]
+            if m.kind == "file" and m.name.lower() in GUIDE_NAMES:
+                return m
+        return None
+
+
+# 폴더 고르기 ------------------------------------------------------------------
+def default_roots() -> list[str]:
+    """처음 열 때 보여 줄 업무 폴더: 문서 · 바탕 화면 (OneDrive 로 옮겨진 경우 포함)."""
+    home = os.path.expanduser("~")
+    cands = [os.path.join(home, "OneDrive", n) for n in ("문서", "Documents", "바탕 화면", "Desktop")]
+    cands += [os.path.join(home, n) for n in ("Documents", "문서", "Desktop", "바탕 화면")]
+    out, seen = [], set()
+    for c in cands:
+        try:
+            real = os.path.realpath(c)
+            if os.path.isdir(c) and real.lower() not in seen and any(True for _ in os.scandir(c)):
+                seen.add(real.lower())
+                out.append(c)
+        except OSError:
+            pass
+    return out[:3] or [home]
+
+
+def _hidden(entry: os.DirEntry) -> bool:
+    n = entry.name
+    if n.startswith((".", "~$", "$")) or n.lower() in ("desktop.ini", "thumbs.db"):
+        return True
+    if sys.platform.startswith("win"):
+        try:
+            a = entry.stat(follow_symlinks=False).st_file_attributes
+            return bool(a & 0x2 or a & 0x4 or a & 0x400)     # 숨김 · 시스템 · 정션(바로가기 연결)
+        except (OSError, AttributeError):
+            return False
+    return entry.is_symlink()
+
+
+def scan(roots: list[str], progress=None) -> FolderData:
+    nodes: list[Node] = [Node(0, "내 업무 폴더", "", "root", None, -1, 0)]
+    cats: list[Category] = []
+    state = {"files": 0, "skipped": 0, "body": 0}
+
+    def add(name, path, kind, parent, cat, depth, size=0, mtime=0.0) -> Node:
+        n = Node(len(nodes), name, path, kind, parent, cat, depth, size, mtime)
+        nodes.append(n)
+        if parent is not None:
+            nodes[parent].children.append(n.id)
+        return n
+
+    def entries(path):
+        try:
+            with os.scandir(path) as it:
+                es = [e for e in it if not _hidden(e)]
+        except OSError:
+            return [], []
+        dirs = sorted((e for e in es if e.is_dir(follow_symlinks=False) and e.name.lower() not in SKIP),
+                      key=lambda e: e.name.lower())
+        files = sorted((e for e in es if e.is_file(follow_symlinks=False)), key=lambda e: e.name.lower())
+        return dirs, files
+
+    def add_file(e, parent, cat, depth):
+        if state["files"] >= MAX_FILES:
+            state["skipped"] += 1
+            return
+        try:
+            st = e.stat(follow_symlinks=False)
+            size, mtime = st.st_size, st.st_mtime
+        except OSError:
+            size, mtime = 0, 0.0
+        n = add(e.name, e.path, "file", parent, cat, depth, size, mtime)
+        state["files"] += 1
+        if n.ext in BODY_EXTS and size <= BODY_MAX and state["body"] < BODY_FILES:
+            try:
+                with open(e.path, "r", encoding="utf-8", errors="ignore") as f:
+                    n.body = f.read().lower()
+                state["body"] += 1
+            except OSError:
+                pass
+        if progress and state["files"] % 200 == 0:
+            progress(state["files"])
+
+    def walk(path, parent, cat, depth):
+        dirs, files = entries(path)
+        for e in files[:MAX_PER_DIR]:
+            add_file(e, parent, cat, depth)
+        state["skipped"] += max(0, len(files) - MAX_PER_DIR)
+        if depth >= MAX_DEPTH:
+            return
+        for e in dirs:
+            try:
+                mt = e.stat(follow_symlinks=False).st_mtime
+            except OSError:
+                mt = 0.0
+            d = add(e.name, e.path, "dir", parent, cat, depth, 0, mt)
+            walk(e.path, d.id, cat, depth + 1)
+
+    for r in roots:
+        dirs, files = entries(r)
+        base = os.path.basename(r.rstrip("\\/")) or r
+        for e in dirs:
+            ci = len(cats)
+            try:
+                mt = e.stat(follow_symlinks=False).st_mtime
+            except OSError:
+                mt = 0.0
+            c = add(e.name, e.path, "cat", 0, ci, 1, 0, mt)
+            cats.append(Category(e.name, PALETTE[ci % len(PALETTE)], c.id))
+            walk(e.path, c.id, ci, 2)
+        if files:
+            ci = len(cats)
+            c = add(f"{base} 낱개 파일", r, "cat", 0, ci, 1)
+            cats.append(Category(c.name, PALETTE[ci % len(PALETTE)], c.id))
+            for e in files[:MAX_PER_DIR]:
+                add_file(e, c.id, ci, 2)
+
+    # 파일 수 · 최근 수정 시각을 위로 모은다 (뒤에서부터: 자식 id 가 항상 부모보다 큼)
+    for n in reversed(nodes):
+        if n.kind == "file":
+            n.files = 1
+        if n.parent is not None:
+            p = nodes[n.parent]
+            p.files += n.files
+            p.mtime = max(p.mtime, n.mtime)
+            p.size += n.size
+    for c in cats:
+        c.count = nodes[c.node].files
+    # 빈 분야(파일 0개)는 뒤로
+    data = FolderData(list(roots), nodes, cats, state["skipped"], time.time())
+    layout_map(data)
+    return data
+
+
+# 지도 배치 --------------------------------------------------------------------
+GOLDEN = math.pi * (3 - math.sqrt(5))
+
+
+def _sunflower(n: int, radius: float, cx: float, cy: float, start=0.0):
+    for i in range(n):
+        r = radius * math.sqrt((i + 0.5) / max(n, 1))
+        a = i * GOLDEN + start
+        yield cx + r * math.cos(a), cy + r * math.sin(a)
+
+
+def _descendants(data: FolderData, nid: int) -> list[int]:
+    out, stack = [], list(reversed(data.nodes[nid].children))
+    while stack:
+        i = stack.pop()
+        out.append(i)
+        stack.extend(reversed(data.nodes[i].children))
+    return out
+
+
+def _cluster(data: FolderData, cat_id: int) -> float:
+    """분야 하나를 (0,0) 중심으로 배치하고 반지름을 돌려준다.
+    바로 아래 폴더는 작은 원(하위 무리)으로 둘레에, 분야 바로 아래 파일은 가운데에 해바라기 모양으로 놓는다."""
+    nodes = data.nodes
+    cat = nodes[cat_id]
+    loose = [i for i in cat.children if nodes[i].kind == "file"]
+    subs = [i for i in cat.children if nodes[i].kind != "file"]
+    core = 10 + 3.4 * math.sqrt(len(loose)) if loose else 8
+    groups = []
+    for s in subs:
+        items = _descendants(data, s)
+        groups.append((s, items, 7 + 3.4 * math.sqrt(len(items) + 1)))
+    cat.x = cat.y = 0.0
+    for i, (x, y) in zip(loose, _sunflower(len(loose), core, 0, 0, 0.3)):
+        nodes[i].x, nodes[i].y = x, y
+    if not groups:
+        return core + 6
+    biggest = max(g[2] for g in groups)
+    ring = max(core + biggest + 6, sum(2 * g[2] + 5 for g in groups) / (2 * math.pi))
+    total = sum(2 * g[2] + 5 for g in groups)
+    a = -math.pi / 2
+    for s, items, r in groups:
+        span = (2 * r + 5) / total * 2 * math.pi
+        a += span / 2
+        cx, cy = ring * math.cos(a), ring * math.sin(a)
+        nodes[s].x, nodes[s].y = cx, cy
+        for i, (x, y) in zip(items, _sunflower(len(items), r - 3, cx, cy, a)):
+            nodes[i].x, nodes[i].y = x, y
+        a += span / 2
+    return ring + biggest + 4
+
+
+def layout_map(data: FolderData):
+    """분야 무리를 가운데 길잡이 둘레에 원으로 늘어놓는다 (큰 무리일수록 넓은 자리)."""
+    if not data.cats:
+        return
+    radii = [_cluster(data, c.node) for c in data.cats]
+    for c, r in zip(data.cats, radii):
+        c.radius = r
+    gap = 26
+    total = sum(2 * r + gap for r in radii)
+    ring = max(total / (2 * math.pi), max(radii) + 70, 140)
+    if len(radii) == 1:
+        ring = radii[0] + 80
+    a = -math.pi / 2
+    for c, r in zip(data.cats, radii):
+        span = (2 * r + gap) / total * 2 * math.pi
+        a += span / 2
+        ox, oy = ring * math.cos(a), ring * math.sin(a)
+        ids = [c.node] + _descendants(data, c.node)
+        for i in ids:
+            data.nodes[i].x += ox
+            data.nodes[i].y += oy
+        a += span / 2
+
+
+# 계층 배치 --------------------------------------------------------------------
+def layout_tree(data: FolderData, expanded: set[int], w=150.0, h=110.0) -> dict[int, tuple[float, float]]:
+    """폴더만으로 만든 위→아래 나무. expanded 에 든 폴더만 펼친다. 결과: 노드 id → (가운데 x, 위 y)."""
+    pos: dict[int, tuple[float, float]] = {}
+    nodes = data.nodes
+    cursor = [0.0]
+
+    def place(i, depth):
+        kids = [c for c in nodes[i].children if nodes[c].kind != "file"] if i in expanded else []
+        if not kids:
+            x = cursor[0]
+            cursor[0] += w
+        else:
+            xs = [place(c, depth + 1) for c in kids]
+            x = (xs[0] + xs[-1]) / 2
+        pos[i] = (x, depth * h)
+        return x
+
+    place(0, 0)
+    return pos
+
+
+# 길잡이 문서 ------------------------------------------------------------------
+def _when(t: float) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(t)) if t else "-"
+
+
+def guide_markdown(data: FolderData, depth=3) -> str:
+    """'업무 폴더 길잡이' 문서 (마크다운): 분야별 폴더 구조 · 파일 수 · 최근 수정 · 최근 파일."""
+    nodes = data.nodes
+    out = ["# 업무 폴더 길잡이", "",
+           f"Readystart Hub 대시보드가 {time.strftime('%Y-%m-%d %H:%M')}에 만든 문서입니다. "
+           "자료를 찾을 때 이 문서를 먼저 보고, 해당 분야 폴더로 이동하세요.", "",
+           "## 등록한 업무 폴더", ""]
+    out += [f"- `{r}`" for r in data.roots]
+    out += ["", "## 분야 한눈에 보기", "", "| 분야 | 파일 수 | 최근 수정 | 위치 |", "|---|---:|---|---|"]
+    for c in sorted(data.cats, key=lambda c: -c.count):
+        n = nodes[c.node]
+        out.append(f"| {c.name} | {c.count:,} | {_when(n.mtime)} | `{n.path}` |")
+    out += ["", "## 분야별 폴더 구조", ""]
+
+    def tree(i, lvl):
+        n = nodes[i]
+        dirs = [c for c in n.children if nodes[c].kind != "file"]
+        for d in dirs:
+            m = nodes[d]
+            out.append("  " * lvl + f"- **{m.name}/** — 파일 {m.files:,}개, 최근 {_when(m.mtime)}")
+            if lvl + 1 < depth:
+                tree(d, lvl + 1)
+
+    for c in sorted(data.cats, key=lambda c: -c.count):
+        n = nodes[c.node]
+        out += [f"### {c.name}", "", f"위치: `{n.path}` · 파일 {c.count:,}개", ""]
+        g = data.guide_file(n)
+        if g:
+            out.append(f"이 분야의 안내 문서: `{g.name}`")
+            out.append("")
+        tree(c.node, 0)
+        recent = sorted((nodes[i] for i in _descendants(data, c.node) if nodes[i].kind == "file"),
+                        key=lambda m: -m.mtime)[:5]
+        if recent:
+            out += ["", "최근 파일:"]
+            out += [f"- {m.name} ({_when(m.mtime)})" for m in recent]
+        out.append("")
+    if data.skipped:
+        out.append(f"> 파일이 많아 {data.skipped:,}개는 이 문서와 맵에서 생략했습니다.")
+    return "\n".join(out) + "\n"

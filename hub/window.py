@@ -1,7 +1,7 @@
 """Readystart Hub 메인 창 (Creative Cloud 데스크탑 구성).
 
 위: 메뉴 · 통합 검색 · 도움말 · 알림 · 사용자
-왼쪽: 홈 / 앱 / 업데이트 / 설계사무소(빨간색, 3D 사무소를 별도 창으로) / (회원) / 설정
+왼쪽: 홈 / 앱 / 대시보드 / 업데이트 / 설계사무소(빨간색, 3D 사무소를 별도 창으로) / (회원) / 설정
 홈: 빠른 실행 줄 + 탭(추천 항목 / 앱별) + 최근 파일
 앱: 이 기기에 설치됨 / 추천 앱 → 제품 세부 정보
 처음 실행하면 환영 창과 안내 말풍선이 나온다.
@@ -28,6 +28,7 @@ from app.ui.spectrum import AppTile, Avatar, IconButton, NavRail
 
 from . import style
 from .apps import AppsPage, DetailPage, _scroll
+from .dashboard import DashboardPage
 from .home import HomePage
 from .jobs import Job
 from .popups import HelpPanel, SearchPopup
@@ -88,8 +89,8 @@ class Model:
         return rel if rel and updates.is_newer(rel.version, VERSION) else None
 
 
-PAGES = ["home", "apps", "updates", "settings", "members", "detail"]
-RAIL = {"home": 0, "apps": 1, "updates": 2, "settings": 3, "members": 4, "detail": 1}
+PAGES = ["home", "apps", "dashboard", "updates", "settings", "members", "detail"]
+RAIL = {"home": 0, "apps": 1, "updates": 2, "settings": 3, "members": 4, "detail": 1}   # dashboard 는 따로 (아래)
 
 
 class HubRail(NavRail):
@@ -164,6 +165,10 @@ class HubWindow(QMainWindow):
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
         # 업데이트 바로 아래. 버튼 번호(RAIL)가 바뀌지 않게 맨 나중에 추가한다 (위쪽 버튼은 추가한 순서대로 쌓임).
         self.office_btn = self.rail.add("building", "레디\n스타트")   # 두 줄로 써서 좁은 메뉴에서도 글자가 다 보이게
+        # 대시보드: 버튼 번호가 바뀌지 않게 맨 나중에 추가하고, 보이는 자리만 '앱' 바로 아래로 옮긴다
+        self.dash_btn = self.rail.add("dashboard", "대시보드")
+        self.rail.lay.removeWidget(self.dash_btn)
+        self.rail.lay.insertWidget(2, self.dash_btn)
         from .office import log_exc, make_page
         try:
             self.office = make_page()           # Windows WebView2 를 못 쓰면 None → 예전처럼 별도 창
@@ -185,8 +190,9 @@ class HubWindow(QMainWindow):
         self.upd = QWidget(objectName="page")
         self.setp = QWidget(objectName="page")
         self.detail = DetailPage(self)
-        self.pages = {"home": self.home, "apps": self.apps, "updates": self.upd, "settings": self.setp,
-                      "detail": self.detail}
+        self.dash = DashboardPage(self)
+        self.pages = {"home": self.home, "apps": self.apps, "dashboard": self.dash, "updates": self.upd,
+                      "settings": self.setp, "detail": self.detail}
         if self.members:
             self.pages["members"] = self.members
         if self.office is not None:
@@ -316,6 +322,7 @@ class HubWindow(QMainWindow):
             self.banner_lbl.setText(f"새 버전의 Readystart Hub (v{hub_rel.version})를 사용할 수 있습니다.")
         self.home.refresh()
         self.apps.refresh()
+        self.dash.refresh()
         if self.detail.pid:
             self.detail.refresh()
         self._fill_updates()
@@ -326,6 +333,9 @@ class HubWindow(QMainWindow):
             if self.office is not None:
                 self.go("office")
             return                              # 별도 창이면 open_office 가 처리 (화면 전환 없음)
+        if i == self.rail.items.index(self.dash_btn):
+            self.go("dashboard")
+            return
         name = {v: k for k, v in RAIL.items() if k != "detail"}.get(i, "home")
         self.go(name)
 
@@ -342,7 +352,12 @@ class HubWindow(QMainWindow):
             self.members.refresh()               # 새 가입 신청 · 앱 승인 요청을 바로 보이게
         self.page = name
         self.stack.setCurrentWidget(self.pages[name])
-        self.rail.select(self.rail.items.index(self.office_btn) if name == "office" else RAIL[name])
+        if name == "office":
+            self.rail.select(self.rail.items.index(self.office_btn))
+        elif name == "dashboard":
+            self.rail.select(self.rail.items.index(self.dash_btn))
+        else:
+            self.rail.select(RAIL[name])
         if name == "office":                     # 화면이 보인 다음에 웹 화면을 만든다 (네이티브 창이 생긴 뒤)
             QTimer.singleShot(0, self._load_office)
 
