@@ -170,7 +170,11 @@ EN: dict[str, str] = {
     "영상": "Video", "도면": "Drawing", "코드": "Code", "워드": "Word", "텍스트": "Text", "웹 문서": "Web page",
     "MD 파일": "Markdown", "압축": "Archive", "한글": "Hangul (HWP)", "이미지": "Image",
     # 메일
-    "메일 계정 연결": "Connect mail account", "메일 서비스": "Mail service", "메일 주소": "Email address",
+    "메일 계정 연결": "Connect mail account",
+    "Primary · 전체 탭 보기": "Show Primary · All tabs", "전체": "All",
+    "Gmail 의 기본(Primary) 탭 메일만": "Only mail in Gmail's Primary tab", "받은편지함 전체": "The whole inbox",
+    "본문을 불러오는 중…": "Loading the message…", "(본문 없음)": "(no text)",
+    "본문을 불러오지 못했습니다: {e}": "Could not load the message: {e}", "메일 서비스": "Mail service", "메일 주소": "Email address",
     "앱 비밀번호": "App password", "IMAP 서버": "IMAP server", "웹메일 주소": "Webmail URL",
     "연결을 확인하는 중…": "Checking the connection…", "웹메일 열기": "Open webmail", "메일 쓰기": "Compose",
     "다른 계정으로 바꾸기": "Switch account", "연결 해제": "Disconnect", "웹메일에서 열기": "Open in webmail",

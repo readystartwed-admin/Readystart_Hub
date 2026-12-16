@@ -23,7 +23,7 @@ import re
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
@@ -1319,11 +1319,109 @@ class BrainSection(Section):
 
 
 # E-Mail ----------------------------------------------------------------------
+class HoverRow(QPushButton):
+    """마우스를 올리고 잠시 있으면 hovered, 떠나면 left."""
+    hovered = Signal(object)
+    left = Signal()
+
+    def __init__(self, data, height=46):
+        super().__init__()
+        self.data = data
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(height)
+        self.setObjectName("row")
+        k = pal()
+        self.setStyleSheet(f"QPushButton#row {{ background:transparent; border:none; border-radius:8px; text-align:left;"
+                           f" min-height:{height}px; max-height:{height}px; padding:0; }}"
+                           f"QPushButton#row:hover {{ background:{k['hover']}; }}")
+        self._t = QTimer(self, singleShot=True, interval=350, timeout=lambda: self.hovered.emit(self))
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        self._t.start()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self._t.stop()
+        self.left.emit()
+
+
+class MailPreview(QFrame):
+    """메일 미리보기 창 (마우스를 올린 메일 왼쪽에 뜸): 보낸 사람 · 주소 · 시각 · 제목 · 본문."""
+
+    def __init__(self):
+        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setObjectName("mprev")
+        self.setFixedWidth(400)
+        k = pal()
+        self.setStyleSheet(f"QFrame#mprev {{ background:{k['card']}; border:1px solid {k['line2']}; border-radius:12px; }}"
+                           f"QLabel {{ background:transparent; color:{k['ink']}; }}")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(6)
+        self.who = QLabel()
+        self.who.setStyleSheet("font-size:9.5pt; font-weight:bold;")
+        v.addWidget(self.who)
+        self.meta = QLabel()
+        self.meta.setStyleSheet(f"font-size:8pt; color:{k['sub']};")
+        v.addWidget(self.meta)
+        self.subj = QLabel()
+        self.subj.setWordWrap(True)
+        self.subj.setStyleSheet(f"font-size:10pt; font-weight:bold; color:{k['ink']}; padding-top:4px;")
+        v.addWidget(self.subj)
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background:{k['line']};")
+        v.addWidget(line)
+        self.body = QLabel()
+        self.body.setWordWrap(True)
+        self.body.setTextFormat(Qt.PlainText)
+        self.body.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.body.setStyleSheet(f"font-size:8.8pt; color:{k['mut']};")
+        v.addWidget(self.body)
+        self.uid = ""
+
+    def show_mail(self, m, body: str | None, anchor: QWidget):
+        self.uid = m.uid
+        self.who.setText(m.sender + (f"  ·  {m.via}" if m.via else ""))
+        self.meta.setText(f"{m.addr}  ·  {time.strftime('%Y-%m-%d %H:%M', time.localtime(m.when))}")
+        self.subj.setText(m.subject)
+        self.set_body(body)
+        self.adjustSize()
+        g = anchor.mapToGlobal(anchor.rect().topLeft())
+        scr = anchor.screen().availableGeometry() if anchor.screen() else None
+        x = g.x() - self.width() - 10
+        y = g.y() - 10
+        if scr is not None:
+            if x < scr.left():
+                x = g.x() + anchor.width() + 10
+            y = max(scr.top() + 8, min(y, scr.bottom() - self.height() - 8))
+        self.move(x, y)
+        self.show()
+        self.raise_()
+
+    def set_body(self, body: str | None):
+        if body is None:
+            self.body.setText(T("본문을 불러오는 중…"))
+        else:
+            lines = body.splitlines()
+            txt = "\n".join(lines[:22])
+            if len(txt) > 1100:
+                txt = txt[:1100].rstrip() + " …"
+            elif len(lines) > 22:
+                txt += "\n…"
+            self.body.setText(txt)
+        self.adjustSize()
+
+
 class MailSection(Section):
     def __init__(self, page):
         super().__init__(page, "mail", "E-Mail")
         self.box = Mailbox()
         self.box.updated.connect(self.refresh)
+        self.box.body_ready.connect(self._body_ready)
+        self.preview = None
         self._timer = QTimer(self, interval=5 * 60 * 1000, timeout=self.box.fetch)
         self._timer.start()
         QTimer.singleShot(1500, self.box.fetch)
@@ -1331,6 +1429,10 @@ class MailSection(Section):
     def fill(self):
         k = pal()
         b = self.box
+        self._hide_preview()
+        if self.preview is not None:                # 테마가 바뀌었을 수 있으니 새로 만든다
+            self.preview.deleteLater()
+            self.preview = None
         if not b.connected():
             self.sub.setText("")
             self.body.addWidget(text(T("메일 계정을 연결하면 안 읽은 메일과 최근 메일을 여기서 봅니다. "
@@ -1347,13 +1449,35 @@ class MailSection(Section):
         menu = QMenu(mm)
         menu.addAction(T("웹메일 열기"), lambda: QDesktopServices.openUrl(QUrl(b.webmail)))
         menu.addAction(T("메일 쓰기"), lambda: QDesktopServices.openUrl(QUrl("mailto:")))
+        if b.is_gmail:
+            menu.addSeparator()
+            tabs_on = self.page.settings.value("mail/tabs", "1") != "0"
+            a = menu.addAction(T("Primary · 전체 탭 보기"), lambda: self._set_tabs(not tabs_on))
+            a.setCheckable(True)
+            a.setChecked(tabs_on)
         menu.addSeparator()
         menu.addAction(T("다른 계정으로 바꾸기"), self.connect_dialog)
         menu.addAction(T("연결 해제"), b.disconnect)
         mm.setMenu(menu)
         mm.setPopupMode(QToolButton.InstantPopup)
         self.tools.addWidget(mm)
-        self.body.addWidget(text(b.address, "sub"))
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        head.addWidget(text(b.address, "sub"), 1)
+        if b.is_gmail and self.page.settings.value("mail/tabs", "1") != "0":
+            for label, on in (("Primary", True), (T("전체"), False)):
+                c = QToolButton()
+                c.setText(label)
+                c.setCheckable(True)
+                c.setChecked(b.primary_only == on)
+                c.setCursor(Qt.PointingHandCursor)
+                c.setToolTip(T("Gmail 의 기본(Primary) 탭 메일만") if on else T("받은편지함 전체"))
+                c.setStyleSheet(f"QToolButton {{ border:1px solid {k['line']}; border-radius:9px; padding:2px 9px;"
+                                f" color:{k['sub']}; background:transparent; font-size:8pt; }}"
+                                f"QToolButton:checked {{ border-color:{ACCENT}; color:{ACCENT}; font-weight:bold; }}")
+                c.clicked.connect(lambda _=False, on=on: b.set_primary_only(on) if b.primary_only != on else None)
+                head.addWidget(c)
+        self.body.addLayout(head)
         if b.error:
             self.body.addWidget(text(b.error, "small", wrap=True))
         elif b.busy and not b.mails:
@@ -1361,11 +1485,10 @@ class MailSection(Section):
         elif not b.mails:
             self.body.addWidget(text(T("받은편지함이 비어 있습니다."), "sub"))
         for m in b.mails[:6]:
-            row = _row_button(42)
-            row.setToolTip(f"{m.sender}\n{m.subject}\n" + T("(누르면 웹메일 열기 · 오른쪽 버튼: 읽음 표시)"))
+            row = HoverRow(m, 50)
             v = QVBoxLayout(row)
-            v.setContentsMargins(8, 3, 8, 3)
-            v.setSpacing(0)
+            v.setContentsMargins(8, 6, 8, 6)
+            v.setSpacing(2)
             top = QHBoxLayout()
             top.setSpacing(6)
             if not m.seen:
@@ -1373,20 +1496,79 @@ class MailSection(Section):
                 dot.setFixedSize(7, 7)
                 dot.setStyleSheet(f"background:{ACCENT}; border-radius:3px;")
                 top.addWidget(dot)
-            s = QLabel(_short(m.sender, 22))
-            s.setStyleSheet(f"font-size:8.8pt; font-weight:{'bold' if not m.seen else 'normal'};")
+            s = ElideLabel(m.sender)
+            f = s.font()
+            f.setPointSizeF(8.8)
+            f.setBold(not m.seen)
+            s.setFont(f)
+            s.setFixedHeight(18)
             top.addWidget(s, 1)
-            top.addWidget(text(m.ago(), "sub"))
+            if m.via:
+                vl = QLabel(m.via)
+                vl.setFixedHeight(16)
+                vl.setStyleSheet(f"color:{k['sub']}; font-size:7.5pt; border:1px solid {k['line']}; border-radius:6px;"
+                                 " padding:0 5px;")
+                top.addWidget(vl)
+            tm = text(m.ago(), "sub")
+            tm.setFixedHeight(18)
+            top.addWidget(tm)
             v.addLayout(top)
-            subj = QLabel(_short(m.subject, 30))
-            subj.setStyleSheet(f"font-size:8.3pt; color:{k['mut']};")
-            v.addWidget(subj)
+            bot = QHBoxLayout()
+            bot.setSpacing(5)
+            tag, rest = m.tag
+            if tag and tag.lower() not in (m.sender.lower(), m.via.lower()):
+                tl = QLabel(_short(tag, 16))
+                tl.setFixedHeight(16)
+                tl.setStyleSheet(f"color:{ACCENT}; font-size:7.5pt; font-weight:bold; background:{k['card2']};"
+                                 " border-radius:5px; padding:0 4px;")
+                bot.addWidget(tl)
+            subj = ElideLabel(rest)
+            f = subj.font()
+            f.setPointSizeF(8.3)
+            subj.setFont(f)
+            subj.setStyleSheet(f"color:{k['mut']};")
+            subj.setFixedHeight(16)
+            bot.addWidget(subj, 1)
+            v.addLayout(bot)
             row.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(b.webmail)))
             row.setContextMenuPolicy(Qt.CustomContextMenu)
             row.customContextMenuRequested.connect(lambda pos, row=row, m=m: self._menu(row, m, pos))
+            row.hovered.connect(self._show_preview)
+            row.left.connect(self._hide_preview)
             self.body.addWidget(row)
 
+    def _set_tabs(self, on):
+        self.page.settings.setValue("mail/tabs", "1" if on else "0")
+        if not on and self.box.primary_only:
+            pass                                    # 탭을 숨겨도 고른 보기(Primary / 전체)는 그대로
+        self.refresh()
+
+    def _show_preview(self, row):
+        m = row.data
+        if self.preview is None:
+            self.preview = MailPreview()
+        self.preview.show_mail(m, self.box.bodies.get(m.uid), row)
+        self._anchor = row
+        self.box.load_body(m.uid)
+
+    def _hide_preview(self):
+        if self.preview is not None and self.preview.isVisible():
+            self.preview.hide()
+            self.preview.uid = ""
+
+    def _body_ready(self, uid):
+        p = self.preview
+        if p is not None and p.isVisible() and p.uid == uid:
+            p.set_body(self.box.bodies.get(uid))
+            try:
+                for m in self.box.mails:
+                    if m.uid == uid:
+                        p.show_mail(m, self.box.bodies.get(uid), self._anchor)
+            except RuntimeError:                    # 줄이 이미 다시 그려졌으면 그대로 둔다
+                pass
+
     def _menu(self, row, m, pos):
+        self._hide_preview()
         menu = QMenu(row)
         menu.addAction(T("웹메일에서 열기"), lambda: QDesktopServices.openUrl(QUrl(self.box.webmail)))
         a = menu.addAction(T("읽음으로 표시"), lambda: self.box.mark_seen(m.uid))

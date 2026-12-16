@@ -67,6 +67,58 @@ def _dpapi(data: bytes, encrypt: bool) -> bytes:
 
 
 # 메일 ----------------------------------------------------------------------
+# 보낸 곳 주소(도메인) → 알아보기 쉬운 이름 (이름만으로 구분이 안 될 때 옆에 붙임)
+BRANDS = {"github.com": "GitHub", "saramin.co.kr": "사람인", "rememberapp.co.kr": "리멤버", "remember.co.kr": "리멤버",
+          "google.com": "Google", "accounts.google.com": "Google", "jobkorea.co.kr": "잡코리아", "naver.com": "네이버",
+          "kakao.com": "카카오", "daum.net": "다음", "linkedin.com": "LinkedIn", "microsoft.com": "Microsoft",
+          "notion.so": "Notion", "slack.com": "Slack", "anthropic.com": "Anthropic", "wordpress.com": "WordPress",
+          "coupang.com": "쿠팡", "toss.im": "토스"}
+
+
+def brand(addr: str) -> str:
+    dom = addr.rsplit("@", 1)[-1].lower() if "@" in addr else ""
+    parts = dom.split(".")
+    for i in range(len(parts) - 1):
+        b = BRANDS.get(".".join(parts[i:]))
+        if b:
+            return b
+    if len(parts) >= 2:                      # mail.example.co.kr → Example
+        core = parts[-3] if parts[-2] in ("co", "or", "ac", "go", "ne", "com") and len(parts) >= 3 else parts[-2]
+        return core[:1].upper() + core[1:]
+    return ""
+
+
+def _html_text(h: str) -> str:
+    import html
+    import re
+    h = re.sub(r"(?is)<(script|style|head).*?</\1>", " ", h)
+    h = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</h\d>", "\n", h)
+    h = re.sub(r"<[^>]+>", " ", h)
+    return html.unescape(h)
+
+
+def body_text(msg) -> str:
+    """메일 본문을 읽기 좋은 글로 (text/plain 우선, 없으면 HTML 에서 글만)."""
+    import re
+    plain, htm = "", ""
+    for part in (msg.walk() if msg.is_multipart() else [msg]):
+        if part.get_content_maintype() == "multipart" or part.get_filename():
+            continue
+        try:
+            raw = part.get_payload(decode=True) or b""
+            txt = raw.decode(part.get_content_charset() or "utf-8", errors="replace")
+        except Exception:
+            continue
+        if part.get_content_type() == "text/plain" and not plain:
+            plain = txt
+        elif part.get_content_type() == "text/html" and not htm:
+            htm = txt
+    t = plain or _html_text(htm)
+    t = re.sub(r"[ \t\u00a0]+", " ", t)
+    t = re.sub(r"\n\s*\n+", "\n\n", t)
+    return t.strip()
+
+
 @dataclass
 class Mail:
     uid: str
@@ -74,6 +126,23 @@ class Mail:
     subject: str
     when: float
     seen: bool
+    addr: str = ""
+    primary: bool = True
+
+    @property
+    def via(self) -> str:
+        """이름 옆에 붙일 보낸 곳 (이름과 같으면 생략)."""
+        b = brand(self.addr)
+        return "" if not b or b.lower() in self.sender.lower() else b
+
+    @property
+    def tag(self) -> tuple[str, str]:
+        """제목 앞의 [owner/repo] 같은 묶음 표시를 떼어 (표시, 나머지 제목)."""
+        import re
+        m = re.match(r"\s*\[([^\]]{1,60})\]\s*(.*)", self.subject)
+        if not m:
+            return "", self.subject
+        return m.group(1).split("/")[-1], m.group(2) or self.subject
 
     def ago(self) -> str:
         d = time.time() - self.when
@@ -93,6 +162,7 @@ def _dec(v) -> str:
 
 class Mailbox(QObject):
     updated = Signal()
+    body_ready = Signal(str)                 # uid (본문을 받아 self.bodies 에 넣음)
 
     def __init__(self):
         super().__init__()
@@ -102,6 +172,8 @@ class Mailbox(QObject):
         self.error = ""
         self.busy = False
         self.checked = 0.0
+        self.bodies: dict[str, str] = {}
+        self._body_busy: set[str] = set()
 
     # 계정 -----------------------------------------------------------------
     @property
@@ -119,6 +191,20 @@ class Mailbox(QObject):
     @property
     def webmail(self) -> str:
         return self.st.value(KEY + "web", "") or PROVIDERS.get(self.provider, ("", ""))[1]
+
+    @property
+    def is_gmail(self) -> bool:
+        return "gmail" in self.host
+
+    @property
+    def primary_only(self) -> bool:
+        """Gmail 에서 '기본(Primary)' 탭 메일만 볼지 (기본 켬)."""
+        return self.is_gmail and self.st.value(KEY + "primary", "1") != "0"
+
+    def set_primary_only(self, on: bool):
+        self.st.setValue(KEY + "primary", "1" if on else "0")
+        self.mails, self.unread = [], 0
+        self.fetch()
 
     def connected(self) -> bool:
         return bool(self.address and self.st.value(KEY + "secret", ""))
@@ -172,10 +258,18 @@ class Mailbox(QObject):
             try:
                 m = self._login()
                 m.select("INBOX", readonly=True)
-                typ, d = m.uid("search", None, "UNSEEN")
-                unseen = set(d[0].split()) if typ == "OK" and d and d[0] else set()
-                typ, d = m.uid("search", None, "ALL")
+                prim_only = self.primary_only
+                if prim_only:                       # Gmail 의 '기본' 탭: X-GM-RAW 로 찾기
+                    crit = ("X-GM-RAW", '"category:primary"')
+                    typ, d = m.uid("search", None, *crit)
+                    if typ != "OK":
+                        prim_only, crit = False, ("ALL",)
+                else:
+                    crit = ("ALL",)
+                typ, d = m.uid("search", None, *crit) if not prim_only else (typ, d)
                 uids = d[0].split()[-limit:] if typ == "OK" and d and d[0] else []
+                typ, d = m.uid("search", None, "UNSEEN", *([] if crit == ("ALL",) else crit))
+                unseen = set(d[0].split()) if typ == "OK" and d and d[0] else set()
                 mails = []
                 if uids:
                     typ, data = m.uid("fetch", b",".join(uids),
@@ -192,7 +286,7 @@ class Mailbox(QObject):
                         except Exception:
                             when = time.time()
                         mails.append(Mail(uid, name or addr, _dec(msg.get("Subject")) or T("(제목 없음)"), when,
-                                          uid.encode() not in unseen))
+                                          uid.encode() not in unseen, addr))
                 m.logout()
                 mails.sort(key=lambda x: -x.when)
                 self.mails, self.unread, self.error = mails, len(unseen), ""
@@ -203,6 +297,28 @@ class Mailbox(QObject):
             self.busy = False
             self.checked = time.time()
             self.updated.emit()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def load_body(self, uid: str):
+        """미리보기 본문 받기 (읽음으로 바뀌지 않게 읽기 전용 + PEEK). 받으면 body_ready."""
+        if uid in self.bodies or uid in self._body_busy or not self.connected():
+            return
+        self._body_busy.add(uid)
+
+        def work():
+            try:
+                m = self._login()
+                m.select("INBOX", readonly=True)
+                typ, data = m.uid("fetch", uid, "(BODY.PEEK[])")
+                m.logout()
+                raw = next((p[1] for p in data if isinstance(p, tuple)), b"")
+                txt = body_text(email.message_from_bytes(raw)) if raw else ""
+                self.bodies[uid] = txt[:4000] or T("(본문 없음)")
+            except Exception as e:
+                self.bodies[uid] = T("본문을 불러오지 못했습니다: {e}", e=e)
+            self._body_busy.discard(uid)
+            self.body_ready.emit(uid)
 
         threading.Thread(target=work, daemon=True).start()
 
