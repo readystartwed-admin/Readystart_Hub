@@ -33,18 +33,19 @@ from .dashlang import T
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
 
-# 다크 모드: 밤하늘 같은 어두운 화면 + 밝은 분류 색 / 라이트 모드: 흰 바탕 + 진한 분류 색 (글자 대비를 위해)
+# 대시보드 카드와 같은 회색 바탕 (다크: #1e1e1e 카드 / 라이트: 흰 카드) — 세컨드 브레인만 다른 색으로 떠 보이지 않게.
+# 분류 색은 다크에서 밝은 색, 라이트에서 진한 색 (글자 대비를 위해)
 DARK_C = {
-    "bg1": "#0d1018", "bg2": "#05070b", "panel": "#10141c", "panel2": "#161b25", "line": "#232a36",
-    "line2": "#323b4a", "ink": "#eef1f6", "mut": "#9aa3b3", "sub": "#677085", "acc": "#6f9cf0",
-    "hover": "#1c2230", "sel": "#2a3346", "halo": "#ffffff", "shadow": "#000000", "tagbg": "#05070b",
+    "bg1": "#1e1e1e", "bg2": "#191919", "panel": "#262626", "panel2": "#2e2e2e", "line": "#333333",
+    "line2": "#404040", "ink": "#f2f2f2", "mut": "#a8a8a8", "sub": "#767676", "acc": "#6f9cf0",
+    "hover": "#2e2e2e", "sel": "#343a46", "halo": "#ffffff", "shadow": "#000000", "tagbg": "#191919",
     "root_fill": "#bcd3ff", "root_ring": "#eef4ff", "root_star": "#1d3f7a", "on_acc": "#06101f", "grid": "#ffffff",
 }
 LIGHT_C = {
-    "bg1": "#ffffff", "bg2": "#f6f8fb", "panel": "#ffffff", "panel2": "#f3f5f9", "line": "#e3e7ee",
-    "line2": "#cbd2dd", "ink": "#121826", "mut": "#4b5565", "sub": "#7a8394", "acc": "#2b5ea7",
-    "hover": "#eef2f8", "sel": "#dfe8f7", "halo": "#121826", "shadow": "#ffffff", "tagbg": "#ffffff",
-    "root_fill": "#2b5ea7", "root_ring": "#ffffff", "root_star": "#ffffff", "on_acc": "#ffffff", "grid": "#1f2a44",
+    "bg1": "#ffffff", "bg2": "#f7f7f7", "panel": "#ffffff", "panel2": "#f5f5f5", "line": "#e6e6e6",
+    "line2": "#d2d2d2", "ink": "#161616", "mut": "#525252", "sub": "#808080", "acc": "#2b5ea7",
+    "hover": "#f0f0f0", "sel": "#e1e8f5", "halo": "#161616", "shadow": "#ffffff", "tagbg": "#ffffff",
+    "root_fill": "#2b5ea7", "root_ring": "#ffffff", "root_star": "#ffffff", "on_acc": "#ffffff", "grid": "#2a2a2a",
 }
 C = dict(DARK_C)
 # 라이트 모드의 분류 색: 같은 순서의 진한 색
