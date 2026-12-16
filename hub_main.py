@@ -10,6 +10,7 @@ from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from hub.version import VERSION
+from hub.dashlang import T
 
 
 class HubApp:
@@ -50,7 +51,7 @@ class HubApp:
     def _loaded(self, err):
         if err is not None:
             self.splash.close()
-            QMessageBox.critical(None, "Readystart Hub", f"Readystart Hub 를 시작하지 못했습니다.\n\n{err}")
+            QMessageBox.critical(None, "Readystart Hub", T("Readystart Hub 를 시작하지 못했습니다.") + f"\n\n{err}")
             self.qapp.exit(1)
             return
         from app.products import HUB
@@ -60,7 +61,7 @@ class HubApp:
         rel = self.model.hub_update()
         if rel:                                 # 로그인 전에도 바로 업데이트할 수 있게
             from app.ui.updater import UpdateDialog
-            self.login.offer_update(f"새 버전 v{rel.version} 으로 업데이트",
+            self.login.offer_update(T("새 버전 v{v} 으로 업데이트", v=rel.version),
                                     lambda: UpdateDialog(rel, VERSION, self.login).exec())
         if self.resumed:
             self._on_login(self.resumed)
@@ -78,7 +79,7 @@ class HubApp:
 
     def _on_logout(self):
         self.accounts.logout()
-        self.login.reset("로그아웃되었습니다.")
+        self.login.reset(T("로그아웃되었습니다."))
         self.login.show()
         self.win.deleteLater()
         self.win = None
@@ -128,6 +129,10 @@ def main():
         from hub.office import smoke_hub
         i = sys.argv.index("--office-smoke-hub")
         sys.exit(smoke_hub(sys.argv[i + 1] if i + 1 < len(sys.argv) else "office_smoke_hub.png"))
+    if "--library-smoke" in sys.argv:           # CI 확인용: 라이브러리 미리보기 (DWG · STEP 3D · Windows 썸네일)
+        from hub.libpanel import smoke as lib_smoke
+        i = sys.argv.index("--library-smoke")
+        sys.exit(lib_smoke(sys.argv[i + 1], sys.argv[i + 2] if i + 2 < len(sys.argv) else "library_smoke.png"))
     if "--office-smoke" in sys.argv:            # CI 확인용: 설계사무소 화면만 띄워 보고 종료
         from hub.office import smoke
         i = sys.argv.index("--office-smoke")

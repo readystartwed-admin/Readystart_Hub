@@ -149,7 +149,8 @@ INFO = {
 def desc_of(p) -> str:
     """앱 한 줄 설명 (사용자 문구가 있으면 그것, 없으면 app/products.py 설명)."""
     i = INFO.get(p.id)
-    return i.short if i and i.short else p.desc
+    from .dashlang import T
+    return T(i.short) if i and i.short else T(p.desc)
 
 
 # 가로 배너 그림 (사용자 작품 W_Design_02/04/05/06, 1200 x 350). 넓은 영역에는 세로 그림 대신 이것을 쓴다.

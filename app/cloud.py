@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 
 from .fx import _ssl_context
+from hub.dashlang import T
 
 
 class CloudError(Exception):
@@ -59,18 +60,18 @@ class Supabase:
         except urllib.error.HTTPError as e:
             raise CloudError(self._err_text(e.read()), e.code) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise CloudError("온라인 회원 서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.", offline=True) from e
+            raise CloudError(T("온라인 회원 서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요."), offline=True) from e
 
     @staticmethod
     def _err_text(raw: bytes) -> str:
         try:
             j = json.loads(raw)
         except Exception:
-            return raw.decode("utf-8", "replace")[:200] or "서버 오류"
+            return raw.decode("utf-8", "replace")[:200] or T("서버 오류")
         msg = j.get("msg") or j.get("message") or j.get("error_description") or j.get("error") or str(j)
         if "duplicate key" in msg or "Database error saving new user" in msg:
-            return "이미 사용 중인 아이디입니다."
-        return _MESSAGES.get(msg, msg)
+            return T("이미 사용 중인 아이디입니다.")
+        return T(_MESSAGES.get(msg, msg))
 
     def _ensure_fresh(self):
         if self.refresh_token and time.time() > self.expires_at - 60:
@@ -115,7 +116,7 @@ class Supabase:
         j = self._req("POST", "/auth/v1/signup", {"email": email, "password": password, "data": meta}, auth=False)
         uid = (j.get("user") or j).get("id")
         if not uid:
-            raise CloudError("가입에 실패했습니다.")
+            raise CloudError(T("가입에 실패했습니다."))
         return uid
 
     def update_password(self, password: str):

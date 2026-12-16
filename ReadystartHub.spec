@@ -24,8 +24,9 @@ a = Analysis(
            ('assets/banner_01.jpg', 'assets'), ('assets/banner_04.jpg', 'assets'), ('assets/banner_05.jpg', 'assets'),
            ('assets/banner_06.jpg', 'assets'),
            ('office', 'office')],   # 3D 설계사무소 (hub/office.py)
-    hiddenimports=['truststore'] + (['PySide6.QtWebView'] if sys.platform.startswith('win') else []),
-    excludes=([] if sys.platform.startswith('win') else ['PySide6.QtWebView']) + ['tkinter', 'numpy', 'openpyxl', 'PIL', 'pypdfium2', 'PySide6.QtWebEngineCore',
+    hiddenimports=['truststore', 'pypdfium2', 'pypdfium2_raw'] +   # pypdfium2: 세컨드 브레인 PDF 미리보기
+                   (['PySide6.QtWebView'] if sys.platform.startswith('win') else []),
+    excludes=([] if sys.platform.startswith('win') else ['PySide6.QtWebView']) + ['tkinter', 'numpy', 'openpyxl', 'PIL', 'PySide6.QtWebEngineCore',
               'PySide6.QtWebEngineWidgets', 'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.Qt3DCore',
               'PySide6.QtMultimedia', 'PySide6.QtPdf', 'PySide6.QtCharts', 'PySide6.QtDataVisualization'],
     noarchive=False,

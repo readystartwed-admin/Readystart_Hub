@@ -16,6 +16,7 @@ from app.ui.brand import asset
 from app.ui.spectrum import AppTile, art, paint_cover
 
 from .catalog import INFO
+from .dashlang import T, en as is_en
 
 
 class MovingArt:
@@ -323,14 +324,14 @@ class BannerCard(QFrame):
         left = QVBoxLayout()
         left.setSpacing(10)
         left.addWidget(AppTile(product, 22))
-        t = QLabel(title)
+        t = QLabel(T(title))
         t.setWordWrap(True)
         t.setStyleSheet("color:white;background:transparent;font-size:10.5pt;font-weight:bold;")
         left.addWidget(t)
         left.addStretch(1)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.btn = pill(button, "primary")
+        self.btn = pill(T(button), "primary")
         self.btn.clicked.connect(self.clicked.emit)
         row.addWidget(self.btn)
         left.addLayout(row)
@@ -392,7 +393,7 @@ class AppCard(Card):
         nc = QVBoxLayout()
         nc.setSpacing(1)
         nc.addWidget(name)
-        if info and info.ko:
+        if info and info.ko and not is_en():              # 영어로 볼 때는 영문 분류 한 줄만
             ko = QLabel(info.ko)
             ko.setWordWrap(True)
             ko.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:9pt;")
@@ -418,7 +419,7 @@ class AppCard(Card):
         # 호환 운영체제 (Windows · Mac) + 설치 여부
         self.oses = model.os_list(p) if hasattr(model, "os_list") else []
         self.compat = QLabel()
-        self.compat.setToolTip(" · ".join(self.oses) + " 데스크톱에서 사용할 수 있습니다." if self.oses else "")
+        self.compat.setToolTip(T("{os} 데스크톱에서 사용할 수 있습니다.", os=" · ".join(self.oses)) if self.oses else "")
         v.addWidget(self.compat)
         st = QHBoxLayout()
         st.setSpacing(6)
@@ -430,7 +431,7 @@ class AppCard(Card):
         self.status_row.setLayout(st)
         st.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.status_row)
-        self.desc = QLabel(info.short if info and info.short else p.desc)
+        self.desc = QLabel(T(info.short) if info and info.short else T(p.desc))
         self.desc.setWordWrap(True)
         self.desc.setStyleSheet(f"color:{theme.t('ink')};background:transparent;font-size:9pt;")
         v.addWidget(self.desc)
@@ -441,13 +442,13 @@ class AppCard(Card):
             self.anim.setFixedHeight(120)
             self.anim.hide()
             v.addWidget(self.anim)
-        self.detail = Link("제품 세부 정보 보기")
+        self.detail = Link(T("제품 세부 정보 보기"))
         self.detail.clicked.connect(lambda: self.action.emit(p.id, "detail"))
         v.addWidget(self.detail, 0, Qt.AlignLeft)
         v.addStretch(1)
         bot = QHBoxLayout()
         bot.addStretch(1)
-        self.btn = pill("설치")
+        self.btn = pill(T("설치"))
         self.btn.clicked.connect(lambda: self.btn.property("act") and self.action.emit(p.id, self.btn.property("act")))
         bot.addWidget(self.btn)
         v.addLayout(bot)
@@ -466,36 +467,36 @@ class AppCard(Card):
         req = m.requested(p.id) if not allowed else None
         if not allowed and st != "busy":
             if req:
-                status, color = "승인 요청됨 · 관리자 확인 중", k["acc"]
-                text_, act = "요청됨", ""
+                status, color = T("승인 요청됨 · 관리자 확인 중"), k["acc"]
+                text_, act = T("요청됨"), ""
             elif req is False:
-                status, color = "관리자 승인 필요", k["neg"]
-                text_, act = "승인 요청", "request"
+                status, color = T("관리자 승인 필요"), k["neg"]
+                text_, act = T("승인 요청"), "request"
             else:
-                status, color = "관리자 승인 필요", k["neg"]
-                text_, act = "승인 필요", ""
+                status, color = T("관리자 승인 필요"), k["neg"]
+                text_, act = T("승인 필요"), ""
         elif st == "busy":
             status, color, spin = job.label(), k["ink"], True
-            text_, act = ("취소", "cancel") if job.can_cancel() else (f"{job.verb} 중", "")
+            text_, act = (T("취소"), "cancel") if job.can_cancel() else (T(job.verb + " 중"), "")
         elif st == "update":
-            status, color = f"업데이트 사용 가능 · v{rel.version}", k["acc"]
-            text_, act, kind = "업데이트", "update", "primary"
+            status, color = T("업데이트 사용 가능 · v{v}", v=rel.version), k["acc"]
+            text_, act, kind = T("업데이트"), "update", "primary"
         elif st == "installed":
-            text_, act = "열기", "open"
+            text_, act = T("열기"), "open"
         elif st == "none":
-            text_, act = "설치", "install"
+            text_, act = T("설치"), "install"
         elif st == "nomac":
-            status = "Mac 버전 준비 중"
-            text_, act = "준비 중", ""
+            status = T("Mac 버전 준비 중")
+            text_, act = T("준비 중"), ""
         else:
-            status = "서버에 연결할 수 없음"
-            text_, act = "설치", ""
+            status = T("서버에 연결할 수 없음")
+            text_, act = T("설치"), ""
         os_txt = " · ".join(self.oses)
         if inst:
-            inst_txt = f"설치됨 · v{inst['version']}"
+            inst_txt = T("설치됨 · v{v}", v=inst["version"])
             icol = k["ok"]
         else:
-            inst_txt, icol = "설치 안 됨", k["sub"]
+            inst_txt, icol = T("설치 안 됨"), k["sub"]
         self.compat.setText(f"<span style='color:{k['sub']}'>{os_txt}</span>"
                             + (f"<span style='color:{k['line2']}'>  |  </span>" if os_txt else "")
                             + f"<span style='color:{icol}'>{inst_txt}</span>")
@@ -515,17 +516,17 @@ class AppCard(Card):
         repolish(self.btn)
         self.menu.clear()
         if inst and allowed:
-            self.menu.addAction("열기", lambda: self.action.emit(p.id, "open"))
+            self.menu.addAction(T("열기"), lambda: self.action.emit(p.id, "open"))
             if st == "update":
-                self.menu.addAction("업데이트", lambda: self.action.emit(p.id, "update"))
+                self.menu.addAction(T("업데이트"), lambda: self.action.emit(p.id, "update"))
         if req is False:
-            self.menu.addAction("승인 요청", lambda: self.action.emit(p.id, "request"))
-        self.menu.addAction("제품 세부 정보 보기", lambda: self.action.emit(p.id, "detail"))
+            self.menu.addAction(T("승인 요청"), lambda: self.action.emit(p.id, "request"))
+        self.menu.addAction(T("제품 세부 정보 보기"), lambda: self.action.emit(p.id, "detail"))
         if rel:
-            self.menu.addAction("새로운 기능 보기", lambda: self.action.emit(p.id, "notes"))
+            self.menu.addAction(T("새로운 기능 보기"), lambda: self.action.emit(p.id, "notes"))
         if inst and st != "busy":
             self.menu.addSeparator()
-            self.menu.addAction("제거…", lambda: self.action.emit(p.id, "remove"))
+            self.menu.addAction(T("제거…"), lambda: self.action.emit(p.id, "remove"))
 
 
 class SoonCard(QFrame):
@@ -542,7 +543,7 @@ class SoonCard(QFrame):
         ic.setPixmap(icons.pixmap("apps", k["sub"], 30))
         ic.setAlignment(Qt.AlignCenter)
         v.addWidget(ic)
-        l = QLabel("새 앱이 출시되면 여기에 표시됩니다")
+        l = QLabel(T("새 앱이 출시되면 여기에 표시됩니다"))
         l.setAlignment(Qt.AlignCenter)
         v.addWidget(l)
         v.addStretch(1)

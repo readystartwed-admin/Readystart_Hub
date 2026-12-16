@@ -12,6 +12,7 @@ from PySide6.QtCore import QSettings
 from . import session
 from .auth import AuthError, User, check_password, check_username
 from .cloud import CloudError, Supabase
+from hub.dashlang import T
 
 EMAIL_DOMAIN = "users.nexus-app.com"   # 아이디 → 로그인용 이메일 (실제 메일은 보내지 않음)
 OFFLINE_DAYS = 7                       # 인터넷이 끊겼을 때 마지막 로그인 정보로 들어갈 수 있는 기간
@@ -89,7 +90,7 @@ class OnlineAccounts:
         check_username(username)
         check_password(password)
         if self._wrap(self.sb.rpc, "username_taken", p_username=username):
-            raise AuthError("이미 사용 중인 아이디입니다.")
+            raise AuthError(T("이미 사용 중인 아이디입니다."))
         meta = {"username": username, "name": name.strip()}
         if profile:     # 휴대폰 번호 · 생년월일 · 부서 (본인과 관리자만 볼 수 있음)
             meta.update({"phone": profile["phone"], "birth_date": profile["birth"], "dept": profile["dept"]})
@@ -104,7 +105,7 @@ class OnlineAccounts:
 
     def create_first_admin(self, username, password, name="", profile: dict | None = None) -> User:
         if self.count():
-            raise AuthError("이미 계정이 있습니다. 로그인해 주세요.")
+            raise AuthError(T("이미 계정이 있습니다. 로그인해 주세요."))
         self.create(username, password, name, profile=profile)
         return self.login(username, password)    # 첫 계정은 서버에서 관리자로 지정됨
 
@@ -119,11 +120,11 @@ class OnlineAccounts:
         u = self.get(self.sb.user_id)
         if not u:
             self.sb.sign_out()
-            raise AuthError("회원 정보가 없습니다. 관리자에게 문의하세요.")
+            raise AuthError(T("회원 정보가 없습니다. 관리자에게 문의하세요."))
         if u.status != "active":
             self.sb.sign_out()
-            raise AuthError("관리자 승인 대기 중인 계정입니다.\n승인 후 로그인할 수 있습니다."
-                            if u.status == "pending" else "사용이 정지된 계정입니다. 관리자에게 문의하세요.")
+            raise AuthError(T("관리자 승인 대기 중인 계정입니다.\n승인 후 로그인할 수 있습니다.")
+                            if u.status == "pending" else T("사용이 정지된 계정입니다. 관리자에게 문의하세요."))
         self._check_app(u)
         try:
             self.sb.rpc("touch_login")
@@ -237,7 +238,7 @@ class OnlineAccounts:
             from .products import by_id
             p = by_id(self.app_id)
             name = p.name if p else self.app_id
-            raise AuthError(f"{name} 사용 승인이 필요합니다.\n관리자에게 {name} 사용 권한을 요청해 주세요.")
+            raise AuthError(T("{name} 사용 승인이 필요합니다.\n관리자에게 {name} 사용 권한을 요청해 주세요.", name=name))
 
     # 앱별 사용 권한 (관리자) -----------------------------------------------------------
     def grants(self) -> dict | None:
@@ -319,7 +320,7 @@ class OnlineAccounts:
         try:
             self.sb.sign_in(_email(user.username), old)
         except CloudError as e:
-            raise AuthError("현재 비밀번호가 올바르지 않습니다." if not e.offline else str(e)) from None
+            raise AuthError(T("현재 비밀번호가 올바르지 않습니다.") if not e.offline else str(e)) from None
         self._wrap(self.sb.update_password, new)
         self._remember(user, new)
 

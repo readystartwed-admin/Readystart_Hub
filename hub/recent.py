@@ -5,6 +5,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass
+from .dashlang import T
 
 KINDS = {   # 확장자 → (분류, 배지 글자, 배지 색)
     ".xlsx": ("엑셀", "XLS", "#1d7a45"), ".xls": ("엑셀", "XLS", "#1d7a45"), ".xlsm": ("엑셀", "XLS", "#1d7a45"),
@@ -29,11 +30,11 @@ class RecentFile:
     def when(self) -> str:
         d = time.time() - self.mtime
         if d < 3600:
-            return f"{max(1, int(d // 60))}분 전"
+            return T("{n}분 전", n=max(1, int(d // 60)))
         if d < 86400:
-            return f"{int(d // 3600)}시간 전"
+            return T("{n}시간 전", n=int(d // 3600))
         if d < 86400 * 7:
-            return f"{int(d // 86400)}일 전"
+            return T("{n}일 전", n=int(d // 86400))
         return time.strftime("%Y-%m-%d", time.localtime(self.mtime))
 
 

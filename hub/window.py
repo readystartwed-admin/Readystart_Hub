@@ -28,7 +28,9 @@ from app.ui.spectrum import AppTile, Avatar, IconButton, NavRail
 
 from . import style
 from .apps import AppsPage, DetailPage, _scroll
+from . import dashlang
 from .dashboard import DashboardPage
+from .dashlang import T
 from .home import HomePage
 from .jobs import Job
 from .popups import HelpPanel, SearchPopup
@@ -90,6 +92,14 @@ class Model:
 
 
 PAGES = ["home", "apps", "dashboard", "updates", "settings", "members", "detail"]
+# 왼쪽 메뉴 이름이 다른 곳의 같은 한국어 낱말과 영어가 다를 때 (업데이트 단추 = Update, 메뉴 = Updates)
+RAIL_EN = {"업데이트": "Updates", "회원": "Members"}
+
+
+def rail_t(ko: str) -> str:
+    return RAIL_EN.get(ko) or T(ko) if dashlang.en() else ko
+
+
 RAIL = {"home": 0, "apps": 1, "updates": 2, "settings": 3, "members": 4, "detail": 1}   # dashboard 는 따로 (아래)
 
 
@@ -142,7 +152,7 @@ class HubWindow(QMainWindow):
         bl.setContentsMargins(18, 8, 12, 8)
         self.banner_lbl = QLabel()
         bl.addWidget(self.banner_lbl, 1)
-        self.banner_btn = pill("지금 업데이트", "white")
+        self.banner_btn = pill(T("지금 업데이트"), "white")
         self.banner_btn.clicked.connect(self.update_hub)
         bl.addWidget(self.banner_btn)
         self.banner.hide()
@@ -152,21 +162,25 @@ class HubWindow(QMainWindow):
         body.setSpacing(0)
         self.rail = HubRail(72)
         self.rail.setObjectName("hubrail")
-        self.rail.add("home", "홈")
-        self.rail.add("apps", "앱")
-        self.upd_btn = self.rail.add("update", "업데이트")
-        self.rail.add("gear", "설정", bottom=True)
+        self._rail_ko = []                       # (버튼, 한국어 이름): 언어를 바꾸면 이름을 다시 씀
+        self._rail_ko.append((self.rail.add("home", rail_t("홈")), "홈"))
+        self._rail_ko.append((self.rail.add("apps", rail_t("앱")), "앱"))
+        self.upd_btn = self.rail.add("update", rail_t("업데이트"))
+        self._rail_ko.append((self.upd_btn, "업데이트"))
+        self._rail_ko.append((self.rail.add("gear", rail_t("설정"), bottom=True), "설정"))
         self.members = None
         self.office_btn = None
         if getattr(user, "is_admin", False):    # 관리자: 회원 승인 · 앱별 사용 권한
             from app.ui.members import MembersTab
             self.members = MembersTab(accounts, user)
-            self.members_btn = self.rail.add("people", "회원", bottom=True)
+            self.members_btn = self.rail.add("people", rail_t("회원"), bottom=True)
+            self._rail_ko.append((self.members_btn, "회원"))
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
         # 업데이트 바로 아래. 버튼 번호(RAIL)가 바뀌지 않게 맨 나중에 추가한다 (위쪽 버튼은 추가한 순서대로 쌓임).
-        self.office_btn = self.rail.add("building", "READY START")
+        self.office_btn = self.rail.add("building", rail_t("레디\n스타트"))   # 두 줄로 써서 좁은 메뉴에서도 글자가 다 보이게
         # 대시보드: 버튼 번호가 바뀌지 않게 맨 나중에 추가하고, 보이는 자리만 '앱' 바로 아래로 옮긴다
-        self.dash_btn = self.rail.add("dashboard", "대시보드")
+        self.dash_btn = self.rail.add("dashboard", rail_t("대시보드"))
+        self._rail_ko += [(self.office_btn, "레디\n스타트"), (self.dash_btn, "대시보드")]
         self.rail.lay.removeWidget(self.dash_btn)
         self.rail.lay.insertWidget(2, self.dash_btn)
         from .office import log_exc, make_page
@@ -177,10 +191,10 @@ class HubWindow(QMainWindow):
             self.office = None
         if self.office is None:
             self.office_btn.setCheckable(False)
-            self.office_btn.setToolTip("READY START 사옥 3D 를 별도 창으로 엽니다")
+            self.office_btn.setToolTip(T("READY START 사옥 3D 를 별도 창으로 엽니다"))
             self.office_btn.clicked.connect(self.open_office)
         else:
-            self.office_btn.setToolTip("READY START 사옥 3D")
+            self.office_btn.setToolTip(T("READY START 사옥 3D"))
         self.rail.red = self.office_btn
         self.rail.restyle()
         body.addWidget(self.rail)
@@ -240,21 +254,13 @@ class HubWindow(QMainWindow):
         h = QHBoxLayout(top)
         h.setContentsMargins(16, 0, 18, 0)
         h.setSpacing(6)
-        self.b_menu = IconButton("menu", "메뉴")
-        mm = QMenu(self)
-        mm.addAction("업데이트 확인", self.check_updates)
-        mm.addAction("다운로드 폴더 열기", self.open_downloads)
-        mm.addAction("라이트 / 다크 모드", self.toggle_theme)
-        mm.addAction("시작 안내 다시 보기", self.start_tour)
-        mm.addSeparator()
-        mm.addAction("Readystart Hub 정보", self.about)
-        mm.addAction("종료", self.close)
-        self.b_menu.setMenu(mm)
+        self.b_menu = IconButton("menu", T("메뉴"))
+        self.b_menu.setMenu(self._make_menu())
         self.b_menu.setPopupMode(QToolButton.InstantPopup)
         h.addWidget(self.b_menu)
         h.addStretch(1)
         self.search = QLineEdit(objectName="search")
-        self.search.setPlaceholderText("Readystart Hub 검색")
+        self.search.setPlaceholderText(T("Readystart Hub 검색"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(480)
         self.search.setFocusPolicy(Qt.ClickFocus)
@@ -264,9 +270,9 @@ class HubWindow(QMainWindow):
         self.search.installEventFilter(self)
         h.addWidget(self.search)
         h.addStretch(1)
-        self.b_help = IconButton("help", "도움말")
+        self.b_help = IconButton("help", T("도움말"))
         self.b_help.clicked.connect(lambda: self.show_help())
-        self.b_bell = IconButton("bell", "알림 · 업데이트")
+        self.b_bell = IconButton("bell", T("알림 · 업데이트"))
         self.b_bell.clicked.connect(lambda: self.go("updates"))
         for b in (self.b_help, self.b_bell):
             h.addWidget(b)
@@ -276,6 +282,50 @@ class HubWindow(QMainWindow):
         h.addWidget(self.avatar)
         self.top = top
         return top
+
+    def _make_menu(self):
+        mm = QMenu(self)
+        mm.addAction(T("업데이트 확인"), self.check_updates)
+        mm.addAction(T("다운로드 폴더 열기"), self.open_downloads)
+        mm.addAction(T("라이트 / 다크 모드"), self.toggle_theme)
+        mm.addAction(T("시작 안내 다시 보기"), self.start_tour)
+        mm.addSeparator()
+        mm.addAction(T("Readystart Hub 정보"), self.about)
+        mm.addAction(T("종료"), self.close)
+        return mm
+
+    def retranslate(self):
+        """언어를 바꾸면 머리글 · 왼쪽 메뉴 글자를 새 언어로 쓰고 모든 화면을 다시 그린다."""
+        for b, ko in self._rail_ko:
+            b.setText(rail_t(ko))
+        self.office_btn.setToolTip(T("READY START 사옥 3D") if self.office is not None
+                                   else T("READY START 사옥 3D 를 별도 창으로 엽니다"))
+        old = self.b_menu.menu()
+        self.b_menu.setMenu(self._make_menu())
+        if old is not None:
+            old.deleteLater()
+        self.b_menu.setToolTip(T("메뉴"))
+        self.search.setPlaceholderText(T("Readystart Hub 검색"))
+        self.b_help.setToolTip(T("도움말"))
+        self.b_bell.setToolTip(T("알림 · 업데이트"))
+        self.banner_btn.setText(T("지금 업데이트"))
+        self.search_pop.hide()
+        if self.members is not None:            # 회원 관리 탭은 새 언어로 새로 만든다
+            from app.ui.members import MembersTab
+            old_m = self.members
+            self.members = MembersTab(self.accounts, self.user)
+            self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
+            i = self.stack.indexOf(old_m)
+            self.stack.insertWidget(i, self.members)
+            self.pages["members"] = self.members
+            if self.stack.currentWidget() is old_m:
+                self.stack.setCurrentWidget(self.members)
+                self.members.refresh()
+            self.stack.removeWidget(old_m)
+            old_m.deleteLater()
+        if self.office is not None and hasattr(self.office, "set_lang"):
+            self.office.set_lang(dashlang.lang())
+        self.rebuild()
 
     def eventFilter(self, obj, ev):
         from PySide6.QtCore import QEvent
@@ -319,7 +369,7 @@ class HubWindow(QMainWindow):
         hub_rel = self.model.hub_update()
         self.banner.setVisible(bool(hub_rel))
         if hub_rel:
-            self.banner_lbl.setText(f"새 버전의 Readystart Hub (v{hub_rel.version})를 사용할 수 있습니다.")
+            self.banner_lbl.setText(T("새 버전의 Readystart Hub (v{v})를 사용할 수 있습니다.", v=hub_rel.version))
         self.home.refresh()
         self.apps.refresh()
         self.dash.refresh()
@@ -389,13 +439,13 @@ class HubWindow(QMainWindow):
         v = self.upd_v
         clear(v)
         head = QHBoxLayout()
-        head.addWidget(text("업데이트 관리", "h1"))
+        head.addWidget(text(T("업데이트 관리"), "h1"))
         head.addStretch(1)
-        chk = pill("업데이트 확인", "outline", small=False)
+        chk = pill(T("업데이트 확인"), "outline", small=False)
         chk.clicked.connect(self.check_updates)
         head.addWidget(chk)
         ups = self.model.updatable()
-        allb = pill("모두 업데이트", "primary", small=False)
+        allb = pill(T("모두 업데이트"), "primary", small=False)
         allb.setEnabled(bool(ups))
         allb.clicked.connect(self.update_all)
         head.addWidget(allb)
@@ -409,16 +459,16 @@ class HubWindow(QMainWindow):
             ic.setPixmap(icons.pixmap("check_circle", k["ok"], 56))
             ic.setAlignment(Qt.AlignCenter)
             v.addWidget(ic)
-            l1 = text("모든 앱이 최신 상태입니다", "h2")
+            l1 = text(T("모든 앱이 최신 상태입니다"), "h2")
             l1.setAlignment(Qt.AlignCenter)
             v.addWidget(l1)
-            l2 = text("새 버전이 나오면 여기와 알림 아이콘에 표시됩니다.", "p")
+            l2 = text(T("새 버전이 나오면 여기와 알림 아이콘에 표시됩니다."), "p")
             l2.setAlignment(Qt.AlignCenter)
             v.addWidget(l2)
             v.addStretch(2)
             return
         if ups:
-            v.addWidget(text(f"{len(ups)}개 앱의 새 버전을 사용할 수 있습니다.", "p"))
+            v.addWidget(text(T("{n}개 앱의 새 버전을 사용할 수 있습니다.", n=len(ups)), "p"))
         for p in ups:
             rel, inst = self.model.latest[p.id], self.model.installed[p.id]
             v.addWidget(self._update_card(p, inst["version"], rel, lambda pid=p.id: self.do(pid, "update")))
@@ -439,7 +489,7 @@ class HubWindow(QMainWindow):
         lab.setWordWrap(True)
         cl.addWidget(lab, 1)
         job = self.model.jobs.get(p.id)
-        b = pill(job.label() if job else "업데이트", "primary")
+        b = pill(job.label() if job else T("업데이트"), "primary")
         b.setEnabled(not job)
         b.clicked.connect(fn)
         cl.addWidget(b, 0, Qt.AlignTop)
@@ -448,9 +498,10 @@ class HubWindow(QMainWindow):
     def _fill_settings(self):
         v = self.set_v
         clear(v)
-        v.addWidget(text("설정", "h1"))
+        v.addWidget(text(T("설정"), "h1"))
         v.addSpacing(6)
-        for title, build in (("모양", self._set_look), ("Readystart Hub", self._set_hub), ("계정", self._set_acct)):
+        for title, build in ((T("모양"), self._set_look), (T("언어"), self._set_lang), ("Readystart Hub", self._set_hub),
+                             (T("계정"), self._set_acct)):
             c = Card("card", 14, True)
             cl = QVBoxLayout(c)
             cl.setContentsMargins(22, 18, 22, 18)
@@ -463,38 +514,56 @@ class HubWindow(QMainWindow):
     def _set_look(self, cl):
         from .widgets import chip
         row = QHBoxLayout()
-        for label, dark in (("라이트", False), ("다크", True)):
+        for label, dark in ((T("라이트"), False), (T("다크"), True)):
             b = chip(label, theme.dark_mode == dark, "moon" if dark else "sun")
             b.clicked.connect(lambda _=False, d=dark: self.set_dark(d))
             row.addWidget(b)
         row.addStretch(1)
         cl.addLayout(row)
-        b = pill("시작 안내 다시 보기", "outline")
+        b = pill(T("시작 안내 다시 보기"), "outline")
         b.clicked.connect(self.start_tour)
         cl.addWidget(b, 0, Qt.AlignLeft)
 
+    def _set_lang(self, cl):
+        """환경 설정 · 대시보드 언어 (한국어 / English). 고른 언어는 기억한다."""
+        from .widgets import chip
+        row = QHBoxLayout()
+        for label, code in (("한국어", "ko"), ("English", "en")):
+            b = chip(label, dashlang.lang() == code)
+            b.clicked.connect(lambda _=False, c=code: self.set_language(c))
+            row.addWidget(b)
+        row.addStretch(1)
+        cl.addLayout(row)
+        cl.addWidget(text(T("Readystart Hub 의 모든 화면에 적용됩니다."), "sub"))
+
+    def set_language(self, code):
+        if code != dashlang.lang():
+            self.dash.set_lang(code)           # 언어를 저장하고 대시보드를 새로 만든다 (→ retranslate 로 Hub 전체)
+        else:
+            self._fill_settings()
+
     def _set_hub(self, cl):
         rel = self.model.hub_update()
-        cl.addWidget(text(f"버전 v{VERSION}" + (f"   ·   새 버전 v{rel.version} 사용 가능" if rel else "   ·   최신 버전"),
-                          "p"))
+        cl.addWidget(text(T("버전 v{v}", v=VERSION) + ("   ·   " + T("새 버전 v{v} 사용 가능", v=rel.version) if rel
+                                                       else "   ·   " + T("최신 버전")), "p"))
         row = QHBoxLayout()
-        b = pill("Hub 업데이트" if rel else "업데이트 확인", "primary" if rel else "outline")
+        b = pill(T("Hub 업데이트") if rel else T("업데이트 확인"), "primary" if rel else "outline")
         b.clicked.connect(self.update_hub if rel else self.check_updates)
         row.addWidget(b)
-        b2 = pill("다운로드 폴더 열기", "outline")
+        b2 = pill(T("다운로드 폴더 열기"), "outline")
         b2.clicked.connect(self.open_downloads)
         row.addWidget(b2)
-        b3 = pill("릴리스 페이지", "outline")
+        b3 = pill(T("릴리스 페이지"), "outline")
         b3.clicked.connect(lambda: webbrowser.open(f"https://github.com/{REPO}/releases"))
         row.addWidget(b3)
         row.addStretch(1)
         cl.addLayout(row)
 
     def _set_acct(self, cl):
-        role = "관리자" if self.user.role == "admin" else "회원"
+        role = T("관리자") if self.user.role == "admin" else T("회원")
         cl.addWidget(text(f"{self.user.display} ({self.user.username}) · {role}"
-                          f"   ·   Readystart 앱 공통 계정입니다.", "p"))
-        lo = pill("로그아웃", "outline")
+                          "   ·   " + T("Readystart 앱 공통 계정입니다."), "p"))
+        lo = pill(T("로그아웃"), "outline")
         lo.clicked.connect(self.request_logout)
         cl.addWidget(lo, 0, Qt.AlignLeft)
 
@@ -529,11 +598,11 @@ class HubWindow(QMainWindow):
             self.request_access(pid)
             return
         if act in ("open", "install", "update") and not self.model.can_use(pid):
-            self.toast(f"{p.name} 사용 승인이 필요합니다. 관리자에게 요청하세요.", error=True)
+            self.toast(T("{name} 사용 승인이 필요합니다. 관리자에게 요청하세요.", name=p.name), error=True)
             return
         if act == "open":
             if not updates.launch(p):
-                self.toast(f"{p.name} 을(를) 실행할 수 없습니다. 다시 설치해 보세요.", error=True)
+                self.toast(T("{name} 을(를) 실행할 수 없습니다. 다시 설치해 보세요.", name=p.name), error=True)
             return
         if act == "notes":
             rel = self.model.latest.get(pid)
@@ -548,19 +617,19 @@ class HubWindow(QMainWindow):
         if pid in self.model.jobs:
             return
         if act in ("install", "update", "remove") and updates.is_running(p):
-            if QMessageBox.question(self, p.name, f"{p.name} 이(가) 실행 중입니다.\n"
-                                    f"계속하면 {p.name} 을(를) 닫고 진행합니다. (작업 내용은 자동 저장되어 있습니다)\n\n"
-                                    "계속할까요?") != QMessageBox.Yes:
+            if QMessageBox.question(self, p.name, T("{name} 이(가) 실행 중입니다.\n"
+                                    "계속하면 {name} 을(를) 닫고 진행합니다. (작업 내용은 자동 저장되어 있습니다)\n\n"
+                                    "계속할까요?", name=p.name)) != QMessageBox.Yes:
                 return
         if act == "remove":
-            if QMessageBox.question(self, "앱 제거", f"{p.name} 을(를) 제거할까요?\n작업 데이터(BOM 등)는 지워지지 않습니다.") \
+            if QMessageBox.question(self, T("앱 제거"), T("{name} 을(를) 제거할까요?\n작업 데이터(BOM 등)는 지워지지 않습니다.", name=p.name)) \
                     != QMessageBox.Yes:
                 return
             job = Job(p, uninstall=True, parent=self)
         else:
             rel = self.model.latest.get(pid)
             if not rel:
-                self.toast("설치 파일 정보를 가져오지 못했습니다. 인터넷 연결을 확인하세요.", error=True)
+                self.toast(T("설치 파일 정보를 가져오지 못했습니다. 인터넷 연결을 확인하세요."), error=True)
                 return
             job = Job(p, rel, update=bool(self.model.installed.get(pid)), parent=self)
         self.model.jobs[pid] = job
@@ -579,7 +648,7 @@ class HubWindow(QMainWindow):
         p = next(x for x in APPS if x.id == pid)
         self.model.jobs.pop(pid, None)
         self.model.installed[pid] = updates.installed(p)
-        self.model.history.append((time.time(), p.name, msg or ("완료" if ok else "실패"), ok))
+        self.model.history.append((time.time(), p.name, msg or (T("완료") if ok else T("실패")), ok))
         self.rebuild()
         self.jobs_changed.emit()
         if msg:
@@ -589,16 +658,16 @@ class HubWindow(QMainWindow):
     def request_access(self, pid: str):
         p = next(x for x in APPS if x.id == pid)
         if not hasattr(self.accounts, "request_app"):
-            self.toast(f"{p.name} 사용 승인이 필요합니다. 관리자에게 요청하세요.", error=True)
+            self.toast(T("{name} 사용 승인이 필요합니다. 관리자에게 요청하세요.", name=p.name), error=True)
             return
         from app.auth import AuthError
         try:
             self.accounts.request_app(pid)
         except AuthError as e:
-            self.toast(f"승인 요청을 보내지 못했습니다: {e}", error=True)
+            self.toast(T("승인 요청을 보내지 못했습니다: {e}", e=e), error=True)
             return
         self.rebuild()
-        self.toast(f"관리자에게 {p.name} 사용 승인을 요청했습니다. 승인되면 바로 사용할 수 있습니다.")
+        self.toast(T("관리자에게 {name} 사용 승인을 요청했습니다. 승인되면 바로 사용할 수 있습니다.", name=p.name))
         self.refresh_access()
 
     def changeEvent(self, e):
@@ -648,7 +717,7 @@ class HubWindow(QMainWindow):
         if new:
             names = [p.name for p in APPS if "*" in new or p.id in new]
             if names:
-                self.toast(f"{', '.join(names)} 사용이 승인되었습니다. 바로 설치 · 실행할 수 있습니다.")
+                self.toast(T("{names} 사용이 승인되었습니다. 바로 설치 · 실행할 수 있습니다.", names=", ".join(names)))
 
     def update_all(self):
         for p in self.model.updatable():
@@ -667,7 +736,7 @@ class HubWindow(QMainWindow):
             self.toast(self.model.error, error=True)
         else:
             n = len(self.model.updatable())
-            self.toast(f"{n}개 앱을 업데이트할 수 있습니다." if n else "모든 앱이 최신 상태입니다.")
+            self.toast(T("{n}개 앱을 업데이트할 수 있습니다.", n=n) if n else T("모든 앱이 최신 상태입니다."))
 
     def update_hub(self):
         rel = self.model.hub_update()
@@ -678,8 +747,8 @@ class HubWindow(QMainWindow):
 
     def show_help(self, select: str | None = None):
         pnl = HelpPanel(self, select if isinstance(select, str) else None,
-                        extra=[("시작 안내 다시 보기", self.start_tour),
-                               ("릴리스 페이지", lambda: webbrowser.open(f"https://github.com/{REPO}/releases"))])
+                        extra=[(T("시작 안내 다시 보기"), self.start_tour),
+                               (T("릴리스 페이지"), lambda: webbrowser.open(f"https://github.com/{REPO}/releases"))])
         pnl.setAttribute(Qt.WA_DeleteOnClose)
         pnl.popup_under(self.b_help)
 
@@ -693,7 +762,7 @@ class HubWindow(QMainWindow):
         if err:
             self.toast(err, error=True)
         else:
-            self.toast("READY START 를 여는 중입니다…")
+            self.toast(T("READY START 를 여는 중입니다…"))
 
     def open_account(self):
         self.avatar.click()
@@ -710,7 +779,7 @@ class HubWindow(QMainWindow):
             else:
                 subprocess.Popen(["xdg-open", path])
         except OSError as e:
-            self.toast(f"열 수 없습니다: {e}", error=True)
+            self.toast(T("열 수 없습니다: {e}", e=e), error=True)
 
     def toast(self, msg, error=False):
         """화면 아래쪽에 잠깐 나타나는 알림 (Spectrum Toast)."""
@@ -721,7 +790,7 @@ class HubWindow(QMainWindow):
                 old.deleteLater()        # 알림이 겹치지 않게 앞의 것은 지운다
             except RuntimeError:
                 pass
-        t = QLabel(msg, self)
+        t = QLabel(T(msg), self)              # 서버 · 설치 오류 문구도 지금 언어로
         self._toast_lbl = t
         bg = k["neg"] if error else ("#2c2c2c" if not theme.dark_mode else "#f2f2f2")
         fg = "white" if error or not theme.dark_mode else "#131313"
@@ -747,27 +816,27 @@ class HubWindow(QMainWindow):
     def _account_panel(self):
         """계정 창 (Creative Cloud 계정 메뉴 구성)."""
         pnl = account.AccountPanel(self.user, self, on_photo=self.edit_photo)
-        pnl.head_link("프로필 사진 변경", self.edit_photo)
+        pnl.head_link(T("프로필 사진 변경"), self.edit_photo)
         if hasattr(self.accounts, "change_own_password"):
-            pnl.head_link("비밀번호 변경", lambda: account.change_password(self, self.accounts, self.user))
+            pnl.head_link(T("비밀번호 변경"), lambda: account.change_password(self, self.accounts, self.user))
         pnl.sep(0, 4)
-        pnl.section("계정")
+        pnl.section(T("계정"))
         ok = [p.name for p in APPS if self.model.can_use(p.id)]
-        pnl.row("내 앱", lambda: self.go("apps"), arrow=True, sub=f"사용 가능 {len(ok)}개")
+        pnl.row(T("내 앱"), lambda: self.go("apps"), arrow=True, sub=T("사용 가능 {n}개", n=len(ok)))
         if self.members is not None:
-            pnl.row("회원 관리", lambda: self.go("members"), arrow=True)
+            pnl.row(T("회원 관리"), lambda: self.go("members"), arrow=True)
         pnl.section("Readystart Hub")
         new = self.model.hub_update()
         pnl.card("apps", f"Readystart Hub {VERSION}",
-                 [("지금 업데이트" if new else "업데이트 확인", self.update_hub if new else self.check_updates),
-                  ("한 번 로그인하면 승인된 모든 앱을 로그인 없이 사용할 수 있습니다.", None)],
+                 [(T("지금 업데이트") if new else T("업데이트 확인"), self.update_hub if new else self.check_updates),
+                  (T("한 번 로그인하면 승인된 모든 앱을 로그인 없이 사용할 수 있습니다."), None)],
                  ext=lambda: self.go("updates"))
         pnl.sep()
-        pnl.row("환경 설정", lambda: self.go("settings"))
-        pnl.row("라이트 모드" if theme.dark_mode else "다크 모드", self.toggle_theme)
-        pnl.row("도움말", self.show_help)
+        pnl.row(T("환경 설정"), lambda: self.go("settings"))
+        pnl.row(T("라이트 모드") if theme.dark_mode else T("다크 모드"), self.toggle_theme)
+        pnl.row(T("도움말"), self.show_help)
         pnl.sep()
-        pnl.row("로그아웃", self.request_logout, danger=True)
+        pnl.row(T("로그아웃"), self.request_logout, danger=True)
         return pnl
 
     def edit_photo(self):
@@ -799,7 +868,7 @@ class HubWindow(QMainWindow):
 
     def closeEvent(self, e):
         busy = [j for j in self.model.jobs.values() if j.phase in ("download", "install", "remove")]
-        if busy and QMessageBox.question(self, "Readystart Hub", "설치가 진행 중입니다. 그래도 닫을까요?") != QMessageBox.Yes:
+        if busy and QMessageBox.question(self, "Readystart Hub", T("설치가 진행 중입니다. 그래도 닫을까요?")) != QMessageBox.Yes:
             e.ignore()
             self._logging_out = False
             return

@@ -33,6 +33,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
+      - name: Google Calendar client secret (Secret GCAL_CLIENT_SECRET, not in the repo)
+        shell: bash
+        env:
+          GCAL_CLIENT_SECRET: ${{ secrets.GCAL_CLIENT_SECRET }}
+        run: |
+          if [ -n "$GCAL_CLIENT_SECRET" ]; then
+            printf 'CLIENT_SECRET = "%s"\n' "$GCAL_CLIENT_SECRET" > hub/_gcal_secret.py
+          else
+            echo "::warning::GCAL_CLIENT_SECRET is not set; Google sign-in for Calendar will be hidden"
+          fi
       - name: Build exe (PyInstaller)
         run: |
           python -m PyInstaller --noconfirm --clean ReadystartHub.spec
@@ -169,6 +179,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
+      - name: Google Calendar client secret (Secret GCAL_CLIENT_SECRET, not in the repo)
+        shell: bash
+        env:
+          GCAL_CLIENT_SECRET: ${{ secrets.GCAL_CLIENT_SECRET }}
+        run: |
+          if [ -n "$GCAL_CLIENT_SECRET" ]; then
+            printf 'CLIENT_SECRET = "%s"\n' "$GCAL_CLIENT_SECRET" > hub/_gcal_secret.py
+          else
+            echo "::warning::GCAL_CLIENT_SECRET is not set; Google sign-in for Calendar will be hidden"
+          fi
       - name: Build Readystart Hub.app + dmg
         id: mac
         run: bash tools/build_mac.sh "${{ matrix.prefix }}"
