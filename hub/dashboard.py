@@ -1958,7 +1958,8 @@ class DashboardWindow(QWidget):
     """'새 창에서 보기': 대시보드 전체를 따로 띄운 창 (다른 모니터에 두고 쓰기 좋게)."""
 
     def __init__(self, win):
-        super().__init__(None, Qt.Window)
+        super().__init__(None, Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
+                         | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         self.win = win
         self.setWindowTitle("Readystart Hub · " + T("대시보드"))
         self.setWindowIcon(win.windowIcon())
@@ -1976,6 +1977,36 @@ class DashboardWindow(QWidget):
     def restyle(self):
         """본 창과 같은 모양 (글꼴 · 단추 · 카드 스타일) 을 쓴다."""
         self.setStyleSheet(self.win.styleSheet())
+        self._title_bar()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._title_bar()
+
+    def _title_bar(self):
+        """Windows 제목 표시줄을 대시보드 바탕색과 같게 (최소화 · 최대화 · 닫기 단추는 Windows 것 그대로).
+        Windows 11 은 색을 그대로, Windows 10 은 다크 모드일 때 어두운 제목 표시줄로."""
+        if not sys.platform.startswith("win"):
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+            hwnd = wintypes.HWND(int(self.winId()))
+            dwm = ctypes.windll.dwmapi
+            k = pal()
+
+            def colorref(hexcol: str) -> ctypes.c_uint:
+                c = QColor(hexcol)
+                return ctypes.c_uint(c.red() | (c.green() << 8) | (c.blue() << 16))
+
+            dark = ctypes.c_int(1 if theme.dark_mode else 0)
+            dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))      # 어두운 제목 표시줄
+            bg, ink = colorref(k["stage"]), colorref(k["ink"])
+            dwm.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(bg), ctypes.sizeof(bg))          # 제목 표시줄 색
+            dwm.DwmSetWindowAttribute(hwnd, 36, ctypes.byref(ink), ctypes.sizeof(ink))        # 제목 글자 색
+            dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(bg), ctypes.sizeof(bg))          # 테두리 색
+        except Exception:                       # 오래된 Windows: 기본 제목 표시줄 그대로
+            pass
 
 
 class DashboardPage(QWidget):
