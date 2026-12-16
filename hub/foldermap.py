@@ -1242,7 +1242,7 @@ class FolderGuide(QFrame):
         self.empty_btn.hide()
         self.st.loaded.connect(self.set_data)
         self.st.started.connect(lambda: self._status("업무 폴더를 살펴보는 중…"))
-        self.st.progress.connect(lambda n: self._status(f"업무 폴더를 살펴보는 중…  파일 {n:,}개"))
+        self.st.progress.connect(self._progress)     # 다른 스레드에서 옴: 메서드로 이어야 화면 스레드에서 실행된다
         self.map.view_changed.connect(self._view_changed)
         self.set_view(0)
         if self.st.data is not None:
@@ -1367,6 +1367,9 @@ class FolderGuide(QFrame):
         if self.search.text():
             self._on_search(self.search.text())
         self.place_overlays()
+
+    def _progress(self, n):
+        self._status(f"업무 폴더를 살펴보는 중…  파일 {n:,}개")
 
     def _status(self, txt, button=False):
         self.status.setText(txt)
