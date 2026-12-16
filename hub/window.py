@@ -28,7 +28,9 @@ from app.ui.spectrum import AppTile, Avatar, IconButton, NavRail
 
 from . import style
 from .apps import AppsPage, DetailPage, _scroll
+from . import dashlang
 from .dashboard import DashboardPage
+from .dashlang import T
 from .home import HomePage
 from .jobs import Job
 from .popups import HelpPanel, SearchPopup
@@ -448,9 +450,10 @@ class HubWindow(QMainWindow):
     def _fill_settings(self):
         v = self.set_v
         clear(v)
-        v.addWidget(text("설정", "h1"))
+        v.addWidget(text(T("설정"), "h1"))
         v.addSpacing(6)
-        for title, build in (("모양", self._set_look), ("Readystart Hub", self._set_hub), ("계정", self._set_acct)):
+        for title, build in ((T("모양"), self._set_look), (T("언어"), self._set_lang), ("Readystart Hub", self._set_hub),
+                             (T("계정"), self._set_acct)):
             c = Card("card", 14, True)
             cl = QVBoxLayout(c)
             cl.setContentsMargins(22, 18, 22, 18)
@@ -463,38 +466,55 @@ class HubWindow(QMainWindow):
     def _set_look(self, cl):
         from .widgets import chip
         row = QHBoxLayout()
-        for label, dark in (("라이트", False), ("다크", True)):
+        for label, dark in ((T("라이트"), False), (T("다크"), True)):
             b = chip(label, theme.dark_mode == dark, "moon" if dark else "sun")
             b.clicked.connect(lambda _=False, d=dark: self.set_dark(d))
             row.addWidget(b)
         row.addStretch(1)
         cl.addLayout(row)
-        b = pill("시작 안내 다시 보기", "outline")
+        b = pill(T("시작 안내 다시 보기"), "outline")
         b.clicked.connect(self.start_tour)
         cl.addWidget(b, 0, Qt.AlignLeft)
 
+    def _set_lang(self, cl):
+        """환경 설정 · 대시보드 언어 (한국어 / English). 고른 언어는 기억한다."""
+        from .widgets import chip
+        row = QHBoxLayout()
+        for label, code in (("한국어", "ko"), ("English", "en")):
+            b = chip(label, dashlang.lang() == code)
+            b.clicked.connect(lambda _=False, c=code: self.set_language(c))
+            row.addWidget(b)
+        row.addStretch(1)
+        cl.addLayout(row)
+        cl.addWidget(text(T("환경 설정과 대시보드에 함께 적용됩니다."), "sub"))
+
+    def set_language(self, code):
+        if code != dashlang.lang():
+            self.dash.set_lang(code)           # 언어를 저장하고 대시보드를 새로 만든다 (환경 설정도 다시 그림)
+        self._fill_settings()
+
     def _set_hub(self, cl):
         rel = self.model.hub_update()
-        cl.addWidget(text(f"버전 v{VERSION}" + (f"   ·   새 버전 v{rel.version} 사용 가능" if rel else "   ·   최신 버전"),
-                          "p"))
+        cl.addWidget(text(T("버전 v{v}", v=VERSION) + ("   ·   " + T("새 버전 v{v} 사용 가능", v=rel.version) if rel
+                                                       else "   ·   " + T("최신 버전")), "p"))
         row = QHBoxLayout()
-        b = pill("Hub 업데이트" if rel else "업데이트 확인", "primary" if rel else "outline")
+        b = pill(T("Hub 업데이트") if rel else T("업데이트 확인"), "primary" if rel else "outline")
         b.clicked.connect(self.update_hub if rel else self.check_updates)
         row.addWidget(b)
-        b2 = pill("다운로드 폴더 열기", "outline")
+        b2 = pill(T("다운로드 폴더 열기"), "outline")
         b2.clicked.connect(self.open_downloads)
         row.addWidget(b2)
-        b3 = pill("릴리스 페이지", "outline")
+        b3 = pill(T("릴리스 페이지"), "outline")
         b3.clicked.connect(lambda: webbrowser.open(f"https://github.com/{REPO}/releases"))
         row.addWidget(b3)
         row.addStretch(1)
         cl.addLayout(row)
 
     def _set_acct(self, cl):
-        role = "관리자" if self.user.role == "admin" else "회원"
+        role = T("관리자") if self.user.role == "admin" else T("회원")
         cl.addWidget(text(f"{self.user.display} ({self.user.username}) · {role}"
-                          f"   ·   Readystart 앱 공통 계정입니다.", "p"))
-        lo = pill("로그아웃", "outline")
+                          "   ·   " + T("Readystart 앱 공통 계정입니다."), "p"))
+        lo = pill(T("로그아웃"), "outline")
         lo.clicked.connect(self.request_logout)
         cl.addWidget(lo, 0, Qt.AlignLeft)
 
@@ -763,7 +783,7 @@ class HubWindow(QMainWindow):
                   ("한 번 로그인하면 승인된 모든 앱을 로그인 없이 사용할 수 있습니다.", None)],
                  ext=lambda: self.go("updates"))
         pnl.sep()
-        pnl.row("환경 설정", lambda: self.go("settings"))
+        pnl.row(T("환경 설정"), lambda: self.go("settings"))
         pnl.row("라이트 모드" if theme.dark_mode else "다크 모드", self.toggle_theme)
         pnl.row("도움말", self.show_help)
         pnl.sep()

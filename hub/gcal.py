@@ -1,0 +1,353 @@
+"""대시보드 캘린더 ↔ 구글 캘린더 연동 (읽기 전용).
+
+- 구글 캘린더 설정의 'iCal 형식의 비공개 주소'(.ics)를 넣으면 그 일정을 읽어 온다. 여러 캘린더는 한 줄에 하나씩.
+  로그인 · 앱 등록이 필요 없고, 구글 캘린더를 바꾸지 않는다 (읽기만).
+- 주소는 비밀번호처럼 다룬다: Windows 계정으로 암호화(DPAPI)해서 이 PC 의 QSettings 'gcal/urls' 에만 저장.
+- 마지막으로 받은 일정은 'gcal/cache' 에 두어, 인터넷이 없을 때도 보인다.
+- 반복 일정(RRULE: 매일 · 매주(요일) · 매월(날짜 · n째 요일) · 매년, INTERVAL · COUNT · UNTIL · EXDATE)은 오늘 앞뒤로 펼친다.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import ssl
+import threading
+import time
+import urllib.request
+from dataclasses import asdict, dataclass
+
+from PySide6.QtCore import QObject, QSettings, Signal
+
+from .dashlang import T
+from .mailbox import _protect, _unprotect
+
+KEY = "gcal/"
+SETTINGS_URL = "https://calendar.google.com/calendar/r/settings"
+WEB_URL = "https://calendar.google.com/calendar/r"
+BACK, AHEAD = 62, 120          # 오늘 기준 앞뒤로 펼칠 날 수
+
+
+@dataclass
+class Event:
+    uid: str
+    title: str
+    start: str                 # "YYYY-MM-DD" (종일) 또는 "YYYY-MM-DDTHH:MM" (내 PC 시간)
+    end: str = ""
+    all_day: bool = False
+    where: str = ""
+
+    @property
+    def day(self) -> str:
+        return self.start[:10]
+
+    @property
+    def hm(self) -> str:
+        return "" if self.all_day else self.start[11:16]
+
+    @property
+    def key(self) -> str:      # 체크(끝냄) 표시용
+        return f"{self.uid}|{self.start}"
+
+
+# iCal 읽기 ---------------------------------------------------------------------
+def _lines(text: str) -> list[str]:
+    out: list[str] = []
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if raw[:1] in (" ", "\t") and out:
+            out[-1] += raw[1:]
+        elif raw:
+            out.append(raw)
+    return out
+
+
+def _unescape(v: str) -> str:
+    return v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+
+
+def _when(value: str, params: dict) -> tuple[dt.datetime | dt.date, bool]:
+    """DTSTART 값 → (내 PC 시간 datetime 또는 date, 종일 여부)."""
+    v = value.strip()
+    if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", v):
+        return dt.date(int(v[:4]), int(v[4:6]), int(v[6:8])), True
+    d = dt.datetime.strptime(v[:15], "%Y%m%dT%H%M%S")
+    if v.endswith("Z"):
+        return d.replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None), False
+    tz = params.get("TZID")
+    if tz:
+        try:
+            from zoneinfo import ZoneInfo
+            return d.replace(tzinfo=ZoneInfo(tz)).astimezone().replace(tzinfo=None), False
+        except Exception:
+            pass                       # 시간대 자료가 없으면 내 PC 시간으로 본다
+    return d, False
+
+
+_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+
+def _nth_weekday(y, m, wd, n):
+    """y년 m월의 n째(음수면 끝에서) wd 요일."""
+    import calendar
+    days = [d for d in calendar.Calendar().itermonthdates(y, m) if d.month == m and d.weekday() == wd]
+    try:
+        return days[n - 1] if n > 0 else days[n]
+    except IndexError:
+        return None
+
+
+def _expand(start, rule: str, lo: dt.date, hi: dt.date, ex: set) -> list:
+    """반복 규칙을 lo ~ hi 사이 날짜(또는 시각)로 펼친다."""
+    r = dict(p.split("=", 1) for p in rule.split(";") if "=" in p)
+    freq = r.get("FREQ", "")
+    step = max(1, int(r.get("INTERVAL", "1") or 1))
+    count = int(r["COUNT"]) if r.get("COUNT", "").isdigit() else None
+    until = None
+    if r.get("UNTIL"):
+        u, _ = _when(r["UNTIL"], {})
+        until = u if isinstance(u, dt.date) and not isinstance(u, dt.datetime) else u.date()
+    byday = [x for x in r.get("BYDAY", "").split(",") if x]
+    bymd = [int(x) for x in r.get("BYMONTHDAY", "").split(",") if x.lstrip("-").isdigit()]
+    d0 = start.date() if isinstance(start, dt.datetime) else start
+    tm = start.time() if isinstance(start, dt.datetime) else None
+
+    def mk(d):
+        return dt.datetime.combine(d, tm) if tm is not None else d
+
+    out, n = [], 0
+    cands_by_period = []
+    if freq == "DAILY":
+        def gen():
+            d = d0
+            while True:
+                yield [d]
+                d += dt.timedelta(days=step)
+    elif freq == "WEEKLY":
+        wds = sorted(_DAYS.index(x[-2:]) for x in byday) or [d0.weekday()]
+
+        def gen():
+            wk = d0 - dt.timedelta(days=d0.weekday())
+            while True:
+                yield [wk + dt.timedelta(days=w) for w in wds]
+                wk += dt.timedelta(weeks=step)
+    elif freq == "MONTHLY":
+        def gen():
+            y, m = d0.year, d0.month
+            while True:
+                ds = []
+                if byday:
+                    for x in byday:
+                        mm = re.fullmatch(r"([+-]?\d*)([A-Z]{2})", x)
+                        if mm:
+                            k = int(mm.group(1) or 1)
+                            d = _nth_weekday(y, m, _DAYS.index(mm.group(2)), k)
+                            if d:
+                                ds.append(d)
+                else:
+                    import calendar
+                    last = calendar.monthrange(y, m)[1]
+                    for md in (bymd or [d0.day]):
+                        day = md if md > 0 else last + md + 1
+                        if 1 <= day <= last:
+                            ds.append(dt.date(y, m, day))
+                yield sorted(ds)
+                m += step
+                y += (m - 1) // 12
+                m = (m - 1) % 12 + 1
+    elif freq == "YEARLY":
+        def gen():
+            y = d0.year
+            while True:
+                try:
+                    yield [d0.replace(year=y)]
+                except ValueError:
+                    yield []
+                y += step
+    else:
+        return [start] if lo <= d0 <= hi else []
+    for period in gen():
+        stop = False
+        for d in period:
+            if d < d0:
+                continue
+            if (until and d > until) or d > hi:
+                stop = True
+                break
+            n += 1
+            if count is not None and n > count:
+                stop = True
+                break
+            if d >= lo and d not in ex:
+                out.append(mk(d))
+        if stop or len(out) > 500:
+            break
+        cands_by_period.append(1)
+        if len(cands_by_period) > 5000:
+            break
+    return out
+
+
+def parse_ics(text: str, today: dt.date | None = None) -> list[Event]:
+    today = today or dt.date.today()
+    lo, hi = today - dt.timedelta(days=BACK), today + dt.timedelta(days=AHEAD)
+    raw_events, cur = [], None
+    for line in _lines(text):
+        if line == "BEGIN:VEVENT":
+            cur = {"EXDATE": []}
+            continue
+        if line == "END:VEVENT":
+            if cur is not None:
+                raw_events.append(cur)
+            cur = None
+            continue
+        if cur is None or ":" not in line:
+            continue
+        head, value = line.split(":", 1)
+        name, *ps = head.split(";")
+        params = dict(p.split("=", 1) for p in ps if "=" in p)
+        if name == "EXDATE":
+            for v in value.split(","):
+                try:
+                    w, _ = _when(v, params)
+                    cur["EXDATE"].append(w.date() if isinstance(w, dt.datetime) else w)
+                except ValueError:
+                    pass
+        elif name in ("DTSTART", "DTEND", "RECURRENCE-ID"):
+            cur[name] = (value, params)
+        else:
+            cur[name] = value
+    # 반복 일정 중 따로 고친 회차(RECURRENCE-ID)는 원래 회차를 빼고 고친 것만 쓴다
+    moved: dict[str, set] = {}
+    for e in raw_events:
+        if "RECURRENCE-ID" in e:
+            try:
+                w, _ = _when(*e["RECURRENCE-ID"])
+                moved.setdefault(e.get("UID", ""), set()).add(w.date() if isinstance(w, dt.datetime) else w)
+            except ValueError:
+                pass
+    out: list[Event] = []
+    for e in raw_events:
+        if e.get("STATUS", "").upper() == "CANCELLED" or "DTSTART" not in e:
+            continue
+        try:
+            start, all_day = _when(*e["DTSTART"])
+            end = _when(*e["DTEND"])[0] if "DTEND" in e else None
+        except ValueError:
+            continue
+        dur = (end - start) if end is not None else None
+        uid = e.get("UID", "")
+        title = _unescape(e.get("SUMMARY", "")) or T("(제목 없음)")
+        where = _unescape(e.get("LOCATION", ""))
+        if "RRULE" in e and "RECURRENCE-ID" not in e:
+            starts = _expand(start, e["RRULE"], lo, hi, set(e["EXDATE"]) | moved.get(uid, set()))
+        else:
+            d = start.date() if isinstance(start, dt.datetime) else start
+            starts = [start] if lo <= d <= hi else []
+        for s in starts:
+            fmt = "%Y-%m-%d" if all_day else "%Y-%m-%dT%H:%M"
+            en = (s + dur).strftime(fmt) if dur is not None else ""
+            out.append(Event(uid, title, s.strftime(fmt), en, all_day, where))
+    out.sort(key=lambda x: (x.start, x.title))
+    return out
+
+
+# 받기 ---------------------------------------------------------------------------
+def _ctx():
+    try:
+        import truststore                       # 회사망 인증서도 믿도록
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:
+        return ssl.create_default_context()
+
+
+def clean_url(u: str) -> str:
+    u = u.strip()
+    if u.startswith("webcal://"):
+        u = "https://" + u[len("webcal://"):]
+    return u
+
+
+def download(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "ReadystartHub-Calendar"})
+    with urllib.request.urlopen(req, timeout=20, context=_ctx()) as r:
+        return r.read(8 * 1024 * 1024).decode("utf-8", errors="replace")
+
+
+class GCal(QObject):
+    updated = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.st = QSettings("WorkManager", "NexusHub")
+        self.error = ""
+        self.busy = False
+        self.checked = 0.0
+        try:
+            self.events = [Event(**x) for x in json.loads(self.st.value(KEY + "cache", "[]") or "[]")]
+        except (ValueError, TypeError):
+            self.events = []
+
+    def urls(self) -> list[str]:
+        s = self.st.value(KEY + "urls", "") or ""
+        if not s:
+            return []
+        try:
+            return [u for u in _unprotect(s).decode().split("\n") if u.strip()]
+        except Exception:
+            return []
+
+    def connected(self) -> bool:
+        return bool(self.urls())
+
+    def save(self, urls: list[str]):
+        urls = [clean_url(u) for u in urls if u.strip()]
+        self.st.setValue(KEY + "urls", _protect("\n".join(urls).encode()))
+        self.error = ""
+
+    def disconnect(self):
+        for k in ("urls", "cache"):
+            self.st.remove(KEY + k)
+        self.events, self.error = [], ""
+        self.updated.emit()
+
+    @staticmethod
+    def test(urls: list[str]) -> str:
+        """연결 확인: 틀리면 오류 글, 맞으면 ""."""
+        for u in urls:
+            u = clean_url(u)
+            if not u.startswith("https://"):
+                return T("주소는 https:// 로 시작해야 합니다: {u}", u=u[:60])
+            try:
+                text = download(u)
+            except Exception as e:
+                return T("캘린더 주소를 읽지 못했습니다: {e}", e=e)
+            if "BEGIN:VCALENDAR" not in text:
+                return T("캘린더(iCal) 주소가 아닙니다. 'iCal 형식의 비공개 주소' 를 복사해 넣으세요.")
+        return ""
+
+    def fetch(self):
+        if self.busy or not self.connected():
+            return
+        self.busy = True
+        urls = self.urls()
+
+        def work():
+            evs, err = [], ""
+            for u in urls:
+                try:
+                    evs += parse_ics(download(u))
+                except Exception as e:
+                    err = T("구글 캘린더를 받지 못했습니다: {e}", e=e)
+            if evs or not err:
+                evs.sort(key=lambda x: (x.start, x.title))
+                self.events = evs
+                self.st.setValue(KEY + "cache", json.dumps([asdict(x) for x in evs], ensure_ascii=False))
+            self.error = err
+            self.busy = False
+            self.checked = time.time()
+            self.updated.emit()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on(self, day: str) -> list[Event]:
+        return [e for e in self.events if e.day == day]
