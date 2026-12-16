@@ -2109,6 +2109,8 @@ class DashboardPage(QWidget):
         dashlang.set_lang(code)
         self._build()
         self.refresh()
+        if not self.standalone and hasattr(self.win, "_fill_settings"):
+            self.win._fill_settings()         # 환경 설정 화면도 같은 언어로
         store().load(force=True)          # 분류 이름 중 '내 업무 폴더 · 낱개 파일' 도 새 언어로
 
     def _gcal_updated(self):
