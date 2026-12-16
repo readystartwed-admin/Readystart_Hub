@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+import random
 import sys
 import time
 from dataclasses import dataclass, field
@@ -54,9 +55,13 @@ class Node:
     mtime: float = 0.0
     children: list[int] = field(default_factory=list)
     files: int = 0            # 아래에 든 파일 수 (하위 폴더 포함)
-    x: float = 0.0            # 지도 위치
+    x: float = 0.0            # 지도 위치 (화면에 그릴 때의 2D 좌표: 3D 회전 · 원근을 반영해 매번 바뀜)
     y: float = 0.0
+    bx: float = 0.0           # 3D 기본 위치 (회전 전)
+    by: float = 0.0
+    bz: float = 0.0
     body: str = ""            # 본문 검색용 (소문자)
+    depth: float = 0.0        # 지도에서 앞뒤 (회전 후, 클수록 앞)
 
     @property
     def ext(self) -> str:
@@ -164,7 +169,33 @@ def _hidden(entry: os.DirEntry) -> bool:
     return entry.is_symlink()
 
 
-def scan(roots: list[str], progress=None) -> FolderData:
+def files_key(root: str) -> str:
+    """등록 폴더 바로 아래 '낱개 파일' 분야를 가리키는 키 (분야 설정에서 끌 때)."""
+    return os.path.normcase(os.path.normpath(root)) + "|files"
+
+
+def norm(path: str) -> str:
+    return os.path.normcase(os.path.normpath(path))
+
+
+def list_categories(root: str) -> list[tuple[str, str]]:
+    """등록 폴더 하나에서 분야가 될 항목 (이름, 키). 분야 설정 창에서 켜고 끄는 목록."""
+    try:
+        with os.scandir(root) as it:
+            es = [e for e in it if not _hidden(e)]
+    except OSError:
+        return []
+    dirs = sorted((e for e in es if e.is_dir(follow_symlinks=False) and e.name.lower() not in SKIP),
+                  key=lambda e: e.name.lower())
+    out = [(e.name, norm(e.path)) for e in dirs]
+    if any(e.is_file(follow_symlinks=False) for e in es):
+        base = os.path.basename(root.rstrip("\\/")) or root
+        out.append((f"{base} 낱개 파일", files_key(root)))
+    return out
+
+
+def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozenset()) -> FolderData:
+    """exclude: 분야 설정에서 끈 분야 (폴더 경로는 norm(), 낱개 파일은 files_key())."""
     nodes: list[Node] = [Node(0, "내 업무 폴더", "", "root", None, -1, 0)]
     cats: list[Category] = []
     state = {"files": 0, "skipped": 0, "body": 0}
@@ -227,6 +258,8 @@ def scan(roots: list[str], progress=None) -> FolderData:
         dirs, files = entries(r)
         base = os.path.basename(r.rstrip("\\/")) or r
         for e in dirs:
+            if norm(e.path) in exclude:
+                continue
             ci = len(cats)
             try:
                 mt = e.stat(follow_symlinks=False).st_mtime
@@ -235,7 +268,7 @@ def scan(roots: list[str], progress=None) -> FolderData:
             c = add(e.name, e.path, "cat", 0, ci, 1, 0, mt)
             cats.append(Category(e.name, PALETTE[ci % len(PALETTE)], c.id))
             walk(e.path, c.id, ci, 2)
-        if files:
+        if files and files_key(r) not in exclude:
             ci = len(cats)
             c = add(f"{base} 낱개 파일", r, "cat", 0, ci, 1)
             cats.append(Category(c.name, PALETTE[ci % len(PALETTE)], c.id))
@@ -324,12 +357,38 @@ def layout_map(data: FolderData):
     if len(radii) == 1:
         ring = radii[0] + 80
     a = -math.pi / 2
+    rng = random.Random(7)                      # 늘 같은 모양이 나오게 고정
     for c, r in zip(data.cats, radii):
         span = (2 * r + gap) / total * 2 * math.pi
         a += span / 2
         ox, oy = ring * math.cos(a), ring * math.sin(a)
         ids = [c.node] + _descendants(data, c.node)
+        # 3D: 분야 무리는 가운데 길잡이를 둘러싼 '수평 고리'(회전목마처럼) 위에 놓고, 높이를 조금씩 달리한다.
+        #     세로축으로 돌리면 무리들이 길잡이 둘레를 도는 모양이 된다.
+        OX, OY, OZ = ring * math.cos(a), ring * 0.22 * math.sin(3 * a + 0.5), ring * math.sin(a)
+        tx, tz = -math.sin(a), math.cos(a)          # 고리의 접선 방향
+        # 하위 무리(분야 바로 아래 폴더 · 낱개 파일)마다 공 모양 — 무리 가운데에서 멀수록 얇게
+        groups: dict[int, list[int]] = {}
         for i in ids:
+            g, n = i, data.nodes[i]
+            while n.parent is not None and data.nodes[n.parent].kind != "cat" and n.kind != "cat":
+                g, n = n.parent, data.nodes[n.parent]
+            if data.nodes[g].kind == "file":       # 분야 바로 아래 낱개 파일은 분야 가운데 무리
+                g = c.node
+            groups.setdefault(g, []).append(i)
+        for g, members in groups.items():
+            gx, gy = data.nodes[g].x, data.nodes[g].y       # 아직 무리 안 좌표 (분야 가운데 = 0,0)
+            gr = max([math.hypot(data.nodes[m].x - gx, data.nodes[m].y - gy) for m in members] + [1.0]) + 2
+            gz = 0.0 if g == c.node else rng.uniform(-0.3, 0.3) * r
+            for m in members:
+                n = data.nodes[m]
+                h = math.sqrt(max(gr * gr - (n.x - gx) ** 2 - (n.y - gy) ** 2, 0.0))
+                dz = gz if m == g or n.kind == "cat" else gz + h * rng.uniform(-1, 1)
+                # 무리 안 x → 고리의 접선 방향, 두께 → 고리 반지름 방향, 무리 안 y → 높이
+                n.bx = OX + n.x * tx + dz * math.cos(a)
+                n.bz = OZ + n.x * tz + dz * math.sin(a)
+                n.by = OY + n.y
+        for i in ids:                               # 2D 위치 (회전 전 처음 모습)
             data.nodes[i].x += ox
             data.nodes[i].y += oy
         a += span / 2
