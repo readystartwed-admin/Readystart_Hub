@@ -142,6 +142,11 @@ EN: dict[str, str] = {
     "슬라이드 {n}": "Slide {n}", "빈 시트입니다.": "The sheet is empty.", "시트 {n}개": "{n} sheets",
     "이 형식({t})은 미리보기가 없습니다.<br>두 번 누르거나 <b>열기</b>로 여세요.":
         "No preview for this type ({t}).<br>Double-click or use <b>Open</b>.",
+    "그림": "Picture", "보여 줄 글이나 그림이 없습니다.": "Nothing to show (no text or pictures).",
+    "이전 쪽 (Ctrl+PgUp)": "Previous page (Ctrl+PgUp)", "다음 쪽 (Ctrl+PgDn)": "Next page (Ctrl+PgDn)",
+    "축소 (Ctrl+휠 아래 · Ctrl+−)": "Zoom out (Ctrl+wheel down · Ctrl+−)",
+    "확대 (Ctrl+휠 위 · Ctrl++)": "Zoom in (Ctrl+wheel up · Ctrl++)",
+    "눌러서 맞춤 (100%)": "Click to fit (100%)", "맞춤": "Fit", "판 너비에 맞춤 (Ctrl+0)": "Fit to panel width (Ctrl+0)",
     "업무 폴더 추가": "Add work folder", "업무 폴더 추가…": "Add work folder…",
     "파일 · 폴더 · 본문 검색": "Search files, folders and text",
     "지도": "Map", "계층": "Tree", "목록": "List", "{t} 보기": "{t} view", "크게 보기": "Full screen", "새 창에서 보기": "Open in new window", "대시보드": "Dashboard",
