@@ -538,7 +538,7 @@ class LibraryDialog(QDialog):
         top.addWidget(self.count)
         v.addLayout(top)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["이름", "종류", "상태", "분야", "수정", "크기"])
+        self.tree.setHeaderLabels(["이름", "종류", "상태", "분류", "수정", "크기"])
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         hd = self.tree.header()

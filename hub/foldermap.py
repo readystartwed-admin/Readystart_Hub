@@ -1,11 +1,11 @@
 """대시보드 가운데 '업무 폴더 길잡이': 내 PC 의 업무 폴더를 한눈에 보고 빨리 찾는 탐색기.
 
 보기 3가지 (오른쪽 위 전환)
-- 지도: 분야(등록 폴더 바로 아래 폴더)마다 색 하나로 된 무리. 가운데 길잡이에서 분야로, 분야에서 하위 폴더 · 파일로 선이 이어진다.
-- 계층: 길잡이 → 분야 → 하위 폴더 카드 나무. 카드를 누르면 펼치고 접는다 (+N = 들어 있는 파일 수).
-- 목록: 이름 · 분야 · 수정한 날짜 · 크기 표.
+- 지도: 분류(등록 폴더 바로 아래 폴더)마다 색 하나로 된 무리. 가운데 길잡이에서 분류로, 분류에서 하위 폴더 · 파일로 선이 이어진다.
+- 계층: 길잡이 → 분류 → 하위 폴더 카드 나무. 카드를 누르면 펼치고 접는다 (+N = 들어 있는 파일 수).
+- 목록: 이름 · 분류 · 수정한 날짜 · 크기 표.
 공통: 이름 · 경로 · 본문(.md · .txt) 검색, 확대 · 축소 · 끌어서 이동, 노드를 누르면 오른쪽 미리보기(경로 · 열기 · 내용),
-두 번 누르면 바로 열기. 왼쪽 위 분야 목록을 누르면 그 분야를 숨기거나 다시 보인다.
+두 번 누르면 바로 열기. 왼쪽 위 분류 목록을 누르면 그 분류를 숨기거나 다시 보인다.
 등록 폴더 · '길잡이 문서 만들기'(마크다운으로 저장) · 크게 보기는 ⋯ 메뉴에 있다.
 """
 from __future__ import annotations
@@ -29,9 +29,9 @@ from app.ui import icons
 from . import folderscan as fs
 
 ROOTS_KEY = "dashboard/folder_roots"
-EXCLUDE_KEY = "dashboard/folder_exclude"     # 분야 설정에서 끈 분야
+EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
 
-# 다크 모드: 밤하늘 같은 어두운 화면 + 밝은 분야 색 / 라이트 모드: 흰 바탕 + 진한 분야 색 (글자 대비를 위해)
+# 다크 모드: 밤하늘 같은 어두운 화면 + 밝은 분류 색 / 라이트 모드: 흰 바탕 + 진한 분류 색 (글자 대비를 위해)
 DARK_C = {
     "bg1": "#0d1018", "bg2": "#05070b", "panel": "#10141c", "panel2": "#161b25", "line": "#232a36",
     "line2": "#323b4a", "ink": "#eef1f6", "mut": "#9aa3b3", "sub": "#677085", "acc": "#6f9cf0",
@@ -45,7 +45,7 @@ LIGHT_C = {
     "root_fill": "#2b5ea7", "root_ring": "#ffffff", "root_star": "#ffffff", "on_acc": "#ffffff", "grid": "#1f2a44",
 }
 C = dict(DARK_C)
-# 라이트 모드의 분야 색: 같은 순서의 진한 색
+# 라이트 모드의 분류 색: 같은 순서의 진한 색
 LIGHT_PALETTE = ["#1f6fd1", "#d0701a", "#13906a", "#d23f50", "#6a4ed6", "#a88508",
                  "#138aa3", "#c2418c", "#4a9120", "#cc5a26", "#3f56c6", "#8b4ec6"]
 _LIGHT_OF = dict(zip(fs.PALETTE, LIGHT_PALETTE))
@@ -57,7 +57,7 @@ def set_palette(dark: bool):
 
 
 def tone(col: str) -> str:
-    """분야 색을 지금 모드에 맞게 (라이트 모드면 진한 색)."""
+    """분류 색을 지금 모드에 맞게 (라이트 모드면 진한 색)."""
     return col if C is not None and C.get("bg1") == DARK_C["bg1"] else _LIGHT_OF.get(col, col)
 MONO = "Consolas" if sys.platform.startswith("win") else ("Menlo" if sys.platform == "darwin" else "DejaVu Sans Mono")
 
@@ -183,7 +183,7 @@ class Canvas(QWidget):
         self.inset = 0.0          # 오른쪽 미리보기가 가리는 너비 (가운데를 그만큼 왼쪽으로)
         self.sel: int | None = None
         self.hover: int | None = None
-        self.hidden: set[int] = set()      # 숨긴 분야
+        self.hidden: set[int] = set()      # 숨긴 분류
         self.matches: set[int] = set()     # 검색에 맞는 노드
         self._drag = None
         self._moved = False
@@ -361,7 +361,7 @@ class MapCanvas(Canvas):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._cache = None        # 분야별 선 · 점 (회전 · 숨김 · 검색이 바뀌면 다시 만든다)
+        self._cache = None        # 분류별 선 · 점 (회전 · 숨김 · 검색이 바뀌면 다시 만든다)
         self._pulse = 0.0
         self._timer = QTimer(self, interval=50, timeout=self._tick)
         self.yaw, self.pitch = 0.0, 0.5
@@ -411,7 +411,7 @@ class MapCanvas(Canvas):
         self.invalidate()
 
     def _ordered(self):
-        """뒤(먼 것)부터 그리도록 분야 순서를 정한다."""
+        """뒤(먼 것)부터 그리도록 분류 순서를 정한다."""
         d = self.data
         return sorted(enumerate(d.cats), key=lambda t: getattr(d.nodes[t[1].node], "depth", 0.0))
 
@@ -470,7 +470,7 @@ class MapCanvas(Canvas):
         if not self.data:
             return None
         wx, wy = self.to_world(pos)
-        # 길잡이 · 분야 중심점은 화면에서 크게 그리므로 먼저 본다
+        # 길잡이 · 분류 중심점은 화면에서 크게 그리므로 먼저 본다
         for n in [self.data.root] + [self.data.nodes[c.node] for c in self.data.cats]:
             if self.visible_cat(n.cat) and (n.x - wx) ** 2 + (n.y - wy) ** 2 < (12 / self.scale) ** 2:
                 return n.id
@@ -517,7 +517,7 @@ class MapCanvas(Canvas):
         s = self.scale
         dim_on = bool(self.matches)
         hi = self._focus_set()
-        # 1) 분야 무리의 은은한 빛
+        # 1) 분류 무리의 은은한 빛
         for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
@@ -534,7 +534,7 @@ class MapCanvas(Canvas):
             p.drawEllipse(cen, rad, rad)
         root = d.root
         rp = self.to_screen(root.x, root.y)
-        # 2) 길잡이 → 분야 선 (긴 곡선)
+        # 2) 길잡이 → 분류 선 (긴 곡선)
         for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
@@ -587,7 +587,7 @@ class MapCanvas(Canvas):
             for k in n.children[:300] + ([n.parent] if n.parent else []):
                 m = d.nodes[k]
                 p.drawLine(sp, self.to_screen(m.x, m.y))
-        # 5) 분야 중심점과 이름
+        # 5) 분류 중심점과 이름
         for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
@@ -626,7 +626,7 @@ class MapCanvas(Canvas):
         star.closeSubpath()
         p.fillPath(star, QColor(C["root_star"]))
         self.label(p, QPointF(rp.x(), rp.y() + 26), root.name, bold=True, center=True, size=8.5)
-        # 7) 이름표: 분야 · (확대하면) 폴더 · 파일 · 검색 결과 · 고른 것 · 마우스
+        # 7) 이름표: 분류 · (확대하면) 폴더 · 파일 · 검색 결과 · 고른 것 · 마우스
         for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
@@ -861,7 +861,7 @@ class TreeCanvas(Canvas):
             p.setPen(QPen(qc(col, 255 if nid in (self.sel, self.hover) or nid in self.matches else 170),
                           2 if nid == self.sel else 1.2))
             p.drawPath(path)
-            # 폴더 아이콘 (분야는 채운 점, 폴더는 빈 사각)
+            # 폴더 아이콘 (분류는 채운 점, 폴더는 빈 사각)
             ic = QRectF(r.left() + 12, r.center().y() - 5, 10, 10)
             if n.kind == "cat":
                 p.setBrush(QColor(col))
@@ -903,7 +903,7 @@ class ListView(QTreeWidget):
         super().__init__(parent)
         self.data = None
         self.setColumnCount(4)
-        self.setHeaderLabels(["이름", "분야", "수정한 날짜", "크기"])
+        self.setHeaderLabels(["이름", "분류", "수정한 날짜", "크기"])
         self.setRootIsDecorated(True)
         self.setUniformRowHeights(True)
         self.setAlternatingRowColors(False)
@@ -990,7 +990,7 @@ def _dot_icon(col, square=False):
     return QIcon(pm)
 
 
-# 겹쳐 놓는 판 (분야 목록 · 미리보기 · 확대 단추) ------------------------------------------
+# 겹쳐 놓는 판 (분류 목록 · 미리보기 · 확대 단추) ------------------------------------------
 def _btn(txt="", tip="", icon=None, checkable=False) -> QToolButton:
     b = QToolButton()
     b.setText(txt)
@@ -1011,8 +1011,8 @@ def _btn(txt="", tip="", icon=None, checkable=False) -> QToolButton:
 
 
 class Legend(QFrame):
-    toggled = Signal(int)              # 분야 번호
-    focus = Signal(int)                # 분야 노드 id
+    toggled = Signal(int)              # 분류 번호
+    focus = Signal(int)                # 분류 노드 id
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1024,13 +1024,13 @@ class Legend(QFrame):
         self.v.setContentsMargins(10, 8, 8, 8)
         self.v.setSpacing(1)
         head = QHBoxLayout()
-        t = QLabel("분야")
+        t = QLabel("분류")
         t.setStyleSheet(f"color:{C['sub']}; font-size:8pt; font-weight:bold;")
         head.addWidget(t)
         head.addStretch(1)
-        self.setup = _btn("설정", "분야 설정 — 보여 줄 폴더 · 드라이브와 분야를 고릅니다")
+        self.setup = _btn("설정", "분류 설정 — 보여 줄 폴더 · 드라이브와 분류를 고릅니다")
         head.addWidget(self.setup)
-        self.fold = _btn("접기", "분야 목록 접기")
+        self.fold = _btn("숨기기", "분류 목록 숨기기 / 보기")
         self.fold.clicked.connect(self._fold)
         head.addWidget(self.fold)
         self.v.addLayout(head)
@@ -1056,7 +1056,7 @@ class Legend(QFrame):
     def _fold(self):
         self.folded = not self.folded
         self.sc.setVisible(not self.folded)
-        self.fold.setText("펴기" if self.folded else "접기")
+        self.fold.setText("보기" if self.folded else "숨기기")
         self.adjustSize()
         self.parent() and self.parent().update()
         if hasattr(self.parent(), "zoombar"):
@@ -1070,7 +1070,7 @@ class Legend(QFrame):
         for ci, c in sorted(enumerate(d.cats), key=lambda t: -t[1].count):
             b = QPushButton()
             b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip("누르면 잠시 숨기기 / 보이기 · 두 번 누르면 그 분야로 이동\n늘 빼려면 '설정'(분야 설정)에서 끄세요")
+            b.setToolTip("누르면 잠시 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동\n늘 빼려면 '설정'(분류 설정)에서 끄세요")
             on = ci not in hidden
             h = QHBoxLayout(b)
             h.setContentsMargins(6, 0, 6, 0)
@@ -1098,7 +1098,7 @@ class Legend(QFrame):
 
 
 class Preview(QFrame):
-    """오른쪽 미리보기: 분야 · 종류 / 이름 / 경로 / 수정 · 크기 / 열기 · 폴더 · 경로 복사 / 내용 / 들어 있는 항목."""
+    """오른쪽 미리보기: 분류 · 종류 / 이름 / 경로 / 수정 · 크기 / 열기 · 폴더 · 경로 복사 / 내용 / 들어 있는 항목."""
     picked = Signal(int)
     closed = Signal()
 
@@ -1216,7 +1216,7 @@ class Preview(QFrame):
         self.list.clear()
         if is_root:
             ids = [c.node for c in sorted(d.cats, key=lambda c: -c.count)]
-            self.list_t.setText(f"분야 {len(ids)}")
+            self.list_t.setText(f"분류 {len(ids)}")
         elif n.is_dir:
             ids = sorted(n.children, key=lambda i: (d.nodes[i].kind == "file", -d.nodes[i].mtime))
             self.list_t.setText(f"들어 있는 항목 {len(ids)}")
@@ -1493,7 +1493,7 @@ class FolderGuide(QFrame):
     def _fill_menu(self):
         m = self.menu
         m.clear()
-        m.addAction("분야 설정 (폴더 · 드라이브 · 분야 고르기)…", self.open_setup)
+        m.addAction("분류 설정 (폴더 · 드라이브 · 분류 고르기)…", self.open_setup)
         m.addAction("업무 폴더 추가…", self.add_root)
         roots = self.st.roots()
         m.addAction("다시 살펴보기 (새로 고침)", lambda: self.st.load(force=True))
@@ -1532,7 +1532,7 @@ class FolderGuide(QFrame):
             self._status("")
         nd = sum(1 for n in d.nodes if n.kind in ("dir", "cat"))
         nf = sum(1 for n in d.nodes if n.kind == "file")
-        msg = f"분야 {len(d.cats)} · 폴더 {nd:,} · 파일 {nf:,}"
+        msg = f"분류 {len(d.cats)} · 폴더 {nd:,} · 파일 {nf:,}"
         if d.skipped:
             msg += f" (+{d.skipped:,} 생략)"
         self.stats_changed.emit(msg)
@@ -1730,7 +1730,7 @@ class FolderGuide(QFrame):
 
     def showEvent(self, e):
         super().showEvent(e)
-        # 처음 보일 때는 아직 배치 전이라 분야 목록이 검색 줄 위로 겹칠 수 있다 → 배치 뒤 다시 놓기
+        # 처음 보일 때는 아직 배치 전이라 분류 목록이 검색 줄 위로 겹칠 수 있다 → 배치 뒤 다시 놓기
         QTimer.singleShot(0, self.place_overlays)
 
     def place_overlays(self):
@@ -1742,7 +1742,7 @@ class FolderGuide(QFrame):
             w.inset = pw + 20 if pv else 0.0
         self.preview.setFixedWidth(pw)
         self.preview.setGeometry(W - pw - 10, top + 10, pw, H - top - 20)
-        # 좁은 화면에서 미리보기가 열리면 분야 목록은 접는다
+        # 좁은 화면에서 미리보기가 열리면 분류 목록은 접는다
         if self.legend.isVisible():
             self.legend.adjustSize()
             lh = min(self.legend.sizeHint().height(), H - top - 70)
@@ -1769,9 +1769,9 @@ class FolderGuide(QFrame):
             self.preview.raise_()
 
 
-# 분야 설정 ---------------------------------------------------------------------
+# 분류 설정 ---------------------------------------------------------------------
 class SetupDialog(QDialog):
-    """세컨드 브레인에 보여 줄 위치(폴더 · 드라이브)를 넣고 빼고, 그 안의 분야(바로 아래 폴더)를 켜고 끈다."""
+    """세컨드 브레인에 보여 줄 위치(폴더 · 드라이브)를 넣고 빼고, 그 안의 분류(바로 아래 폴더)를 켜고 끈다."""
 
     def __init__(self, st: Store, parent=None):
         super().__init__(parent)
@@ -1779,16 +1779,16 @@ class SetupDialog(QDialog):
         self.st = st
         self.roots = list(st.roots())
         self.excl = set(st.excluded())
-        self.setWindowTitle("분야 설정")
+        self.setWindowTitle("분류 설정")
         self.resize(620, 560)
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 18, 20, 16)
         v.setSpacing(10)
-        t = QLabel("분야 설정")
+        t = QLabel("분류 설정")
         t.setStyleSheet("font-size:14pt; font-weight:bold;")
         v.addWidget(t)
-        info = QLabel("보여 줄 폴더나 드라이브를 넣으면 그 바로 아래 폴더가 하나씩 '분야'(색 무리)가 됩니다. "
-                      "필요 없는 분야는 체크를 끄면 지도 · 계층 · 목록 · 라이브러리 · 검색에서 모두 빠집니다.")
+        info = QLabel("보여 줄 폴더나 드라이브를 넣으면 그 바로 아래 폴더가 하나씩 '분류'(색 무리)가 됩니다. "
+                      "필요 없는 분류는 체크를 끄면 지도 · 계층 · 목록 · 라이브러리 · 검색에서 모두 빠집니다.")
         info.setWordWrap(True)
         info.setStyleSheet("color:gray;")
         v.addWidget(info)
@@ -1877,7 +1877,7 @@ class SetupDialog(QDialog):
                         on += 1
                     else:
                         off += 1
-        self.note.setText(f"위치 {len(self.roots)}곳 · 켠 분야 {on}개 · 끈 분야 {off}개"
+        self.note.setText(f"위치 {len(self.roots)}곳 · 켠 분류 {on}개 · 끈 분류 {off}개"
                           + ("  ·  드라이브 전체는 파일이 많으면 일부만 보입니다 (최대 5,000개)" if any(
                               len(os.path.normpath(r)) <= 3 for r in self.roots) else ""))
 
@@ -1891,7 +1891,7 @@ class SetupDialog(QDialog):
             self._count()
 
     def _sync(self):
-        """체크 상태를 self.excl 에 반영 (보이는 위치의 분야만)."""
+        """체크 상태를 self.excl 에 반영 (보이는 위치의 분류만)."""
         for i in range(self.tree.topLevelItemCount()):
             top = self.tree.topLevelItem(i)
             for j in range(top.childCount()):
