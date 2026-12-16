@@ -39,6 +39,7 @@ from .mailbox import PROVIDERS, Mailbox
 from .widgets import Card, clear, pal, pill, text
 from . import dashlang
 from .dashlang import T
+from .gcal import GCal, SETTINGS_URL, WEB_URL
 
 # 편집하는 곳 -------------------------------------------------------------------
 ACCENT_LIGHT = "#2b5ea7"     # 차분한 진한 블루 (라이트 모드)
@@ -197,69 +198,239 @@ def _row_button(height=34) -> QPushButton:
 
 
 # 할 일 ------------------------------------------------------------------------
+class ElideLabel(QLabel):
+    """폭이 모자라면 끝을 '…' 로 줄여 그리는 한 줄 글자 (긴 글이 구역 폭을 밀어내지 않게)."""
+
+    def __init__(self, txt="", parent=None):
+        super().__init__(parent)
+        self.full = txt
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setMinimumWidth(10)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setFont(self.font())
+        p.setPen(self.palette().color(self.foregroundRole()))
+        r = self.contentsRect()
+        p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, self.fontMetrics().elidedText(self.full, Qt.ElideRight, r.width()))
+
+
+def todos(settings) -> list[dict]:
+    """할 일 목록. 항목: text, done, ts(만든 시각), due("YYYY-MM-DD", 없으면 오늘 할 일)."""
+    try:
+        return json.loads(settings.value(TodoSection.KEY, "[]") or "[]")
+    except ValueError:
+        return []
+
+
+def _dday(due: str) -> tuple[str, str]:
+    """마감까지 남은 날 → (표시 글자, 색 이름)."""
+    try:
+        d = (dt.date.fromisoformat(due) - dt.date.today()).days
+    except ValueError:
+        return "", "sub"
+    if d < 0:
+        return T("{n}일 지남", n=-d), "neg"
+    if d == 0:
+        return "D-day", "neg"
+    return f"D-{d}", ("warn" if d <= 3 else "sub")
+
+
+def due_menu(parent, current: str | None, pick) -> QMenu:
+    """마감 기한 고르기: 오늘 · 내일 · 이번 주 금요일 · 다음 주 월요일 · 날짜 고르기 · 기한 없음."""
+    from PySide6.QtWidgets import QCalendarWidget, QWidgetAction
+    today = dt.date.today()
+    fri = today + dt.timedelta(days=(4 - today.weekday()) % 7)
+    mon = today + dt.timedelta(days=7 - today.weekday())
+    m = QMenu(parent)
+    for label, d in ((T("오늘"), today), (T("내일"), today + dt.timedelta(days=1)),
+                     (T("이번 주 금요일"), fri), (T("다음 주 월요일"), mon)):
+        m.addAction(f"{label}   ·   {d:%m/%d}", lambda d=d: pick(d.isoformat()))
+    m.addSeparator()
+    cal = QCalendarWidget()
+    cal.setGridVisible(False)
+    cal.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
+    cal.setMinimumSize(250, 190)
+    if current:
+        try:
+            d = dt.date.fromisoformat(current)
+            from PySide6.QtCore import QDate
+            cal.setSelectedDate(QDate(d.year, d.month, d.day))
+        except ValueError:
+            pass
+    wa = QWidgetAction(m)
+    wa.setDefaultWidget(cal)
+    m.addAction(wa)
+    cal.clicked.connect(lambda qd: (m.close(), pick(qd.toString("yyyy-MM-dd"))))
+    m.addSeparator()
+    m.addAction(T("기한 없음 (오늘 할 일)"), lambda: pick(None))
+    return m
+
+
+GDONE = "dashboard/gcal_done"     # 할 일 목록에서 체크한 구글 일정 (uid|시작)
+GCAL_DAYS = 14                    # 할 일의 '마감 기한' 에 보여 줄 구글 일정: 내일부터 이 날 수까지
+
+
 class TodoSection(Section):
+    """할 일: 위에 '오늘' (기한 없는 일 · 오늘까지인 일), 아래에 '마감 기한' (기한이 있는 일, 가까운 순 · D-n)."""
     KEY = "dashboard/todos"
+    MAX = 6                       # 한 무리에 보여 줄 줄 수
 
     def __init__(self, page):
+        self.new_due = None       # 새로 적을 일의 기한
         super().__init__(page, "check_circle", T("할 일"))
 
     def items(self) -> list[dict]:
-        try:
-            return json.loads(self.page.settings.value(self.KEY, "[]") or "[]")
-        except ValueError:
-            return []
+        return todos(self.page.settings)
 
     def save(self, items, focus=False):
         self.page.settings.setValue(self.KEY, json.dumps(items, ensure_ascii=False))
         self.refresh()
+        self.page.refresh_section("calendar")
         if focus:
             QTimer.singleShot(0, lambda: self.input.setFocus())
 
     def fill(self):
         k = pal()
         items = self.items()
-        left = sum(1 for t in items if not t.get("done"))
-        self.sub.setText(T("{n}개 남음", n=left) if items else "")
+        today = dt.date.today().isoformat()
+        left = [t for t in items if not t.get("done")]
+        soon = sum(1 for t in left if t.get("due") and t["due"] <= today)
+        sub = T("{n}개 남음", n=len(left)) if items else ""
+        if soon:
+            sub += "  ·  " + T("마감 {n}", n=soon)
+        self.sub.setText(sub)
         if any(t.get("done") for t in items):
             cl = _tool("trash", T("끝낸 일 지우기"))
             cl.clicked.connect(lambda: self.save([t for t in self.items() if not t.get("done")]))
             self.tools.addWidget(cl)
+        # 입력 줄: [할 일 ………][기한]
+        row = QHBoxLayout()
+        row.setSpacing(4)
         self.input = QLineEdit()
         self.input.setPlaceholderText(T("할 일을 적고 Enter"))
+        self.input.setMinimumWidth(10)
+        self.input.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.input.setStyleSheet(f"QLineEdit {{ background:{k['card2']}; border:1px solid {k['line']}; border-radius:8px;"
                                  f" padding:6px 10px; color:{k['ink']}; font-size:9pt; }}"
                                  f"QLineEdit:focus {{ border-color:{ACCENT}; }}")
         self.input.returnPressed.connect(self._add)
-        self.body.addWidget(self.input)
-        order = sorted(items, key=lambda t: (t.get("done", False), -t.get("ts", 0)))
-        for t in order[:8]:
-            row = QHBoxLayout()
-            row.setSpacing(6)
-            done = bool(t.get("done"))
-            cb = QCheckBox(_short(t["text"], 28))
-            cb.setToolTip(t["text"])
-            cb.setChecked(done)
-            cb.setCursor(Qt.PointingHandCursor)
-            cb.setStyleSheet(f"QCheckBox {{ color:{k['sub'] if done else k['ink']}; font-size:9pt; spacing:8px;"
-                             f" {'text-decoration:line-through;' if done else ''} }}"
-                             f"QCheckBox::indicator {{ width:15px; height:15px; border-radius:4px;"
-                             f" border:1.5px solid {k['line2']}; background:{k['card']}; }}"
-                             f"QCheckBox::indicator:checked {{ background:{ACCENT}; border-color:{ACCENT}; }}")
-            cb.toggled.connect(lambda on, ts=t.get("ts"): self._set(ts, on))
-            row.addWidget(cb, 1)
-            x = _tool("close", T("지우기"), 22)
-            x.clicked.connect(lambda _=False, ts=t.get("ts"): self.save([u for u in self.items() if u.get("ts") != ts]))
-            row.addWidget(x)
-            self.body.addLayout(row)
-        if len(items) > 8:
-            self.body.addWidget(text(T("외 {n}개", n=len(items) - 8), "sub"))
-        if not items:
-            self.body.addWidget(text(T("오늘 할 일을 적어 두세요. 끝내면 체크합니다."), "sub", wrap=True))
+        row.addWidget(self.input, 1)
+        db = QToolButton()
+        db.setCursor(Qt.PointingHandCursor)
+        db.setToolTip(T("마감 기한 정하기 (정하지 않으면 오늘 할 일)"))
+        if self.new_due:
+            db.setText(dt.date.fromisoformat(self.new_due).strftime("%m/%d"))
+        else:
+            db.setIcon(icons.icon("calendar", k["mut"], 16))
+        db.setStyleSheet(f"QToolButton {{ border:1px solid {ACCENT if self.new_due else k['line']}; border-radius:8px;"
+                         f" padding:4px 7px; background:{k['card2']}; color:{ACCENT}; font-size:8.5pt; font-weight:bold; }}"
+                         f"QToolButton:hover {{ border-color:{ACCENT}; }}"
+                         "QToolButton::menu-indicator { image:none; width:0; }")
+        db.setMenu(due_menu(db, self.new_due, self._pick_new_due))
+        db.setPopupMode(QToolButton.InstantPopup)
+        row.addWidget(db)
+        self.body.addLayout(row)
+        gc = self.page.gcal
+        gdone = set(json.loads(self.page.settings.value(GDONE, "[]") or "[]"))
+        horizon = (dt.date.today() + dt.timedelta(days=GCAL_DAYS)).isoformat()
+        g_today = [{"gcal": e, "text": e.title, "done": e.key in gdone, "ts": 0} for e in gc.on(today)]
+        g_due = [{"gcal": e, "text": e.title, "done": e.key in gdone, "ts": 0, "due": e.day}
+                 for e in gc.events if today < e.day <= horizon]
+        if not items and not g_today and not g_due:
+            self.body.addWidget(text(T("오늘 할 일을 적어 두세요. 끝내면 체크합니다. 달력 단추로 마감 기한을 정하면 "
+                                       "아래 '마감 기한' 에 D-day 와 함께 모입니다."), "sub", wrap=True))
+            return
+        key = lambda t: (t.get("done", False), -t.get("ts", 0))
+        today_items = sorted(g_today, key=lambda t: (t["done"], t["gcal"].hm)) + \
+            sorted((t for t in items if not t.get("due")), key=key)
+        due_items = sorted([t for t in items if t.get("due")] + g_due,
+                           key=lambda t: (t.get("done", False), t["due"], -t.get("ts", 0)))
+        for title, group, empty in ((T("오늘"), today_items, T("오늘 할 일이 없습니다.")),
+                                    (T("마감 기한"), due_items, T("기한이 있는 일이 없습니다."))):
+            h = text(title, "sub")
+            h.setStyleSheet(f"color:{k['sub']}; font-size:8pt; font-weight:bold; padding-top:2px;")
+            self.body.addWidget(h)
+            if not group:
+                self.body.addWidget(text(empty, "small"))
+            for t in group[:self.MAX]:
+                self.body.addWidget(self._row(t, k))
+            if len(group) > self.MAX:
+                self.body.addWidget(text(T("외 {n}개", n=len(group) - self.MAX), "sub"))
+
+    def _row(self, t, k) -> QWidget:
+        w = QWidget()
+        w.setContextMenuPolicy(Qt.CustomContextMenu)
+        row = QHBoxLayout(w)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        done = bool(t.get("done"))
+        ts = t.get("ts")
+        ev = t.get("gcal")
+        cb = QCheckBox()
+        cb.setChecked(done)
+        cb.setCursor(Qt.PointingHandCursor)
+        cb.setStyleSheet(f"QCheckBox::indicator {{ width:15px; height:15px; border-radius:4px;"
+                         f" border:1.5px solid {k['line2']}; background:{k['card']}; }}"
+                         f"QCheckBox::indicator:checked {{ background:{ACCENT}; border-color:{ACCENT}; }}")
+        if ev is not None:
+            cb.toggled.connect(lambda on, key=ev.key: self._set_gcal(key, on))
+        else:
+            cb.toggled.connect(lambda on, ts=ts: self._set(ts, on))
+        row.addWidget(cb)
+        lb = ElideLabel(((ev.hm or T("종일")) + "  " if ev is not None and not t.get("due") else "") + t["text"])
+        tip = t["text"]
+        if ev is not None:
+            tip = T("구글 캘린더") + " · " + (ev.start.replace("T", " ")) + (f"\n{ev.where}" if ev.where else "") + "\n" + tip
+        if t.get("due"):
+            tip += "\n" + T("마감 {d}", d=t["due"])
+        lb.setToolTip(tip + "\n" + (T("오른쪽 버튼: 구글 캘린더에서 보기") if ev is not None else T("오른쪽 버튼: 마감 기한 바꾸기")))
+        f = lb.font()
+        f.setPointSizeF(9)
+        f.setStrikeOut(done)
+        lb.setFont(f)
+        lb.setStyleSheet(f"color:{k['sub'] if done else k['ink']};")
+        lb.setCursor(Qt.PointingHandCursor)
+        lb.mousePressEvent = lambda e, cb=cb: cb.toggle() if e.button() == Qt.LeftButton else None
+        row.addWidget(lb, 1)
+        if t.get("due") and not done:
+            txt, col = _dday(t["due"])
+            c = k[col]
+            bd = QLabel(txt)
+            bd.setStyleSheet(f"color:{c}; border:1px solid {c}; border-radius:7px; padding:0 5px; font-size:7.5pt;"
+                             " font-weight:bold;")
+            row.addWidget(bd)
+        if ev is not None:                          # 구글 일정: 지우기 대신 캘린더 표시
+            gi = QLabel()
+            gi.setPixmap(icons.pixmap("calendar", ACCENT, 14))
+            gi.setFixedSize(22, 22)
+            gi.setAlignment(Qt.AlignCenter)
+            gi.setToolTip(T("구글 캘린더 일정"))
+            row.addWidget(gi)
+            w.customContextMenuRequested.connect(lambda pos, w=w, ev=ev: self._gcal_menu(w, ev).exec(w.mapToGlobal(pos)))
+            return w
+        x = _tool("close", T("지우기"), 22)
+        x.clicked.connect(lambda _=False, ts=ts: self.save([u for u in self.items() if u.get("ts") != ts]))
+        row.addWidget(x)
+        w.customContextMenuRequested.connect(
+            lambda pos, w=w, t=t: due_menu(w, t.get("due"), lambda d, ts=ts: self._set_due(ts, d)).exec(w.mapToGlobal(pos)))
+        return w
+
+    def _pick_new_due(self, d):
+        self.new_due = d
+        typed = self.input.text()
+        self.refresh()
+        self.input.setText(typed)
+        QTimer.singleShot(0, lambda: self.input.setFocus())
 
     def _add(self):
         t = self.input.text().strip()
         if t:
-            self.save(self.items() + [{"text": t, "done": False, "ts": time.time()}], focus=True)
+            item = {"text": t, "done": False, "ts": time.time()}
+            if self.new_due:
+                item["due"] = self.new_due
+            self.new_due = None
+            self.save(self.items() + [item], focus=True)
 
     def _set(self, ts, on):
         items = self.items()
@@ -268,13 +439,39 @@ class TodoSection(Section):
                 t["done"] = on
         self.save(items)
 
+    def _set_gcal(self, key, on):
+        done = set(json.loads(self.page.settings.value(GDONE, "[]") or "[]"))
+        (done.add if on else done.discard)(key)
+        live = {e.key for e in self.page.gcal.events}
+        self.page.settings.setValue(GDONE, json.dumps(sorted(k for k in done if k in live), ensure_ascii=False))
+        self.refresh()
+
+    def _gcal_menu(self, parent, ev) -> QMenu:
+        m = QMenu(parent)
+        d = dt.date.fromisoformat(ev.day)
+        m.addAction(T("구글 캘린더에서 보기"),
+                    lambda: QDesktopServices.openUrl(QUrl(f"{WEB_URL}/day/{d.year}/{d.month}/{d.day}")))
+        return m
+
+    def _set_due(self, ts, d):
+        items = self.items()
+        for t in items:
+            if t.get("ts") == ts:
+                if d:
+                    t["due"] = d
+                else:
+                    t.pop("due", None)
+        self.save(items)
+
 
 # 캘린더 ------------------------------------------------------------------------
 class MonthView(QWidget):
     """이번 달 달력: 오늘은 강조색 원, 일정이 있는 날은 밑줄 (마우스를 올리면 내용)."""
 
-    def __init__(self):
+    def __init__(self, settings=None, gcal=None):
         super().__init__()
+        self.settings = settings
+        self.gcal = gcal
         today = dt.date.today()
         self.y, self.m = today.year, today.month
         self.v = QVBoxLayout(self)
@@ -309,6 +506,14 @@ class MonthView(QWidget):
             l.setStyleSheet(f"color:{k['neg'] if i == 0 else k['sub']}; font-size:7.5pt;")
             g.addWidget(l, 0, i)
         today = dt.date.today()
+        events = dict(SCHEDULE)                        # 날짜 → 일정 글 (할 일 마감 포함)
+        for t in (todos(self.settings) if self.settings is not None else []):
+            if t.get("due") and not t.get("done"):
+                line = T("마감") + " · " + t["text"]
+                events[t["due"]] = events[t["due"]] + "\n" + line if t["due"] in events else line
+        for e in (self.gcal.events if self.gcal is not None else []):
+            line = (e.hm + " " if e.hm else "") + e.title
+            events[e.day] = events[e.day] + "\n" + line if e.day in events else line
         cal = calendar.Calendar(firstweekday=6)
         for r, week in enumerate(cal.monthdatescalendar(self.y, self.m)):
             for c, day in enumerate(week):
@@ -321,16 +526,21 @@ class MonthView(QWidget):
                 css = f"font-size:8.5pt; color:{col};"
                 if day == today:
                     css = f"font-size:8.5pt; color:white; background:{ACCENT}; border-radius:12px; font-weight:bold;"
-                elif key in SCHEDULE and not other:
+                elif key in events and not other:
                     css += f"border-bottom:2px solid {ACCENT};"
-                if key in SCHEDULE:
-                    l.setToolTip(SCHEDULE[key])
+                if key in events:
+                    l.setToolTip(events[key])
                 l.setStyleSheet(css)
                 g.addWidget(l, r + 1, c)
         self.v.addLayout(g)
-        items = sorted((d, t) for d, t in SCHEDULE.items() if d.startswith(f"{self.y}-{self.m:02d}"))
+        first = dt.date.today().isoformat() if (self.y, self.m) == (today.year, today.month) else ""
+        items = sorted((d, t) for d, t in events.items() if d.startswith(f"{self.y}-{self.m:02d}") and d >= first)
         for d, t in items[:4]:
-            self.v.addWidget(text(T("{d}일", d=int(d[-2:])) + f"  ·  {t}", "small"))
+            lb = ElideLabel(T("{d}일", d=int(d[-2:])) + "  ·  " + t.replace("\n", "  ·  "))
+            lb.setToolTip(t)
+            lb.setStyleSheet(f"color:{k['sub']}; font-size:8pt;")
+            lb.setFixedHeight(18)
+            self.v.addWidget(lb)
         if not items:
             self.v.addWidget(text(T("이번 달 일정이 없습니다."), "sub"))
 
@@ -340,7 +550,90 @@ class CalendarSection(Section):
         super().__init__(page, "calendar", T("캘린더"))
 
     def fill(self):
-        self.body.addWidget(MonthView())
+        gc = self.page.gcal
+        k = pal()
+        if gc.connected():
+            self.sub.setText(T("구글 캘린더"))
+            r = _tool("update", T("새로 고침"))
+            r.clicked.connect(gc.fetch)
+            self.tools.addWidget(r)
+            mm = _tool("more", T("더 보기"))
+            menu = QMenu(mm)
+            menu.addAction(T("구글 캘린더 열기"), lambda: QDesktopServices.openUrl(QUrl(WEB_URL)))
+            menu.addAction(T("캘린더 주소 바꾸기"), self.connect_dialog)
+            menu.addSeparator()
+            menu.addAction(T("연결 해제"), gc.disconnect)
+            mm.setMenu(menu)
+            mm.setPopupMode(QToolButton.InstantPopup)
+            self.tools.addWidget(mm)
+        self.body.addWidget(MonthView(self.page.settings, gc))
+        if gc.error:
+            e = text(gc.error, "small", wrap=True)
+            e.setStyleSheet(f"color:{k['neg']}; font-size:8pt;")
+            self.body.addWidget(e)
+        if not gc.connected():
+            c = pill(T("구글 캘린더 연결"), "outline")
+            c.clicked.connect(self.connect_dialog)
+            self.body.addWidget(c, 0, Qt.AlignLeft)
+
+    def connect_dialog(self):
+        if GCalDialog(self, self.page.gcal).exec():
+            self.page.gcal.fetch()
+            self.refresh()
+
+
+class GCalDialog(QDialog):
+    def __init__(self, parent, gc: GCal):
+        super().__init__(parent)
+        self.gc = gc
+        self.setWindowTitle(T("구글 캘린더 연결"))
+        self.setMinimumWidth(480)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 18, 20, 16)
+        v.setSpacing(10)
+        v.addWidget(text(T("구글 캘린더 연결"), "h2"))
+        v.addWidget(text(T("구글 캘린더의 'iCal 형식의 비공개 주소' 를 넣으면 일정이 대시보드 캘린더와 할 일(오늘 · 마감 기한)에 "
+                           "나옵니다. 로그인 없이 읽기만 하며, 주소는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
+                         "p", wrap=True))
+        steps = QLabel(T("1. 구글 캘린더 설정을 엽니다 (아래 단추)<br>2. 왼쪽 '내 캘린더의 설정' 에서 캘린더를 고릅니다<br>"
+                         "3. '캘린더 통합' 의 <b>iCal 형식의 비공개 주소</b> 를 복사합니다<br>"
+                         "4. 아래 칸에 붙여 넣습니다 (캘린더가 여럿이면 한 줄에 하나씩)"))
+        steps.setWordWrap(True)
+        steps.setStyleSheet("font-size:9pt;")
+        v.addWidget(steps)
+        op = pill(T("구글 캘린더 설정 열기"), "outline")
+        op.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(SETTINGS_URL)))
+        v.addWidget(op, 0, Qt.AlignLeft)
+        from PySide6.QtWidgets import QPlainTextEdit
+        self.urls = QPlainTextEdit("\n".join(gc.urls()))
+        self.urls.setPlaceholderText("https://calendar.google.com/calendar/ical/…/private-…/basic.ics")
+        self.urls.setFixedHeight(80)
+        v.addWidget(self.urls)
+        self.msg = text("", "small", wrap=True)
+        v.addWidget(self.msg)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = pill(T("취소"), "outline")
+        cancel.clicked.connect(self.reject)
+        ok = pill(T("연결"), "primary")
+        ok.clicked.connect(self._ok)
+        btns.addWidget(cancel)
+        btns.addWidget(ok)
+        v.addLayout(btns)
+
+    def _ok(self):
+        urls = [u.strip() for u in self.urls.toPlainText().splitlines() if u.strip()]
+        if not urls:
+            self.msg.setText(T("캘린더 주소를 넣어 주세요."))
+            return
+        self.msg.setText(T("연결을 확인하는 중…"))
+        QGuiApplication.processEvents()
+        err = self.gc.test(urls)
+        if err:
+            self.msg.setText(err)
+            return
+        self.gc.save(urls)
+        self.accept()
 
 
 # 최근 파일 ---------------------------------------------------------------------
@@ -930,6 +1223,17 @@ SECTIONS = {"todo": TodoSection, "calendar": CalendarSection, "recent": RecentSe
 
 
 # 화면 -------------------------------------------------------------------------
+class ColumnScroll(QScrollArea):
+    """옆 칸(왼쪽 · 오른쪽): 안쪽 폭을 늘 보이는 폭에 고정한다.
+    긴 글이 들어와도 칸이 넓어지거나 옆으로 밀려 잘리지 않는다."""
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        w = self.widget()
+        if w is not None:
+            w.setFixedWidth(self.viewport().width())
+
+
 class DashboardPage(QWidget):
     def __init__(self, win):
         super().__init__()
@@ -941,6 +1245,11 @@ class DashboardPage(QWidget):
         self.outer.setSpacing(14)
         self.sections: dict[str, Section] = {}
         self.head = self.body_w = None
+        self.gcal = GCal()                     # 구글 캘린더 (언어를 바꿔 다시 만들어도 같이 씀)
+        self.gcal.updated.connect(self._gcal_updated)
+        self._gtimer = QTimer(self, interval=15 * 60 * 1000, timeout=self.gcal.fetch)
+        self._gtimer.start()
+        QTimer.singleShot(2000, self.gcal.fetch)
         self._build()
         store().loaded.connect(self._folders_loaded)   # 다른 스레드에서 옴: 메서드로 이어야 화면 스레드에서 실행된다
 
@@ -979,7 +1288,7 @@ class DashboardPage(QWidget):
         self.sections = {}
         cols = {}
         for key, width in (("left", 280), ("right", 300)):
-            sc = QScrollArea()
+            sc = ColumnScroll()
             sc.setWidgetResizable(True)
             sc.setFrameShape(QFrame.NoFrame)
             sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -1016,6 +1325,10 @@ class DashboardPage(QWidget):
         self._build()
         self.refresh()
         store().load(force=True)          # 분류 이름 중 '내 업무 폴더 · 낱개 파일' 도 새 언어로
+
+    def _gcal_updated(self):
+        self.refresh_section("calendar")
+        self.refresh_section("todo")
 
     def _folders_loaded(self, _d):
         self.refresh_section("library")

@@ -47,7 +47,33 @@ EN: dict[str, str] = {
     "오늘도 수고하셨습니다": "Good evening",
     # 할 일
     "할 일": "To-do", "할 일을 적고 Enter": "Type a task and press Enter", "{n}개 남음": "{n} left",
-    "끝낸 일 지우기": "Clear completed", "외 {n}개": "+{n} more",
+    "끝낸 일 지우기": "Clear completed",
+    "{n}일 지남": "{n}d overdue", "오늘": "Today", "내일": "Tomorrow", "이번 주 금요일": "This Friday",
+    "다음 주 월요일": "Next Monday", "기한 없음 (오늘 할 일)": "No deadline (today)", "마감 {n}": "{n} due",
+    "마감 기한 정하기 (정하지 않으면 오늘 할 일)": "Set a deadline (none = today's task)",
+    "오늘 할 일을 적어 두세요. 끝내면 체크합니다. 달력 단추로 마감 기한을 정하면 아래 '마감 기한' 에 D-day 와 함께 모입니다.":
+        "Write down today's tasks and tick them off when done. Set a deadline with the calendar button and the task "
+        "is listed under 'Deadlines' with a D-day count.",
+    "마감 기한": "Deadlines", "오늘 할 일이 없습니다.": "Nothing for today.", "기한이 있는 일이 없습니다.": "No tasks with a deadline.",
+    "마감 {d}": "Due {d}",
+    "종일": "All day", "구글 캘린더": "Google Calendar", "구글 캘린더 일정": "Google Calendar event",
+    "오른쪽 버튼: 구글 캘린더에서 보기": "Right-click: open in Google Calendar", "구글 캘린더에서 보기": "Open in Google Calendar",
+    "구글 캘린더 열기": "Open Google Calendar", "캘린더 주소 바꾸기": "Change calendar address",
+    "구글 캘린더 연결": "Connect Google Calendar",
+    "구글 캘린더의 'iCal 형식의 비공개 주소' 를 넣으면 일정이 대시보드 캘린더와 할 일(오늘 · 마감 기한)에 나옵니다. 로그인 없이 읽기만 하며, 주소는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다.":
+        "Paste your Google Calendar's 'Secret address in iCal format' and its events appear in the dashboard calendar "
+        "and to-do list (Today · Deadlines). No sign-in, read-only; the address is encrypted with your Windows account "
+        "and stored only on this PC.",
+    "1. 구글 캘린더 설정을 엽니다 (아래 단추)<br>2. 왼쪽 '내 캘린더의 설정' 에서 캘린더를 고릅니다<br>3. '캘린더 통합' 의 <b>iCal 형식의 비공개 주소</b> 를 복사합니다<br>4. 아래 칸에 붙여 넣습니다 (캘린더가 여럿이면 한 줄에 하나씩)":
+        "1. Open Google Calendar settings (button below)<br>2. Pick a calendar under 'Settings for my calendars'<br>"
+        "3. Under 'Integrate calendar', copy the <b>Secret address in iCal format</b><br>"
+        "4. Paste it below (one per line for several calendars)",
+    "구글 캘린더 설정 열기": "Open Google Calendar settings", "캘린더 주소를 넣어 주세요.": "Paste a calendar address.",
+    "주소는 https:// 로 시작해야 합니다: {u}": "The address must start with https://: {u}",
+    "캘린더 주소를 읽지 못했습니다: {e}": "Could not read the calendar address: {e}",
+    "캘린더(iCal) 주소가 아닙니다. 'iCal 형식의 비공개 주소' 를 복사해 넣으세요.":
+        "That is not a calendar (iCal) address. Copy the 'Secret address in iCal format'.",
+    "구글 캘린더를 받지 못했습니다: {e}": "Could not fetch Google Calendar: {e}", "오른쪽 버튼: 마감 기한 바꾸기": "Right-click: change the deadline", "마감": "Due", "외 {n}개": "+{n} more",
     "오늘 할 일을 적어 두세요. 끝내면 체크합니다.": "Write down today's tasks and tick them off when done.",
     # 캘린더
     "캘린더": "Calendar", "{y}년 {m}월": "{m}/{y}", "이전 달": "Previous month", "다음 달": "Next month",
