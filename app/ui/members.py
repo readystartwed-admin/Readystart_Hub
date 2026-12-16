@@ -11,6 +11,15 @@ from .. import theme
 from ..auth import ROLE_LABEL, STATUS_LABEL, Accounts, AuthError, User, generate_temp_password
 
 from ..products import APPS
+from hub.dashlang import T, en as is_en
+
+# 단추 이름: 같은 한국어라도 표 상태(Approved · Suspended)와 단추(Approve · Suspend)의 영어가 다름
+BTN_EN = {"승인": "Approve", "정지": "Suspend"}
+
+
+def B(ko: str) -> str:
+    return BTN_EN.get(ko) or T(ko) if is_en() else ko
+
 
 # 열 순서 (사용자 요청 2026-12-14): 이름 · 생년월일 · 부서 · 휴대폰 · 아이디 · 권한 · 상태 · 앱들 · 가입일 · 마지막 로그인 · 메모
 BASE_COLS = ["이름", "생년월일", "부서", "휴대폰", "아이디", "권한", "상태"]   # 연락처 등은 관리자만 봄
@@ -47,21 +56,21 @@ REQ_COLS = ["이름", "부서", "아이디", "요청한 앱", "요청 시각", "
 class AddMemberDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("회원 추가")
+        self.setWindowTitle(T("회원 추가"))
         f = QFormLayout(self)
         self.user, self.name, self.pw = QLineEdit(), QLineEdit(), QLineEdit(generate_temp_password())
         self.role = QComboBox()
-        self.role.addItem("회원", "member")
-        self.role.addItem("관리자", "admin")
-        f.addRow("아이디", self.user)
-        f.addRow("이름", self.name)
-        f.addRow("비밀번호", self.pw)
-        f.addRow("권한", self.role)
-        f.addRow(QLabel("추가한 계정은 바로 사용할 수 있습니다 (승인 필요 없음)."))
+        self.role.addItem(T("회원"), "member")
+        self.role.addItem(T("관리자"), "admin")
+        f.addRow(T("아이디"), self.user)
+        f.addRow(T("이름"), self.name)
+        f.addRow(T("비밀번호"), self.pw)
+        f.addRow(T("권한"), self.role)
+        f.addRow(QLabel(T("추가한 계정은 바로 사용할 수 있습니다 (승인 필요 없음).")))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("추가")
+        bb.button(QDialogButtonBox.Ok).setText(T("추가"))
         bb.button(QDialogButtonBox.Ok).setProperty("primary", True)
-        bb.button(QDialogButtonBox.Cancel).setText("취소")
+        bb.button(QDialogButtonBox.Cancel).setText(T("취소"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         f.addRow(bb)
@@ -77,12 +86,12 @@ class MembersTab(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 22, 28, 22)
         lay.setSpacing(10)
-        self.title = QLabel("회원 관리")
+        self.title = QLabel(T("회원 관리"))
         self.title.setFont(theme.brand_font(26))
         lay.addWidget(self.title)
-        self.sub = QLabel("가입 신청 승인, 앱 사용 승인 요청 처리, 앱별 사용 권한, 정지, 권한 변경, 비밀번호 초기화를 할 수 "
-                          "있습니다. 앱 이름 칸을 체크하면 그 회원이 해당 앱을 쓸 수 있습니다 (회원 화면에 바로 반영). "
-                          "이 탭은 관리자만 볼 수 있습니다.")
+        self.sub = QLabel(T("가입 신청 승인, 앱 사용 승인 요청 처리, 앱별 사용 권한, 정지, 권한 변경, 비밀번호 초기화를 할 수 "
+                            "있습니다. 앱 이름 칸을 체크하면 그 회원이 해당 앱을 쓸 수 있습니다 (회원 화면에 바로 반영). "
+                            "이 탭은 관리자만 볼 수 있습니다."))
         self.sub.setWordWrap(True)
         lay.addWidget(self.sub)
 
@@ -92,7 +101,7 @@ class MembersTab(QWidget):
         for key, text in [("approve", "승인"), ("suspend", "정지"), ("resume", "정지 해제"),
                           ("make_admin", "관리자 지정"), ("make_member", "관리자 해제"),
                           ("reset_pw", "비밀번호 초기화"), ("edit", "이름/메모 수정"), ("delete", "삭제")]:
-            b = QPushButton(text)
+            b = QPushButton(B(text))
             b.clicked.connect(lambda _=False, k=key: self.act(k))
             if key == "approve":
                 b.setProperty("primary", True)
@@ -101,7 +110,7 @@ class MembersTab(QWidget):
             bar.addWidget(b)
             self.btns[key] = b
         bar.addStretch(1)
-        add = QPushButton("+ 회원 추가")
+        add = QPushButton("+ " + T("회원 추가"))
         add.clicked.connect(self.add_member)
         bar.addWidget(add)
         lay.addLayout(bar)
@@ -115,7 +124,7 @@ class MembersTab(QWidget):
         f = self.req_title.font(); f.setBold(True); f.setPointSizeF(f.pointSizeF() + 1.5); self.req_title.setFont(f)
         rl.addWidget(self.req_title)
         self.req_table = QTableWidget(0, len(REQ_COLS))
-        self.req_table.setHorizontalHeaderLabels(REQ_COLS)
+        self.req_table.setHorizontalHeaderLabels([T(c) for c in REQ_COLS])
         self.req_table.verticalHeader().hide()
         self.req_table.setSelectionMode(QAbstractItemView.NoSelection)
         self.req_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -132,7 +141,7 @@ class MembersTab(QWidget):
         self.summary = QLabel()
         lay.addWidget(self.summary)
         self.table = QTableWidget(0, len(COLS))
-        self.table.setHorizontalHeaderLabels(COLS)
+        self.table.setHorizontalHeaderLabels([T(c) for c in COLS])
         for i, p in enumerate(APPS):              # 앱 제목에 로고
             self.table.horizontalHeaderItem(APP_COL0 + i).setIcon(app_icon(p))
         self.table.setIconSize(QSize(18, 18))
@@ -152,9 +161,9 @@ class MembersTab(QWidget):
         self.table.itemChanged.connect(self._on_item_changed)
         self._filling = False
         lay.addWidget(self.table, 1)
-        note = QLabel(("※ 계정은 온라인 회원 서버에 저장되며 Readystart Hub 와 모든 앱이 함께 씁니다. "
-                       if getattr(accounts, "online", False) else "※ 계정은 이 PC 의 데이터 파일에 저장됩니다. ") +
-                      "비밀번호는 암호화되어 저장되며, 관리자도 원래 비밀번호는 볼 수 없습니다 (초기화만 가능).")
+        note = QLabel((T("※ 계정은 온라인 회원 서버에 저장되며 Readystart Hub 와 모든 앱이 함께 씁니다. ")
+                       if getattr(accounts, "online", False) else T("※ 계정은 이 PC 의 데이터 파일에 저장됩니다. ")) +
+                      T("비밀번호는 암호화되어 저장되며, 관리자도 원래 비밀번호는 볼 수 없습니다 (초기화만 가능)."))
         note.setWordWrap(True)
         self.note = note
         lay.addWidget(note)
@@ -179,7 +188,7 @@ class MembersTab(QWidget):
         try:
             users = self.accounts.list()
         except AuthError as ex:
-            self.summary.setText(f"회원 목록을 불러오지 못했습니다: {ex}")
+            self.summary.setText(T("회원 목록을 불러오지 못했습니다: {e}", e=ex))
             return
         try:
             grants = self.accounts.grants()
@@ -200,8 +209,8 @@ class MembersTab(QWidget):
             self.table.setColumnHidden(c, grants is None)   # 앱 권한 기능이 없으면 숨김
         status_col = {"pending": theme.t("acc"), "active": theme.t("ok"), "suspended": theme.t("neg")}
         for r, u in enumerate(users):
-            vals = [u.name, u.birth, u.dept, u.phone, u.username + ("  (나)" if u.id == self.me.id else ""),
-                    ROLE_LABEL.get(u.role, u.role), STATUS_LABEL.get(u.status, u.status)] + [""] * len(APPS) + \
+            vals = [u.name, u.birth, u.dept, u.phone, u.username + ("  " + T("(나)") if u.id == self.me.id else ""),
+                    T(ROLE_LABEL.get(u.role, u.role)), T(STATUS_LABEL.get(u.status, u.status))] + [""] * len(APPS) + \
                    [short_date(u.created_at), short_date(u.last_login), u.note]
             for c, v in enumerate(vals):
                 if c in self._app_cols():
@@ -221,9 +230,9 @@ class MembersTab(QWidget):
         self._fill_requests(reqs or [])
         n_p = sum(u.status == "pending" for u in users)
         n_r = len(reqs or [])
-        self.summary.setText(f"전체 {len(users)}명  ·  관리자 {sum(u.role == 'admin' for u in users)}명  ·  "
-                             f"승인 대기 {n_p}명  ·  앱 승인 요청 {n_r}건  ·  "
-                             f"정지 {sum(u.status == 'suspended' for u in users)}명")
+        self.summary.setText(T("전체 {a}명  ·  관리자 {b}명  ·  승인 대기 {c}명  ·  앱 승인 요청 {d}건  ·  정지 {e}명",
+                               a=len(users), b=sum(u.role == 'admin' for u in users), c=n_p, d=n_r,
+                               e=sum(u.status == 'suspended' for u in users)))
         self.pending_changed.emit(n_p + n_r)
         self.update_buttons()
 
@@ -235,7 +244,7 @@ class MembersTab(QWidget):
         self.req_box.setVisible(bool(rows))
         if not rows:
             return
-        self.req_title.setText(f"앱 사용 승인 요청 {len(rows)}건 — 승인하면 회원 화면에 바로 반영됩니다")
+        self.req_title.setText(T("앱 사용 승인 요청 {n}건 — 승인하면 회원 화면에 바로 반영됩니다", n=len(rows)))
         self.req_table.setRowCount(0)            # 이전 버튼들을 지우고 새로 채움
         self.req_table.setRowCount(len(rows))
         for r, q in enumerate(rows):
@@ -251,10 +260,10 @@ class MembersTab(QWidget):
             h = QHBoxLayout(w)
             h.setContentsMargins(6, 4, 6, 4)
             h.setSpacing(6)
-            ok = QPushButton("승인")
+            ok = QPushButton(B("승인"))
             ok.setProperty("primary", True)
             ok.clicked.connect(lambda _=False, uid=u.id, app=q["app"]: self._answer(uid, app, True))
-            no = QPushButton("거절")
+            no = QPushButton(T("거절"))
             no.clicked.connect(lambda _=False, uid=u.id, app=q["app"]: self._answer(uid, app, False))
             for b in (ok, no):
                 b.setMinimumWidth(72)
@@ -268,7 +277,7 @@ class MembersTab(QWidget):
         u = self._users.get(uid)
         name = next((p.name for p in APPS if p.id == app), app)
         if not approve and QMessageBox.question(
-                self, "승인 요청 거절", f"'{u.username if u else uid}' 의 {name} 사용 요청을 거절할까요?") != QMessageBox.Yes:
+                self, T("승인 요청 거절"), T("'{u}' 의 {name} 사용 요청을 거절할까요?", u=u.username if u else uid, name=name)) != QMessageBox.Yes:
             return
         try:
             if approve:
@@ -276,7 +285,7 @@ class MembersTab(QWidget):
             else:
                 self.accounts.dismiss_request(self.me, uid, app)
         except AuthError as ex:
-            QMessageBox.warning(self, "앱 사용 승인", str(ex))
+            QMessageBox.warning(self, T("앱 사용 승인"), T(str(ex)))
         self.refresh(uid)
 
     # 앱별 사용 권한 ---------------------------------------------------------
@@ -289,21 +298,21 @@ class MembersTab(QWidget):
         it.setData(Qt.UserRole, u.id)
         it.setData(Qt.UserRole + 1, app_id)
         if u.role == "admin":            # 관리자는 모든 앱 사용
-            it.setText("모든 앱")
+            it.setText(T("모든 앱"))
             it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             it.setForeground(QColor(theme.t("sub")))
-            it.setToolTip("관리자는 모든 앱을 사용할 수 있습니다.")
+            it.setToolTip(T("관리자는 모든 앱을 사용할 수 있습니다."))
             return it
         on = bool(grants and app_id in grants.get(u.id, set()))
         it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
         it.setCheckState(Qt.Checked if on else Qt.Unchecked)
         asked = not on and app_id in getattr(self, "_reqs", {}).get(u.id, set())
-        it.setText("허용" if on else ("요청됨" if asked else ""))
+        it.setText(T("허용") if on else (T("요청됨") if asked else ""))
         if asked:
             it.setForeground(QColor(theme.t("acc")))
             f = it.font(); f.setBold(True); it.setFont(f)
-        it.setToolTip("회원이 사용 승인을 요청했습니다. 체크하면 승인됩니다." if asked
-                      else "체크하면 이 회원이 앱을 사용할 수 있습니다.")
+        it.setToolTip(T("회원이 사용 승인을 요청했습니다. 체크하면 승인됩니다.") if asked
+                      else T("체크하면 이 회원이 앱을 사용할 수 있습니다."))
         return it
 
     def _on_item_changed(self, it):
@@ -314,7 +323,7 @@ class MembersTab(QWidget):
         try:
             self.accounts.set_app_grant(self.me, uid, app_id, on)
         except AuthError as ex:
-            QMessageBox.warning(self, "앱 사용 권한", str(ex))
+            QMessageBox.warning(self, T("앱 사용 권한"), T(str(ex)))
         self.refresh(uid)
 
     def selected_id(self):
@@ -359,42 +368,42 @@ class MembersTab(QWidget):
             if key == "approve":
                 a.set_status(self.me, uid, "active")
             elif key == "suspend":
-                if QMessageBox.question(self, "정지", f"'{u.username}' 계정을 정지할까요?\n정지된 계정은 로그인할 수 없습니다.") != QMessageBox.Yes:
+                if QMessageBox.question(self, T("정지"), T("'{u}' 계정을 정지할까요?\n정지된 계정은 로그인할 수 없습니다.", u=u.username)) != QMessageBox.Yes:
                     return
                 a.set_status(self.me, uid, "suspended")
             elif key == "resume":
                 a.set_status(self.me, uid, "active")
             elif key == "make_admin":
-                if QMessageBox.question(self, "관리자 지정", f"'{u.username}' 에게 관리자 권한을 줄까요?\n"
-                                        "관리자는 회원 관리 탭을 사용할 수 있습니다.") != QMessageBox.Yes:
+                if QMessageBox.question(self, T("관리자 지정"), T("'{u}' 에게 관리자 권한을 줄까요?\n"
+                                        "관리자는 회원 관리 탭을 사용할 수 있습니다.", u=u.username)) != QMessageBox.Yes:
                     return
                 a.set_role(self.me, uid, "admin")
             elif key == "make_member":
                 a.set_role(self.me, uid, "member")
             elif key == "reset_pw":
-                pw, ok = QInputDialog.getText(self, "비밀번호 초기화",
-                                              f"'{u.username}' 의 새 비밀번호 (6자 이상):", QLineEdit.Normal,
+                pw, ok = QInputDialog.getText(self, T("비밀번호 초기화"),
+                                              T("'{u}' 의 새 비밀번호 (6자 이상):", u=u.username), QLineEdit.Normal,
                                               generate_temp_password())
                 if not ok:
                     return
                 a.reset_password(self.me, uid, pw)
                 QGuiApplication.clipboard().setText(pw)
-                QMessageBox.information(self, "비밀번호 초기화",
-                                        f"'{u.username}' 의 비밀번호를 바꿨습니다.\n새 비밀번호: {pw}\n(클립보드에 복사됨)")
+                QMessageBox.information(self, T("비밀번호 초기화"),
+                                        T("'{u}' 의 비밀번호를 바꿨습니다.\n새 비밀번호: {pw}\n(클립보드에 복사됨)", u=u.username, pw=pw))
             elif key == "edit":
-                name, ok = QInputDialog.getText(self, "이름 수정", f"'{u.username}' 의 이름:", QLineEdit.Normal, u.name)
+                name, ok = QInputDialog.getText(self, T("이름 수정"), T("'{u}' 의 이름:", u=u.username), QLineEdit.Normal, u.name)
                 if not ok:
                     return
-                note, ok = QInputDialog.getText(self, "메모 수정", "메모 (부서, 연락처 등):", QLineEdit.Normal, u.note)
+                note, ok = QInputDialog.getText(self, T("메모 수정"), T("메모 (부서, 연락처 등):"), QLineEdit.Normal, u.note)
                 a.set_name(self.me, uid, name, note if ok else None)
             elif key == "delete":
-                if QMessageBox.warning(self, "삭제", f"'{u.username}' 계정을 삭제할까요?\n되돌릴 수 없습니다.",
+                if QMessageBox.warning(self, T("삭제"), T("'{u}' 계정을 삭제할까요?\n되돌릴 수 없습니다.", u=u.username),
                                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                     return
                 a.delete(self.me, uid)
                 uid = None
         except AuthError as ex:
-            QMessageBox.warning(self, "회원 관리", str(ex))
+            QMessageBox.warning(self, T("회원 관리"), T(str(ex)))
         self.refresh(uid)
 
     def add_member(self):
@@ -404,10 +413,10 @@ class MembersTab(QWidget):
                 u = self.accounts.create(d.user.text(), d.pw.text(), d.name.text(), role=d.role.currentData(),
                                          status="active")
             except AuthError as ex:
-                QMessageBox.warning(self, "회원 추가", str(ex))
+                QMessageBox.warning(self, T("회원 추가"), T(str(ex)))
                 continue
             QGuiApplication.clipboard().setText(d.pw.text())
-            QMessageBox.information(self, "회원 추가", f"'{u.username}' 계정을 만들었습니다.\n"
-                                    f"비밀번호: {d.pw.text()}\n(클립보드에 복사됨)")
+            QMessageBox.information(self, T("회원 추가"), T("'{u}' 계정을 만들었습니다.\n"
+                                    "비밀번호: {pw}\n(클립보드에 복사됨)", u=u.username, pw=d.pw.text()))
             self.refresh(u.id)
             break

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QGraphicsDropShadowEffect, QHB
 from ..auth import Accounts, AuthError, check_profile
 from .brand import asset
 from .spectrum import AppTile, art, paint_cover
+from hub.dashlang import T
 
 GATE_CSS = """
 QFrame#gcard { background:#ffffff; border-radius:16px; }
@@ -56,7 +57,7 @@ class LoginWindow(QWidget):
         self.accounts = accounts
         self.settings = QSettings("WorkManager", "WorkManager")
         self.setWindowIcon(QIcon(asset("hub.png" if product.id == "hub" else "app.png")))
-        self.setWindowTitle(f"{product.name} - 로그인")
+        self.setWindowTitle(product.name + " - " + T("로그인"))
         self.setStyleSheet(GATE_CSS)
         self.resize(1040, 700)
         self.setMinimumSize(760, 620)
@@ -76,7 +77,7 @@ class LoginWindow(QWidget):
         col.addStretch(1)
         online = getattr(accounts, "online", False)
         foot = QLabel((f"{product.name}  v{version}" if version else product.name) +
-                      ("   ·   온라인 회원" if online else ""), objectName="gfoot")
+                      ("   ·   " + T("온라인 회원") if online else ""), objectName="gfoot")
         self._col = col
         col.addWidget(foot)
         outer.addLayout(col)
@@ -131,17 +132,17 @@ class LoginWindow(QWidget):
             lay.addLayout(h)
             return h
 
-        self.l_user, self.e_user = field("아이디")
+        self.l_user, self.e_user = field(T("아이디"))
         h = pair()
-        self.l_name, self.e_name = field("이름", ph="홍길동", into=h)
-        self.l_dept, self.e_dept = field("부서", ph="예: 기구설계팀", into=h)
+        self.l_name, self.e_name = field(T("이름"), ph=T("홍길동"), into=h)
+        self.l_dept, self.e_dept = field(T("부서"), ph=T("예: 기구설계팀"), into=h)
         h = pair()
-        self.l_phone, self.e_phone = field("휴대폰 번호", ph="010-1234-5678", into=h)
-        self.l_birth, self.e_birth = field("생년월일", ph="1990-01-31", into=h)
-        self.l_pw, self.e_pw = field("비밀번호", True)
-        self.l_pw2, self.e_pw2 = field("비밀번호 확인", True)
+        self.l_phone, self.e_phone = field(T("휴대폰 번호"), ph="010-1234-5678", into=h)
+        self.l_birth, self.e_birth = field(T("생년월일"), ph="1990-01-31", into=h)
+        self.l_pw, self.e_pw = field(T("비밀번호"), True)
+        self.l_pw2, self.e_pw2 = field(T("비밀번호 확인"), True)
 
-        self.remember = QCheckBox("아이디 저장")
+        self.remember = QCheckBox(T("아이디 저장"))
         lay.addWidget(self.remember)
         self.msg = QLabel(objectName="gerr")
         self.msg.setWordWrap(True)
@@ -216,23 +217,23 @@ class LoginWindow(QWidget):
         self.remember.setVisible(mode == "login")
         name = self.product.name
         if mode == "login":
-            self.title.setText("로그인")
-            self.switch_lbl.setText("새 사용자입니까?")
-            self.switch.setText("회원가입")
-            self.sub.setText("가입된 계정으로 로그인해주세요")
-            self.btn.setText("계속")
+            self.title.setText(T("로그인"))
+            self.switch_lbl.setText(T("새 사용자입니까?"))
+            self.switch.setText(T("회원가입"))
+            self.sub.setText(T("가입된 계정으로 로그인해주세요"))
+            self.btn.setText(T("계속"))
         elif mode == "signup":
-            self.title.setText("계정 만들기")
-            self.switch_lbl.setText("이미 계정이 있습니까?")
-            self.switch.setText("로그인")
-            self.sub.setText("Readystart Hub 계정을 만든 뒤 관리자의 승인을 받으면, 승인된 앱을 로그인 없이 "
-                             "바로 실행할 수 있습니다.")
-            self.btn.setText("가입 신청")
+            self.title.setText(T("계정 만들기"))
+            self.switch_lbl.setText(T("이미 계정이 있습니까?"))
+            self.switch.setText(T("로그인"))
+            self.sub.setText(T("Readystart Hub 계정을 만든 뒤 관리자의 승인을 받으면, 승인된 앱을 로그인 없이 "
+                               "바로 실행할 수 있습니다."))
+            self.btn.setText(T("가입 신청"))
         else:
-            self.title.setText("관리자 계정 만들기")
+            self.title.setText(T("관리자 계정 만들기"))
             self.switch_lbl.setText("")
-            self.sub.setText("처음 실행되었습니다. 관리자 계정을 만들어 주세요.")
-            self.btn.setText("관리자 계정 만들기")
+            self.sub.setText(T("처음 실행되었습니다. 관리자 계정을 만들어 주세요."))
+            self.btn.setText(T("관리자 계정 만들기"))
         self.switch.setVisible(mode != "setup")
         self.switch_lbl.setVisible(mode != "setup")
         self.e_pw.clear()
@@ -256,6 +257,7 @@ class LoginWindow(QWidget):
         self.msg.setStyleSheet("")      # objectName 변경 반영
         self.msg.style().unpolish(self.msg)
         self.msg.style().polish(self.msg)
+        text = T(text)                  # 서버 오류 문구도 지금 언어로
         self.msg.setText(text)
         self.msg.setMinimumHeight(self.msg.fontMetrics().lineSpacing() * max(2, text.count("\n") + 1) + 4)
         self.msg.setVisible(bool(text))
@@ -278,17 +280,17 @@ class LoginWindow(QWidget):
         try:
             if self.mode == "login":
                 if not user or not pw:
-                    raise AuthError("아이디와 비밀번호를 입력하세요.")
+                    raise AuthError(T("아이디와 비밀번호를 입력하세요."))
                 u = self.accounts.login(user, pw)
                 self.settings.setValue("login/username", user if self.remember.isChecked() else "")
                 self.e_pw.clear()
                 self.logged_in.emit(u)
                 return
             if not self.e_name.text().strip():
-                raise AuthError("이름을 입력하세요.")
+                raise AuthError(T("이름을 입력하세요."))
             profile = check_profile(self.e_phone.text(), self.e_birth.text(), self.e_dept.text())
             if pw != self.e_pw2.text():
-                raise AuthError("비밀번호 확인이 일치하지 않습니다.")
+                raise AuthError(T("비밀번호 확인이 일치하지 않습니다."))
             if self.mode == "setup":
                 u = self.accounts.create_first_admin(user, pw, self.e_name.text(), profile=profile)
                 self.settings.setValue("login/username", user)

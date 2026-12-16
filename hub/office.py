@@ -29,6 +29,8 @@ import threading
 import urllib.request
 import webbrowser
 
+from .dashlang import T
+
 PAGE = "hq/index.html"          # v2.5.0: READYSTART 사옥 3D (공장 + 사무실 + 외부). 예전 3D 설계사무소는 화면 안 버튼으로 오감
 OLD_PAGE = "readystart-3d-office.html"
 PORT = 47815
@@ -200,11 +202,11 @@ def open_office(*_) -> str:
     """설계사무소 창을 연다. 실패하면 오류 문구, 성공하면 빈 문자열."""
     log("office: open separate window")
     if not os.path.isfile(os.path.join(office_dir(), PAGE)):
-        return "설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요."
+        return T("설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요.")
     try:
         u = url()
     except OSError as e:
-        return f"설계사무소를 열 수 없습니다: {e}"
+        return T("설계사무소를 열 수 없습니다: {e}", e=e)
     exe = _find_browser()
     if exe:
         try:
@@ -215,7 +217,7 @@ def open_office(*_) -> str:
         except OSError:
             pass
     if not webbrowser.open(u):
-        return "브라우저를 열 수 없습니다. 주소: " + u
+        return T("브라우저를 열 수 없습니다. 주소: ") + u
     return ""
 
 
@@ -320,7 +322,7 @@ def make_page(parent=None):
             self.setAttribute(Qt.WA_NativeWindow, True)
             self.web = None
             v = QVBoxLayout(self)
-            self.wait = QLabel("READY START 를 불러오는 중…", self)
+            self.wait = QLabel(T("READY START 를 불러오는 중…"), self)
             self.wait.setAlignment(Qt.AlignCenter)
             v.addWidget(self.wait)
 
@@ -352,10 +354,10 @@ def make_page(parent=None):
             self.msg.setWordWrap(True)
             self.msg.setTextInteractionFlags(Qt.TextSelectableByMouse)
             v.addWidget(self.msg)
-            again = QPushButton("다시 불러오기", self.err)
+            again = QPushButton(T("다시 불러오기"), self.err)
             again.clicked.connect(self.reload)
             v.addWidget(again)
-            ext = QPushButton("별도 창으로 열기", self.err)
+            ext = QPushButton(T("별도 창으로 열기"), self.err)
             ext.clicked.connect(open_office)
             v.addWidget(ext)
             v.addStretch(2)
@@ -387,11 +389,11 @@ def make_page(parent=None):
             if self.loaded:
                 return ""
             if not os.path.isfile(os.path.join(office_dir(), PAGE)):
-                return "설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요."
+                return T("설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요.")
             try:
                 u = url()
             except OSError as e:
-                return f"설계사무소를 열 수 없습니다: {e}"
+                return T("설계사무소를 열 수 없습니다: {e}", e=e)
             self.loaded = True
             self.ready = False
             self.lay.setCurrentWidget(self.box)          # '불러오는 중' 글자는 자리 위에 있다가 웹 화면에 덮인다
@@ -400,7 +402,7 @@ def make_page(parent=None):
                 self.web.setUrl(QUrl(u))
             except Exception as e:
                 log_exc("office: web view failed")
-                self._show_err(f"Hub 창 안에 설계사무소를 띄우지 못했습니다.\n({e})")
+                self._show_err(T("Hub 창 안에 설계사무소를 띄우지 못했습니다.") + f"\n({e})")
                 return ""
             log("office: load", u)
             self._timer.start()
@@ -425,8 +427,8 @@ def make_page(parent=None):
             if st == QWebViewLoadingInfo.LoadStatus.Succeeded:
                 self._show_web()
             elif st == QWebViewLoadingInfo.LoadStatus.Failed:
-                self._show_err("설계사무소 화면을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.\n"
-                               "(3D 화면 부품을 인터넷에서 받아 옵니다)\n\n" + (info.errorString() or ""))
+                self._show_err(T("설계사무소 화면을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.\n"
+                               "(3D 화면 부품을 인터넷에서 받아 옵니다)") + "\n\n" + (info.errorString() or ""))
 
         def _timeout(self):
             # 완료 신호를 못 받았어도 실제로는 열렸을 수 있다 → 페이지에 직접 물어본다
@@ -449,8 +451,8 @@ def make_page(parent=None):
         def _no_answer(self):
             if self.ready:
                 return
-            self._show_err("Hub 창 안의 웹 화면(Microsoft Edge WebView2)이 응답하지 않습니다.\n"
-                           "'별도 창으로 열기' 를 눌러 주세요. 문제 기록: " + log_path())
+            self._show_err(T("Hub 창 안의 웹 화면(Microsoft Edge WebView2)이 응답하지 않습니다.\n"
+                           "'별도 창으로 열기' 를 눌러 주세요. 문제 기록: ") + log_path())
 
         def _show_err(self, text_: str):
             self._timer.stop()

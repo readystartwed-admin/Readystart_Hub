@@ -5,6 +5,7 @@ from PySide6.QtCore import QObject, QProcess, Signal
 
 from app import updates
 from app.products import Product
+from .dashlang import T
 
 
 class Job(QObject):
@@ -41,18 +42,18 @@ class Job(QObject):
         """Creative Cloud 처럼: 대기 중… / 설치 중…(78%) / 구성 요소 추가 중"""
         if self.phase == "download":
             p = self.percent
-            return f"{self.verb} 중…({int(p * 0.8)}%)" if p is not None else f"{self.verb} 중…"
+            return T(self.verb + " 중…({p}%)", p=int(p * 0.8)) if p is not None else T(self.verb + " 중…")
         if self.phase == "install":
-            return f"{self.product.name} 구성 요소 추가 중" if self.verb == "설치" else f"{self.product.name} 업데이트 적용 중"
+            return T("{name} 구성 요소 추가 중", name=self.product.name) if self.verb == "설치" else T("{name} 업데이트 적용 중", name=self.product.name)
         if self.phase == "remove":
-            return "제거 중…"
-        return "대기 중…"
+            return T("제거 중…")
+        return T("대기 중…")
 
     def start(self):
         if self.uninstall:
             cmd = updates.uninstall_cmd(self.product)
             if not cmd:
-                self._end(False, "제거 정보를 찾을 수 없습니다.")
+                self._end(False, T("제거 정보를 찾을 수 없습니다."))
                 return
             self.phase = "remove"
             self._run(cmd)
@@ -62,7 +63,7 @@ class Job(QObject):
         self.dl = updates.Downloader(self.rel, self)
         self.dl.progress.connect(self._on_progress)
         self.dl.done.connect(self._on_downloaded)
-        self.dl.failed.connect(lambda m: self._end(False, m or "취소했습니다."))
+        self.dl.failed.connect(lambda m: self._end(False, m or T("취소했습니다.")))
         self.dl.start()
 
     def cancel(self):
@@ -84,7 +85,7 @@ class Job(QObject):
         try:
             cmd = updates.install_cmd(self.product, path, self.log)   # Windows: Setup.exe / Mac: dmg → .app 복사
         except OSError as e:
-            self._end(False, f"설치를 준비하지 못했습니다. ({e})")
+            self._end(False, T("설치를 준비하지 못했습니다. ({e})", e=e))
             return
         self._run(cmd)
 
@@ -98,16 +99,16 @@ class Job(QObject):
         self.proc.setProcessEnvironment(env)
         self.proc.finished.connect(self._on_proc)
         self.proc.errorOccurred.connect(lambda e: e == QProcess.FailedToStart and
-                                        self._end(False, "설치 프로그램을 실행하지 못했습니다."))
+                                        self._end(False, T("설치 프로그램을 실행하지 못했습니다.")))
         self.proc.start(cmd[0], cmd[1:])
 
     def _on_proc(self, code, status):
         if code == 0 and status == QProcess.NormalExit:
-            what = "제거했습니다." if self.uninstall else f"{self.verb}했습니다."
-            self._end(True, f"{self.product.name}을(를) {what}")
+            what = "제거" if self.uninstall else self.verb
+            self._end(True, T("{name}을(를) " + what + "했습니다.", name=self.product.name))
         else:
             if self.uninstall:
-                self._end(False, f"제거에 실패했습니다. (코드 {code})")
+                self._end(False, T("제거에 실패했습니다. (코드 {code})", code=code))
             else:
                 self._end(False, updates.setup_error(code, self.log))
 

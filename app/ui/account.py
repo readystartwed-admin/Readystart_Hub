@@ -16,22 +16,23 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QFrame, Q
 from .. import theme
 from . import icons
 from .spectrum import Avatar, avatar_path
+from hub.dashlang import T
 
 
 class PasswordDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("비밀번호 변경")
+        self.setWindowTitle(T("비밀번호 변경"))
         f = QFormLayout(self)
         self.old, self.new, self.new2 = QLineEdit(), QLineEdit(), QLineEdit()
         for e in (self.old, self.new, self.new2):
             e.setEchoMode(QLineEdit.Password)
-        f.addRow("현재 비밀번호", self.old)
-        f.addRow("새 비밀번호", self.new)
-        f.addRow("새 비밀번호 확인", self.new2)
+        f.addRow(T("현재 비밀번호"), self.old)
+        f.addRow(T("새 비밀번호"), self.new)
+        f.addRow(T("새 비밀번호 확인"), self.new2)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("변경")
-        bb.button(QDialogButtonBox.Cancel).setText("취소")
+        bb.button(QDialogButtonBox.Ok).setText(T("변경"))
+        bb.button(QDialogButtonBox.Cancel).setText(T("취소"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         f.addRow(bb)
@@ -42,14 +43,14 @@ def change_password(parent, accounts, user):
     d = PasswordDialog(parent)
     while d.exec() == QDialog.Accepted:
         if d.new.text() != d.new2.text():
-            QMessageBox.warning(parent, "비밀번호 변경", "새 비밀번호 확인이 일치하지 않습니다.")
+            QMessageBox.warning(parent, T("비밀번호 변경"), T("새 비밀번호 확인이 일치하지 않습니다."))
             continue
         try:
             accounts.change_own_password(user, d.old.text(), d.new.text())
         except AuthError as ex:
-            QMessageBox.warning(parent, "비밀번호 변경", str(ex))
+            QMessageBox.warning(parent, T("비밀번호 변경"), T(str(ex)))
             continue
-        QMessageBox.information(parent, "비밀번호 변경", "비밀번호 변경이 완료되었습니다.")
+        QMessageBox.information(parent, T("비밀번호 변경"), T("비밀번호 변경이 완료되었습니다."))
         break
 
 
@@ -111,7 +112,7 @@ class AccountPanel(QWidget):
             av.setAttribute(Qt.WA_TransparentForMouseEvents)
         else:                                   # 큰 사용자 원을 누르면 프로필 사진 바꾸기
             av.badge = True
-            av.setToolTip("프로필 사진 변경")
+            av.setToolTip(T("프로필 사진 변경"))
             av.clicked.connect(lambda: (self.close(), on_photo()))
         hh.addWidget(av, 0, Qt.AlignTop)
         col = QVBoxLayout()
@@ -119,7 +120,7 @@ class AccountPanel(QWidget):
         col.addStretch(1)
         name = QLabel(user.display or user.username, objectName="aname")
         col.addWidget(name)
-        role = "관리자" if user.role == "admin" else "회원"
+        role = T("관리자") if user.role == "admin" else T("회원")
         col.addWidget(QLabel(f"{user.username} · {role}", objectName="amail"))
         self._head_col = col
         col.addStretch(1)
@@ -175,7 +176,7 @@ class AccountPanel(QWidget):
         if ext:
             b = _Link("")
             b.setPixmap(icons.pixmap("external", theme.t("ink"), 16))
-            b.setToolTip("열기")
+            b.setToolTip(T("열기"))
             b.clicked.connect(self._wrap(ext))
             top.addWidget(b)
         cl.addLayout(top)
@@ -265,25 +266,25 @@ def edit_photo(parent, user, changed: Callable[[], None]) -> None:
     from PySide6.QtWidgets import QFileDialog, QMenu
     path = avatar_path(user.username)
     m = QMenu(parent)
-    a_pick = m.addAction("사진 선택…")
-    a_reset = m.addAction("기본 이미지로 되돌리기")
+    a_pick = m.addAction(T("사진 선택…"))
+    a_reset = m.addAction(T("기본 이미지로 되돌리기"))
     a_reset.setEnabled(os.path.exists(path))
     act = m.exec(QCursor.pos())
     if act is a_pick:
-        fn, _ = QFileDialog.getOpenFileName(parent, "프로필 사진 선택", os.path.expanduser("~"),
-                                            "그림 파일 (*.png *.jpg *.jpeg *.bmp *.webp *.gif)")
+        fn, _ = QFileDialog.getOpenFileName(parent, T("프로필 사진 선택"), os.path.expanduser("~"),
+                                            T("그림 파일") + " (*.png *.jpg *.jpeg *.bmp *.webp *.gif)")
         if not fn:
             return
         img = QImage(fn)
         if img.isNull():
-            QMessageBox.warning(parent, "프로필 사진", "그림 파일을 열 수 없습니다.")
+            QMessageBox.warning(parent, T("프로필 사진"), T("그림 파일을 열 수 없습니다."))
             return
         side = min(img.width(), img.height())          # 가운데를 정사각형으로 잘라 256px 로
         img = img.copy((img.width() - side) // 2, (img.height() - side) // 2, side, side)
         img = img.scaled(256, 256, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         if not img.save(path, "PNG"):
-            QMessageBox.warning(parent, "프로필 사진", "사진을 저장하지 못했습니다.")
+            QMessageBox.warning(parent, T("프로필 사진"), T("사진을 저장하지 못했습니다."))
             return
         changed()
     elif act is a_reset:

@@ -10,6 +10,7 @@ from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from hub.version import VERSION
+from hub.dashlang import T
 
 
 class HubApp:
@@ -50,7 +51,7 @@ class HubApp:
     def _loaded(self, err):
         if err is not None:
             self.splash.close()
-            QMessageBox.critical(None, "Readystart Hub", f"Readystart Hub 를 시작하지 못했습니다.\n\n{err}")
+            QMessageBox.critical(None, "Readystart Hub", T("Readystart Hub 를 시작하지 못했습니다.") + f"\n\n{err}")
             self.qapp.exit(1)
             return
         from app.products import HUB
@@ -60,7 +61,7 @@ class HubApp:
         rel = self.model.hub_update()
         if rel:                                 # 로그인 전에도 바로 업데이트할 수 있게
             from app.ui.updater import UpdateDialog
-            self.login.offer_update(f"새 버전 v{rel.version} 으로 업데이트",
+            self.login.offer_update(T("새 버전 v{v} 으로 업데이트", v=rel.version),
                                     lambda: UpdateDialog(rel, VERSION, self.login).exec())
         if self.resumed:
             self._on_login(self.resumed)
@@ -78,7 +79,7 @@ class HubApp:
 
     def _on_logout(self):
         self.accounts.logout()
-        self.login.reset("로그아웃되었습니다.")
+        self.login.reset(T("로그아웃되었습니다."))
         self.login.show()
         self.win.deleteLater()
         self.win = None

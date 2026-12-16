@@ -2109,8 +2109,28 @@ class DashboardPage(QWidget):
         dashlang.set_lang(code)
         self._build()
         self.refresh()
-        if not self.standalone and hasattr(self.win, "_fill_settings"):
-            self.win._fill_settings()         # 환경 설정 화면도 같은 언어로
+        win = self.win
+        # Hub 안 대시보드 ↔ 새 창 대시보드도 같은 언어로
+        main = getattr(win, "dash", None)
+        others = [main]
+        try:
+            wr = getattr(main, "window_ref", None)
+            if wr is not None:
+                wr.setWindowTitle("Readystart Hub · " + T("대시보드"))
+                others.append(wr.page)
+        except RuntimeError:                  # 닫혀서 지워진 창
+            pass
+        for d in others:
+            if d is not None and d is not self:
+                try:
+                    d._build()
+                    d.refresh()
+                except RuntimeError:
+                    pass
+        if hasattr(win, "retranslate"):
+            win.retranslate()                 # Hub 전체(왼쪽 메뉴 · 검색 · 홈 · 앱 · 환경 설정 …)도 같은 언어로
+        elif hasattr(win, "_fill_settings"):
+            win._fill_settings()
         store().load(force=True)          # 분류 이름 중 '내 업무 폴더 · 낱개 파일' 도 새 언어로
 
     def _gcal_updated(self):

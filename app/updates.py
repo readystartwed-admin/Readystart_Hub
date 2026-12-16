@@ -27,6 +27,7 @@ from PySide6.QtCore import QThread, Signal
 
 from .fx import _ssl_context
 from .products import FALLBACK_REPOS, RELEASE_REPO, Product
+from hub.dashlang import T
 
 IS_WIN = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
@@ -63,10 +64,10 @@ def _get(url: str, timeout=8):
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         if e.code == 403:
-            raise UpdateError("업데이트 서버 요청이 너무 많습니다. 잠시 후 다시 시도하세요.") from None
-        raise UpdateError(f"업데이트 정보를 가져오지 못했습니다. (HTTP {e.code})") from None
+            raise UpdateError(T("업데이트 서버 요청이 너무 많습니다. 잠시 후 다시 시도하세요.")) from None
+        raise UpdateError(T("업데이트 정보를 가져오지 못했습니다. (HTTP {code})", code=e.code)) from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise UpdateError("업데이트 서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.") from None
+        raise UpdateError(T("업데이트 서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.")) from None
 
 
 _CACHE: dict[str, list] = {}
@@ -381,7 +382,7 @@ def setup_error(code: int, log: str | None) -> str:
                 break
     except (OSError, TypeError):
         pass
-    return f"{msg} (코드 {code})" + (f"\n{detail}" if detail else "")
+    return T(msg) + T(" (코드 {code})", code=code) + (f"\n{detail}" if detail else "")
 
 
 def uninstall_cmd(product: Product) -> list[str] | None:
@@ -439,7 +440,7 @@ class Downloader(QThread):
                     got += len(chunk)
                     self.progress.emit(got, total)
             if total and got < total:
-                raise UpdateError("다운로드가 중간에 끊겼습니다. 다시 시도하세요.")
+                raise UpdateError(T("다운로드가 중간에 끊겼습니다. 다시 시도하세요."))
             os.replace(part, path)
             self.done.emit(path)
         except InterruptedError:
@@ -450,7 +451,7 @@ class Downloader(QThread):
             self.failed.emit(str(e))
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             _rm(part)
-            self.failed.emit(f"다운로드에 실패했습니다. 인터넷 연결을 확인하세요.\n({e})")
+            self.failed.emit(T("다운로드에 실패했습니다. 인터넷 연결을 확인하세요.") + f"\n({e})")
 
 
 def _rm(p):

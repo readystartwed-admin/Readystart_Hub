@@ -391,7 +391,7 @@ class MapCanvas(Canvas):
         self._desc = [[c.node] + fs._descendants(d, c.node) for c in d.cats]
         self._radius = max([math.sqrt(n.bx ** 2 + n.by ** 2 + n.bz ** 2) for n in d.nodes] + [100.0])
         self.project()
-        QTimer.singleShot(0, lambda: self.fit(animate=False))
+        QTimer.singleShot(0, self, lambda: self.fit(animate=False))   # 화면이 지워지면(언어 바꾸기 등) 부르지 않음
 
     def set_speed(self, v: float):
         self.speed = min(self.SPEED_MAX, max(self.SPEED_MIN, v))
@@ -734,7 +734,7 @@ class TreeCanvas(Canvas):
         self.expanded = {0}
         self.sel = self.hover = None
         self.relayout()
-        QTimer.singleShot(0, lambda: self.fit(animate=False))
+        QTimer.singleShot(0, self, lambda: self.fit(animate=False))   # 화면이 지워지면(언어 바꾸기 등) 부르지 않음
 
     def relayout(self):
         self.pos = fs.layout_tree(self.data, self.expanded, self.W, self.H) if self.data else {}

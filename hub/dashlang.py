@@ -1,4 +1,4 @@
-"""대시보드 언어 (한국어 / English).
+"""Readystart Hub 언어 (한국어 / English) — 대시보드뿐 아니라 Hub 전체 화면에 쓴다.
 
 - 화면 글자는 한국어로 쓰고 T("한국어") 로 감싼다. 영어로 볼 때는 아래 EN 표에서 바꿔 보여 준다.
 - 표에 없는 글자는 한국어 그대로 나온다. 새 글자를 넣으면 EN 에도 한 줄 추가할 것.
@@ -260,3 +260,8 @@ EN: dict[str, str] = {
     "보존 기간": "Retention", "품의 내용": "Request", "사유 · 기대 효과": "Reason · expected benefit",
     "소요 예산": "Budget", "첨부": "Attachments", "품명 · 내역": "Item · description", "단가": "Unit price", "금액": "Amount",
 }
+
+from .lang_hub import EN_HUB  # noqa: E402  (Hub 전체 화면: 홈 · 앱 · 메뉴 · 로그인 …)
+
+for _k, _v in EN_HUB.items():
+    EN.setdefault(_k, _v)
