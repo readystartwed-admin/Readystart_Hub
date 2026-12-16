@@ -26,6 +26,8 @@ const
   MUTED = $00505050;
   LINK = $00E67314;
   FAQ_N = 5;
+  GWL_EXSTYLE = -20;
+  WS_EX_COMPOSITED = $02000000;
 
 var
   UiBack: TBitmapImage;
@@ -42,9 +44,27 @@ var
   UiNotice: TLabel;
   UiStartTick: DWORD;
   UiFinished: Boolean;
+  UiLastPct: Integer;
 
 function UiGetTickCount: DWORD; external 'GetTickCount@kernel32.dll stdcall';
+function UiGetWindowLong(Wnd: HWND; Index: Integer): Longint; external 'GetWindowLongW@user32.dll stdcall';
+function UiSetWindowLong(Wnd: HWND; Index: Integer; NewLong: Longint): Longint; external 'SetWindowLongW@user32.dll stdcall';
 function UiGetSystemMetrics(Index: Integer): Integer; external 'GetSystemMetrics@user32.dll stdcall';
+
+// 설치 중 화면은 진행률 글자와 막대가 1초에도 여러 번 바뀐다. 투명 글자를 다시 그릴 때마다
+// 창이 그 자리를 먼저 흰색으로 지우고 배경 그림을 다시 그려서 숫자 자리가 하얗게 깜빡였다.
+// 그동안만 창 전체를 이중 버퍼(WS_EX_COMPOSITED)로 그려 완성된 화면만 보이게 한다.
+procedure UiSetComposited(On: Boolean);
+var
+  Ex: Longint;
+begin
+  Ex := UiGetWindowLong(WizardForm.Handle, GWL_EXSTYLE);
+  if On then
+    Ex := Ex or WS_EX_COMPOSITED
+  else
+    Ex := Ex and not WS_EX_COMPOSITED;
+  UiSetWindowLong(WizardForm.Handle, GWL_EXSTYLE, Ex);
+end;
 
 function UiLabel(X, Y, W, H: Integer; const S: String; Size: Integer; Bold: Boolean; Color: TColor): TLabel;
 begin
@@ -186,6 +206,7 @@ var
 begin
   Start := (Mode = 'start') or (Mode = 'done');
   Prog := Mode = 'progress';
+  UiSetComposited(Prog);
   if Prog then
     UiBack.Bitmap.LoadFromFile(UiProgBmp)
   else
@@ -220,6 +241,7 @@ begin
     UiBody.Caption := 'Readystart Hub 데스크탑 앱 설치가 곧 완료됩니다. 설치가 끝나면 로그인하여 앱을 설치하고 ' +
       '관리할 수 있으며, 환경 설정에서 모양과 업데이트 방식을 바꿀 수 있습니다.';
     UiPctLbl.Caption := '0.0%';
+    UiLastPct := 0;
     UiFill.Width := 0;
     UiStartTick := UiGetTickCount;
   end
@@ -376,8 +398,12 @@ begin
   if (UiPctLbl = nil) or (MaxProgress <= 0) then
     Exit;
   P := (CurProgress * 1000) div MaxProgress;   // 0.1% 단위
-  UiPctLbl.Caption := IntToStr(P div 10) + '.' + IntToStr(P mod 10) + '%';
-  UiFill.Width := ScaleX(BAR_W) * P div 1000;
+  if P <> UiLastPct then                        // 값이 바뀔 때만 다시 그린다
+  begin
+    UiLastPct := P;
+    UiPctLbl.Caption := IntToStr(P div 10) + '.' + IntToStr(P mod 10) + '%';
+    UiFill.Width := ScaleX(BAR_W) * P div 1000;
+  end;
   if (P < 900) and (UiGetTickCount - UiStartTick > 20000) then
   begin
     UiNoticeBox.Visible := True;
