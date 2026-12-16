@@ -72,13 +72,28 @@ def _get(url: str, timeout=8):
 _CACHE: dict[str, list] = {}
 
 
+def _all_releases(repo: str, pages: int = 5) -> list:
+    """저장소의 Release 를 여러 쪽에 걸쳐 모두 읽는다 (쪽당 100개, 최대 500개).
+
+    GitHub 목록은 태그 이름 순서로 오기도 해서, 한 쪽(예전 per_page=40)만 읽으면
+    'ae-v…' 처럼 뒤쪽에 오는 앱의 설치 파일을 못 찾고 '서버에 연결할 수 없음' 으로 보였다 (v2.7.2).
+    """
+    out: list = []
+    for page in range(1, pages + 1):
+        batch = _get(f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}")
+        out += batch
+        if len(batch) < 100:
+            break
+    return out
+
+
 def releases(refresh=False) -> list:
     """배포 저장소 + 예전 저장소의 Release 를 합쳐서 돌려준다 (한쪽이 안 돼도 다른 쪽으로)."""
     if refresh or "rel" not in _CACHE:
         found, err = [], None
         for repo in [RELEASE_REPO] + FALLBACK_REPOS:
             try:
-                found += _get(f"https://api.github.com/repos/{repo}/releases?per_page=40")
+                found += _all_releases(repo)
             except UpdateError as ex:
                 err = err or ex
         if not found and err:
