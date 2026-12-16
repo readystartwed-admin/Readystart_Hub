@@ -345,6 +345,13 @@ def make_page(parent=None):
             self.loaded = False
             self.ready = False
             self.lay = QStackedLayout(self)
+            # 웹 화면 자리를 맨 먼저 넣어 처음 보이는 화면이 '불러오는 중' 이 되게 한다.
+            # (예전에는 실패 화면이 먼저 들어가 있어서, 처음 열 때 문구 없는 '다시 불러오기 · 별도 창으로 열기'
+            #  막대 버튼만 잠깐 보였다)
+            # QWebView 는 이 자리(네이티브 창)를 부모로 해서 만든다.
+            # (createWindowContainer 로 붙이면 Windows 에서 웹 화면이 그려지지 않고 이전 화면이 남는 경우가 있었다, v2.3.0)
+            self.box = _Holder(self)
+            self.lay.addWidget(self.box)
             # 불러오기 실패 화면
             self.err = QWidget(self)
             v = QVBoxLayout(self.err)
@@ -362,10 +369,7 @@ def make_page(parent=None):
             v.addWidget(ext)
             v.addStretch(2)
             self.lay.addWidget(self.err)
-            # 웹 화면 자리. QWebView 는 이 자리(네이티브 창)를 부모로 해서 만든다.
-            # (createWindowContainer 로 붙이면 Windows 에서 웹 화면이 그려지지 않고 이전 화면이 남는 경우가 있었다, v2.3.0)
-            self.box = _Holder(self)
-            self.lay.addWidget(self.box)
+            self.lay.setCurrentWidget(self.box)
             self.web = None
             self._timer = QTimer(self, singleShot=True, interval=25000, timeout=self._timeout)
 
