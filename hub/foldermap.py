@@ -342,36 +342,72 @@ class Canvas(QWidget):
 
 # 지도 보기 ---------------------------------------------------------------------
 class MapCanvas(Canvas):
+    """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
+    SPIN = 0.006            # 자동 회전 속도 (50ms 마다 라디안, 한 바퀴 약 50초)
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._grid: dict[tuple[int, int], list[int]] = {}
-        self._cache = None        # 분야별 선 · 점 (데이터나 숨김 · 검색이 바뀌면 다시 만든다)
+        self._cache = None        # 분야별 선 · 점 (회전 · 숨김 · 검색이 바뀌면 다시 만든다)
         self._pulse = 0.0
         self._timer = QTimer(self, interval=50, timeout=self._tick)
+        self.yaw, self.pitch = 0.0, 0.5
+        self.spin = QSettings("WorkManager", "NexusHub").value("dashboard/brain_spin", "1") != "0"
+        self._rot = None          # 회전 끌기 중: (시작 위치, yaw, pitch)
+        self._desc: list[list[int]] = []
+        self._radius = 300.0
+        self._centers = None
 
     def set_data(self, d: fs.FolderData):
         self.data = d
         self.sel = self.hover = None
-        self._grid = {}
-        for n in d.nodes:
-            self._grid.setdefault((int(n.x // 24), int(n.y // 24)), []).append(n.id)
-        self.invalidate()
+        self._desc = [[c.node] + fs._descendants(d, c.node) for c in d.cats]
+        self._radius = max([math.sqrt(n.bx ** 2 + n.by ** 2 + n.bz ** 2) for n in d.nodes] + [100.0])
+        self.project()
         QTimer.singleShot(0, lambda: self.fit(animate=False))
+
+    def set_spin(self, on: bool):
+        self.spin = on
+        QSettings("WorkManager", "NexusHub").setValue("dashboard/brain_spin", "1" if on else "0")
+
+    def project(self):
+        """3D 기본 위치를 지금 회전 각도로 돌리고 원근을 넣어 n.x, n.y 에 담는다."""
+        if not self.data:
+            return
+        cy_, sy_ = math.cos(self.yaw), math.sin(self.yaw)
+        cx_, sx_ = math.cos(self.pitch), math.sin(self.pitch)
+        D = self._radius * 4.0
+        for n in self.data.nodes:
+            x1 = n.bx * cy_ + n.bz * sy_
+            z1 = -n.bx * sy_ + n.bz * cy_
+            y2 = n.by * cx_ - z1 * sx_
+            z2 = n.by * sx_ + z1 * cx_
+            f = D / (D - z2)
+            n.x, n.y = x1 * f, y2 * f
+            n.depth = z2
+        self._centers = None
+        self.invalidate()
+
+    def _ordered(self):
+        """뒤(먼 것)부터 그리도록 분야 순서를 정한다."""
+        d = self.data
+        return sorted(enumerate(d.cats), key=lambda t: getattr(d.nodes[t[1].node], "depth", 0.0))
 
     def invalidate(self):
         self._cache = None
         self.update()
 
     def bounds(self) -> QRectF:
-        if not self.data or len(self.data.nodes) < 2:
-            return QRectF(-100, -100, 200, 200)
-        xs = [n.x for n in self.data.nodes]
-        ys = [n.y for n in self.data.nodes]
-        return QRectF(min(xs) - 40, min(ys) - 40, max(xs) - min(xs) + 80, max(ys) - min(ys) + 80)
+        r = self._radius * 0.95 + 20
+        return QRectF(-r, -r, 2 * r, 2 * r)
 
     def _tick(self):
         self._pulse = (self._pulse + 0.06) % (2 * math.pi)
-        self.update()
+        # 고른 것이 있거나 끄는 중이면 멈춘다 (보던 것이 돌아가 버리지 않게)
+        if self.spin and self._rot is None and self._drag is None and self.sel is None and self.data:
+            self.yaw = (self.yaw + self.SPIN) % (2 * math.pi)
+            self.project()
+        else:
+            self.update()
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -381,29 +417,48 @@ class MapCanvas(Canvas):
         super().hideEvent(e)
         self._timer.stop()
 
+    # 회전 끌기: 휠 버튼(가운데 버튼) 또는 Shift + 왼쪽 버튼
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ShiftModifier):
+            self._anim.stop()
+            self._rot = (e.position(), self.yaw, self.pitch)
+            self.setCursor(Qt.SizeAllCursor)
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._rot is not None:
+            p0, yaw, pitch = self._rot
+            d = e.position() - p0
+            self.yaw = yaw + d.x() * 0.008
+            self.pitch = max(-1.45, min(1.45, pitch + d.y() * 0.008))
+            self.project()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._rot is not None:
+            self._rot = None
+            self.setCursor(Qt.ArrowCursor)
+            return
+        super().mouseReleaseEvent(e)
+
     def hit(self, pos):
         if not self.data:
             return None
         wx, wy = self.to_world(pos)
-        best, bd = None, (11 / self.scale) ** 2
         # 길잡이 · 분야 중심점은 화면에서 크게 그리므로 먼저 본다
         for n in [self.data.root] + [self.data.nodes[c.node] for c in self.data.cats]:
-            if not self.visible_cat(n.cat):
-                continue
-            d = (n.x - wx) ** 2 + (n.y - wy) ** 2
-            if d < (14 / self.scale) ** 2 and d < bd * 4:
+            if self.visible_cat(n.cat) and (n.x - wx) ** 2 + (n.y - wy) ** 2 < (12 / self.scale) ** 2:
                 return n.id
-        r = max(1, int(11 / self.scale // 24) + 1)
-        gx, gy = int(wx // 24), int(wy // 24)
-        for i in range(gx - r, gx + r + 1):
-            for j in range(gy - r, gy + r + 1):
-                for nid in self._grid.get((i, j), ()):
-                    n = self.data.nodes[nid]
-                    if not self.visible_cat(n.cat):
-                        continue
-                    d = (n.x - wx) ** 2 + (n.y - wy) ** 2
-                    if d < bd:
-                        best, bd = nid, d
+        best, bd = None, (9 / self.scale) ** 2
+        for n in self.data.nodes:
+            dx = n.x - wx
+            if dx * dx > bd:
+                continue
+            d = dx * dx + (n.y - wy) ** 2
+            if d < bd and self.visible_cat(n.cat):
+                best, bd = n.id, d
         return best
 
     def _build(self):
@@ -412,7 +467,7 @@ class MapCanvas(Canvas):
         cats = []
         for ci, c in enumerate(d.cats):
             lines, files, dirs, files_dim, dirs_dim = [], QPolygonF(), [], QPolygonF(), []
-            for nid in [c.node] + fs._descendants(d, c.node):
+            for nid in self._desc[ci]:
                 n = d.nodes[nid]
                 if n.parent is not None and n.parent != 0:
                     pn = d.nodes[n.parent]
@@ -440,7 +495,7 @@ class MapCanvas(Canvas):
         dim_on = bool(self.matches)
         hi = self._focus_set()
         # 1) 분야 무리의 은은한 빛
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -457,7 +512,7 @@ class MapCanvas(Canvas):
         root = d.root
         rp = self.to_screen(root.x, root.y)
         # 2) 길잡이 → 분야 선 (긴 곡선)
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -476,7 +531,7 @@ class MapCanvas(Canvas):
         p.scale(s, s)
         p.translate(-self.cx, -self.cy)
         dot = max(1.6, min(2.4 * s, 7))
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             lines, files, dirs, files_dim, dirs_dim = self._cache[ci]
@@ -510,7 +565,7 @@ class MapCanvas(Canvas):
                 m = d.nodes[k]
                 p.drawLine(sp, self.to_screen(m.x, m.y))
         # 5) 분야 중심점과 이름
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -549,7 +604,7 @@ class MapCanvas(Canvas):
         p.fillPath(star, QColor(C["root_star"]))
         self.label(p, QPointF(rp.x(), rp.y() + 26), root.name, bold=True, center=True, size=8.5)
         # 7) 이름표: 분야 · (확대하면) 폴더 · 파일 · 검색 결과 · 고른 것 · 마우스
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -604,15 +659,14 @@ class MapCanvas(Canvas):
         return out
 
     def _cluster_center(self, ci) -> tuple[float, float]:
-        if not hasattr(self, "_centers") or self._centers[0] is not self.data:
+        if self._centers is None:
             cs = []
-            for c in self.data.cats:
-                ids = [c.node] + fs._descendants(self.data, c.node)
+            for ids in self._desc:
                 xs = [self.data.nodes[i].x for i in ids]
                 ys = [self.data.nodes[i].y for i in ids]
                 cs.append(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
-            self._centers = (self.data, cs)
-        return self._centers[1][ci]
+            self._centers = cs
+        return self._centers[ci]
 
     def focus_node(self, nid: int):
         n = self.data.nodes[nid]
@@ -1338,10 +1392,30 @@ class FolderGuide(QFrame):
             b = _btn(t, tip)
             b.clicked.connect(fn)
             h.addWidget(b)
+        self.spin_btn = _btn("", "자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다",
+                             checkable=True)
+        self.spin_btn.clicked.connect(self._toggle_spin)
+        h.addWidget(self.spin_btn)
+        front = _btn("정면", "회전을 처음 각도로")
+        front.clicked.connect(self._front)
+        h.addWidget(front)
+        self.front_btn = front
         self.collapse_btn = _btn("모두 접기", "계층을 모두 접기")
         self.collapse_btn.clicked.connect(lambda: self.tree.collapse_all())
         h.addWidget(self.collapse_btn)
         return f
+
+    def _toggle_spin(self):
+        self.map.set_spin(not self.map.spin)
+        self._spin_label()
+
+    def _spin_label(self):
+        self.spin_btn.setChecked(self.map.spin)
+        self.spin_btn.setText("회전 멈춤" if self.map.spin else "회전")
+
+    def _front(self):
+        self.map.yaw, self.map.pitch = 0.0, 0.5
+        self.map.project()
 
     def _fill_menu(self):
         m = self.menu
@@ -1409,6 +1483,9 @@ class FolderGuide(QFrame):
             b.setChecked(j == i)
         self.zoombar.setVisible(i != 2)
         self.collapse_btn.setVisible(i == 1)
+        self.spin_btn.setVisible(i == 0)
+        self.front_btn.setVisible(i == 0)
+        self._spin_label()
         self.legend.setVisible(i == 0 and self.data is not None and bool(self.data.cats))
         if i == 1 and self.preview.node is not None and self.preview.isVisible():
             self.tree.reveal(self.preview.node.id)
