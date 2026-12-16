@@ -29,6 +29,7 @@ from app.ui import icons
 from . import folderscan as fs
 
 ROOTS_KEY = "dashboard/folder_roots"
+EXCLUDE_KEY = "dashboard/folder_exclude"     # 분야 설정에서 끈 분야
 
 # 다크 모드: 밤하늘 같은 어두운 화면 + 밝은 분야 색 / 라이트 모드: 흰 바탕 + 진한 분야 색 (글자 대비를 위해)
 DARK_C = {
@@ -125,16 +126,28 @@ class Store(QObject):
         self.settings.setValue(ROOTS_KEY, list(roots))
         self.load(force=True)
 
+    def excluded(self) -> set[str]:
+        v = self.settings.value(EXCLUDE_KEY) or []
+        if isinstance(v, str):
+            v = [v] if v else []
+        return set(v)
+
+    def configure(self, roots: list[str], excluded: set[str]):
+        self.settings.setValue(ROOTS_KEY, list(roots))
+        self.settings.setValue(EXCLUDE_KEY, sorted(excluded))
+        self.load(force=True)
+
     def load(self, force=False):
         if self.busy or (self.data is not None and not force):
             return
         self.busy = True
         self.started.emit()
         roots = self.roots()
+        excl = self.excluded()
 
         def work():
             try:
-                d = fs.scan(roots, progress=self.progress.emit)
+                d = fs.scan(roots, progress=self.progress.emit, exclude=excl)
             except Exception:              # 폴더를 못 읽어도 화면은 비워서라도 보여 준다
                 d = fs.scan([])
             self.data = d
@@ -342,36 +355,72 @@ class Canvas(QWidget):
 
 # 지도 보기 ---------------------------------------------------------------------
 class MapCanvas(Canvas):
+    """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
+    SPIN = 0.006            # 자동 회전 속도 (50ms 마다 라디안, 한 바퀴 약 50초)
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._grid: dict[tuple[int, int], list[int]] = {}
-        self._cache = None        # 분야별 선 · 점 (데이터나 숨김 · 검색이 바뀌면 다시 만든다)
+        self._cache = None        # 분야별 선 · 점 (회전 · 숨김 · 검색이 바뀌면 다시 만든다)
         self._pulse = 0.0
         self._timer = QTimer(self, interval=50, timeout=self._tick)
+        self.yaw, self.pitch = 0.0, 0.5
+        self.spin = QSettings("WorkManager", "NexusHub").value("dashboard/brain_spin", "1") != "0"
+        self._rot = None          # 회전 끌기 중: (시작 위치, yaw, pitch)
+        self._desc: list[list[int]] = []
+        self._radius = 300.0
+        self._centers = None
 
     def set_data(self, d: fs.FolderData):
         self.data = d
         self.sel = self.hover = None
-        self._grid = {}
-        for n in d.nodes:
-            self._grid.setdefault((int(n.x // 24), int(n.y // 24)), []).append(n.id)
-        self.invalidate()
+        self._desc = [[c.node] + fs._descendants(d, c.node) for c in d.cats]
+        self._radius = max([math.sqrt(n.bx ** 2 + n.by ** 2 + n.bz ** 2) for n in d.nodes] + [100.0])
+        self.project()
         QTimer.singleShot(0, lambda: self.fit(animate=False))
+
+    def set_spin(self, on: bool):
+        self.spin = on
+        QSettings("WorkManager", "NexusHub").setValue("dashboard/brain_spin", "1" if on else "0")
+
+    def project(self):
+        """3D 기본 위치를 지금 회전 각도로 돌리고 원근을 넣어 n.x, n.y 에 담는다."""
+        if not self.data:
+            return
+        cy_, sy_ = math.cos(self.yaw), math.sin(self.yaw)
+        cx_, sx_ = math.cos(self.pitch), math.sin(self.pitch)
+        D = self._radius * 4.0
+        for n in self.data.nodes:
+            x1 = n.bx * cy_ + n.bz * sy_
+            z1 = -n.bx * sy_ + n.bz * cy_
+            y2 = n.by * cx_ - z1 * sx_
+            z2 = n.by * sx_ + z1 * cx_
+            f = D / (D - z2)
+            n.x, n.y = x1 * f, y2 * f
+            n.depth = z2
+        self._centers = None
+        self.invalidate()
+
+    def _ordered(self):
+        """뒤(먼 것)부터 그리도록 분야 순서를 정한다."""
+        d = self.data
+        return sorted(enumerate(d.cats), key=lambda t: getattr(d.nodes[t[1].node], "depth", 0.0))
 
     def invalidate(self):
         self._cache = None
         self.update()
 
     def bounds(self) -> QRectF:
-        if not self.data or len(self.data.nodes) < 2:
-            return QRectF(-100, -100, 200, 200)
-        xs = [n.x for n in self.data.nodes]
-        ys = [n.y for n in self.data.nodes]
-        return QRectF(min(xs) - 40, min(ys) - 40, max(xs) - min(xs) + 80, max(ys) - min(ys) + 80)
+        r = self._radius * 0.95 + 20
+        return QRectF(-r, -r, 2 * r, 2 * r)
 
     def _tick(self):
         self._pulse = (self._pulse + 0.06) % (2 * math.pi)
-        self.update()
+        # 고른 것이 있거나 끄는 중이면 멈춘다 (보던 것이 돌아가 버리지 않게)
+        if self.spin and self._rot is None and self._drag is None and self.sel is None and self.data:
+            self.yaw = (self.yaw + self.SPIN) % (2 * math.pi)
+            self.project()
+        else:
+            self.update()
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -381,29 +430,48 @@ class MapCanvas(Canvas):
         super().hideEvent(e)
         self._timer.stop()
 
+    # 회전 끌기: 휠 버튼(가운데 버튼) 또는 Shift + 왼쪽 버튼
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ShiftModifier):
+            self._anim.stop()
+            self._rot = (e.position(), self.yaw, self.pitch)
+            self.setCursor(Qt.SizeAllCursor)
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._rot is not None:
+            p0, yaw, pitch = self._rot
+            d = e.position() - p0
+            self.yaw = yaw + d.x() * 0.008
+            self.pitch = max(-1.45, min(1.45, pitch + d.y() * 0.008))
+            self.project()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._rot is not None:
+            self._rot = None
+            self.setCursor(Qt.ArrowCursor)
+            return
+        super().mouseReleaseEvent(e)
+
     def hit(self, pos):
         if not self.data:
             return None
         wx, wy = self.to_world(pos)
-        best, bd = None, (11 / self.scale) ** 2
         # 길잡이 · 분야 중심점은 화면에서 크게 그리므로 먼저 본다
         for n in [self.data.root] + [self.data.nodes[c.node] for c in self.data.cats]:
-            if not self.visible_cat(n.cat):
-                continue
-            d = (n.x - wx) ** 2 + (n.y - wy) ** 2
-            if d < (14 / self.scale) ** 2 and d < bd * 4:
+            if self.visible_cat(n.cat) and (n.x - wx) ** 2 + (n.y - wy) ** 2 < (12 / self.scale) ** 2:
                 return n.id
-        r = max(1, int(11 / self.scale // 24) + 1)
-        gx, gy = int(wx // 24), int(wy // 24)
-        for i in range(gx - r, gx + r + 1):
-            for j in range(gy - r, gy + r + 1):
-                for nid in self._grid.get((i, j), ()):
-                    n = self.data.nodes[nid]
-                    if not self.visible_cat(n.cat):
-                        continue
-                    d = (n.x - wx) ** 2 + (n.y - wy) ** 2
-                    if d < bd:
-                        best, bd = nid, d
+        best, bd = None, (9 / self.scale) ** 2
+        for n in self.data.nodes:
+            dx = n.x - wx
+            if dx * dx > bd:
+                continue
+            d = dx * dx + (n.y - wy) ** 2
+            if d < bd and self.visible_cat(n.cat):
+                best, bd = n.id, d
         return best
 
     def _build(self):
@@ -412,7 +480,7 @@ class MapCanvas(Canvas):
         cats = []
         for ci, c in enumerate(d.cats):
             lines, files, dirs, files_dim, dirs_dim = [], QPolygonF(), [], QPolygonF(), []
-            for nid in [c.node] + fs._descendants(d, c.node):
+            for nid in self._desc[ci]:
                 n = d.nodes[nid]
                 if n.parent is not None and n.parent != 0:
                     pn = d.nodes[n.parent]
@@ -440,7 +508,7 @@ class MapCanvas(Canvas):
         dim_on = bool(self.matches)
         hi = self._focus_set()
         # 1) 분야 무리의 은은한 빛
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -457,7 +525,7 @@ class MapCanvas(Canvas):
         root = d.root
         rp = self.to_screen(root.x, root.y)
         # 2) 길잡이 → 분야 선 (긴 곡선)
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -476,7 +544,7 @@ class MapCanvas(Canvas):
         p.scale(s, s)
         p.translate(-self.cx, -self.cy)
         dot = max(1.6, min(2.4 * s, 7))
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             lines, files, dirs, files_dim, dirs_dim = self._cache[ci]
@@ -510,7 +578,7 @@ class MapCanvas(Canvas):
                 m = d.nodes[k]
                 p.drawLine(sp, self.to_screen(m.x, m.y))
         # 5) 분야 중심점과 이름
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -549,7 +617,7 @@ class MapCanvas(Canvas):
         p.fillPath(star, QColor(C["root_star"]))
         self.label(p, QPointF(rp.x(), rp.y() + 26), root.name, bold=True, center=True, size=8.5)
         # 7) 이름표: 분야 · (확대하면) 폴더 · 파일 · 검색 결과 · 고른 것 · 마우스
-        for ci, c in enumerate(d.cats):
+        for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -604,15 +672,14 @@ class MapCanvas(Canvas):
         return out
 
     def _cluster_center(self, ci) -> tuple[float, float]:
-        if not hasattr(self, "_centers") or self._centers[0] is not self.data:
+        if self._centers is None:
             cs = []
-            for c in self.data.cats:
-                ids = [c.node] + fs._descendants(self.data, c.node)
+            for ids in self._desc:
                 xs = [self.data.nodes[i].x for i in ids]
                 ys = [self.data.nodes[i].y for i in ids]
                 cs.append(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
-            self._centers = (self.data, cs)
-        return self._centers[1][ci]
+            self._centers = cs
+        return self._centers[ci]
 
     def focus_node(self, nid: int):
         n = self.data.nodes[nid]
@@ -951,6 +1018,8 @@ class Legend(QFrame):
         t.setStyleSheet(f"color:{C['sub']}; font-size:8pt; font-weight:bold;")
         head.addWidget(t)
         head.addStretch(1)
+        self.setup = _btn("설정", "분야 설정 — 보여 줄 폴더 · 드라이브와 분야를 고릅니다")
+        head.addWidget(self.setup)
         self.fold = _btn("접기", "분야 목록 접기")
         self.fold.clicked.connect(self._fold)
         head.addWidget(self.fold)
@@ -991,7 +1060,7 @@ class Legend(QFrame):
         for ci, c in sorted(enumerate(d.cats), key=lambda t: -t[1].count):
             b = QPushButton()
             b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip("누르면 숨기기 / 보이기 · 두 번 누르면 그 분야로 이동")
+            b.setToolTip("누르면 잠시 숨기기 / 보이기 · 두 번 누르면 그 분야로 이동\n늘 빼려면 '설정'(분야 설정)에서 끄세요")
             on = ci not in hidden
             h = QHBoxLayout(b)
             h.setContentsMargins(6, 0, 6, 0)
@@ -1238,6 +1307,7 @@ class FolderGuide(QFrame):
         if not big:
             self.legend._fold()              # 대시보드 안에서는 좁으니 접어 둔다 (크게 보기에서는 펼침)
         self.legend.focus.connect(self.pick)
+        self.legend.setup.clicked.connect(self.open_setup)
         self.preview = Preview(self.opener, self)
         self.preview.picked.connect(self.pick)
         self.preview.closed.connect(self.close_preview)
@@ -1263,7 +1333,7 @@ class FolderGuide(QFrame):
         self.empty_btn.setCursor(Qt.PointingHandCursor)
         self.empty_btn.setStyleSheet(f"QPushButton {{ background:{C['acc']}; color:{C['on_acc']}; border:none; border-radius:14px;"
                                      f" padding:7px 18px; font-weight:bold; }}")
-        self.empty_btn.clicked.connect(self.add_root)
+        self.empty_btn.clicked.connect(self.open_setup)
         self.empty_btn.hide()
         self.st.loaded.connect(self.set_data)
         self.st.started.connect(lambda: self._status("업무 폴더를 살펴보는 중…"))
@@ -1338,20 +1408,37 @@ class FolderGuide(QFrame):
             b = _btn(t, tip)
             b.clicked.connect(fn)
             h.addWidget(b)
+        self.spin_btn = _btn("", "자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다",
+                             checkable=True)
+        self.spin_btn.clicked.connect(self._toggle_spin)
+        h.addWidget(self.spin_btn)
+        front = _btn("정면", "회전을 처음 각도로")
+        front.clicked.connect(self._front)
+        h.addWidget(front)
+        self.front_btn = front
         self.collapse_btn = _btn("모두 접기", "계층을 모두 접기")
         self.collapse_btn.clicked.connect(lambda: self.tree.collapse_all())
         h.addWidget(self.collapse_btn)
         return f
 
+    def _toggle_spin(self):
+        self.map.set_spin(not self.map.spin)
+        self._spin_label()
+
+    def _spin_label(self):
+        self.spin_btn.setChecked(self.map.spin)
+        self.spin_btn.setText("회전 멈춤" if self.map.spin else "회전")
+
+    def _front(self):
+        self.map.yaw, self.map.pitch = 0.0, 0.5
+        self.map.project()
+
     def _fill_menu(self):
         m = self.menu
         m.clear()
+        m.addAction("분야 설정 (폴더 · 드라이브 · 분야 고르기)…", self.open_setup)
         m.addAction("업무 폴더 추가…", self.add_root)
         roots = self.st.roots()
-        if roots:
-            sub = m.addMenu("등록한 폴더에서 빼기")
-            for r in roots:
-                sub.addAction(r, lambda r=r: self.remove_root(r))
         m.addAction("다시 살펴보기 (새로 고침)", lambda: self.st.load(force=True))
         m.addSeparator()
         a = m.addAction("길잡이 문서 만들기 (.md)…", self.export_guide)
@@ -1409,6 +1496,9 @@ class FolderGuide(QFrame):
             b.setChecked(j == i)
         self.zoombar.setVisible(i != 2)
         self.collapse_btn.setVisible(i == 1)
+        self.spin_btn.setVisible(i == 0)
+        self.front_btn.setVisible(i == 0)
+        self._spin_label()
         self.legend.setVisible(i == 0 and self.data is not None and bool(self.data.cats))
         if i == 1 and self.preview.node is not None and self.preview.isVisible():
             self.tree.reveal(self.preview.node.id)
@@ -1527,6 +1617,10 @@ class FolderGuide(QFrame):
                 roots.append(path)
                 self.st.set_roots(roots)
 
+    def open_setup(self):
+        dlg = SetupDialog(self.st, self.window())
+        dlg.exec()
+
     def remove_root(self, r):
         self.st.set_roots([x for x in self.st.roots() if x != r])
 
@@ -1610,3 +1704,165 @@ class FolderGuide(QFrame):
             self.empty_btn.raise_()
         if pv:
             self.preview.raise_()
+
+
+# 분야 설정 ---------------------------------------------------------------------
+class SetupDialog(QDialog):
+    """세컨드 브레인에 보여 줄 위치(폴더 · 드라이브)를 넣고 빼고, 그 안의 분야(바로 아래 폴더)를 켜고 끈다."""
+
+    def __init__(self, st: Store, parent=None):
+        super().__init__(parent)
+        from PySide6.QtCore import QStorageInfo
+        self.st = st
+        self.roots = list(st.roots())
+        self.excl = set(st.excluded())
+        self.setWindowTitle("분야 설정")
+        self.resize(620, 560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 18, 20, 16)
+        v.setSpacing(10)
+        t = QLabel("분야 설정")
+        t.setStyleSheet("font-size:14pt; font-weight:bold;")
+        v.addWidget(t)
+        info = QLabel("보여 줄 폴더나 드라이브를 넣으면 그 바로 아래 폴더가 하나씩 '분야'(색 무리)가 됩니다. "
+                      "필요 없는 분야는 체크를 끄면 지도 · 계층 · 목록 · 라이브러리 · 검색에서 모두 빠집니다.")
+        info.setWordWrap(True)
+        info.setStyleSheet("color:gray;")
+        v.addWidget(info)
+        row = QHBoxLayout()
+        addf = QPushButton("폴더 추가…")
+        addf.clicked.connect(self._add_folder)
+        row.addWidget(addf)
+        addd = QPushButton("드라이브 추가")
+        dm = QMenu(addd)
+        for vol in QStorageInfo.mountedVolumes():
+            if not vol.isValid() or not vol.isReady():
+                continue
+            root = vol.rootPath()
+            if not sys.platform.startswith("win") and root not in ("/",) and not root.startswith(("/Volumes", "/media", "/mnt")):
+                continue
+            label = f"{vol.displayName()} ({root})" if vol.displayName() and vol.displayName() != root else root
+            dm.addAction(label, lambda r=root: self._add(r))
+        addd.setMenu(dm)
+        row.addWidget(addd)
+        row.addStretch(1)
+        allon = QPushButton("모두 켜기")
+        allon.clicked.connect(lambda: self._all(True))
+        row.addWidget(allon)
+        alloff = QPushButton("모두 끄기")
+        alloff.clicked.connect(lambda: self._all(False))
+        row.addWidget(alloff)
+        v.addLayout(row)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setColumnCount(2)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.header().setStretchLastSection(False)
+        self.tree.setColumnWidth(1, 70)
+        self.tree.itemClicked.connect(self._clicked)
+        v.addWidget(self.tree, 1)
+        self.note = QLabel("")
+        self.note.setStyleSheet("color:gray;")
+        v.addWidget(self.note)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = QPushButton("취소")
+        cancel.clicked.connect(self.reject)
+        ok = QPushButton("저장하고 다시 살펴보기")
+        ok.setDefault(True)
+        ok.clicked.connect(self._save)
+        btns.addWidget(cancel)
+        btns.addWidget(ok)
+        v.addLayout(btns)
+        self.fill()
+
+    def fill(self):
+        self.tree.clear()
+        for r in self.roots:
+            top = QTreeWidgetItem([r, "빼기"])
+            top.setData(0, Qt.UserRole, ("root", r))
+            top.setIcon(0, icons.icon("folder", "#7a8394", 16))
+            top.setForeground(1, QColor("#d23f50"))
+            top.setToolTip(1, "이 위치를 세컨드 브레인에서 뺍니다")
+            self.tree.addTopLevelItem(top)
+            cats = fs.list_categories(r)
+            for name, key in cats:
+                it = QTreeWidgetItem([name, ""])
+                it.setData(0, Qt.UserRole, ("cat", key))
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setCheckState(0, Qt.Unchecked if key in self.excl else Qt.Checked)
+                top.addChild(it)
+            if not cats:
+                e = QTreeWidgetItem(["(읽을 수 있는 폴더가 없습니다)", ""])
+                e.setFlags(Qt.NoItemFlags)
+                top.addChild(e)
+            top.setExpanded(True)
+        if not self.roots:
+            e = QTreeWidgetItem(["'폴더 추가'나 '드라이브 추가'로 보여 줄 위치를 넣으세요.", ""])
+            e.setFlags(Qt.NoItemFlags)
+            self.tree.addTopLevelItem(e)
+        self._count()
+
+    def _count(self):
+        on = off = 0
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            for j in range(top.childCount()):
+                c = top.child(j)
+                if c.flags() & Qt.ItemIsUserCheckable:
+                    if c.checkState(0) == Qt.Checked:
+                        on += 1
+                    else:
+                        off += 1
+        self.note.setText(f"위치 {len(self.roots)}곳 · 켠 분야 {on}개 · 끈 분야 {off}개"
+                          + ("  ·  드라이브 전체는 파일이 많으면 일부만 보입니다 (최대 5,000개)" if any(
+                              len(os.path.normpath(r)) <= 3 for r in self.roots) else ""))
+
+    def _clicked(self, it, col):
+        kind = (it.data(0, Qt.UserRole) or ("", ""))[0]
+        if kind == "root" and col == 1:
+            self._sync()
+            self.roots = [r for r in self.roots if r != it.data(0, Qt.UserRole)[1]]
+            self.fill()
+        else:
+            self._count()
+
+    def _sync(self):
+        """체크 상태를 self.excl 에 반영 (보이는 위치의 분야만)."""
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            for j in range(top.childCount()):
+                c = top.child(j)
+                d = c.data(0, Qt.UserRole)
+                if not d:
+                    continue
+                if c.checkState(0) == Qt.Checked:
+                    self.excl.discard(d[1])
+                else:
+                    self.excl.add(d[1])
+
+    def _all(self, on):
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            for j in range(top.childCount()):
+                c = top.child(j)
+                if c.flags() & Qt.ItemIsUserCheckable:
+                    c.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
+        self._count()
+
+    def _add_folder(self):
+        start = self.roots[0] if self.roots else os.path.expanduser("~")
+        path = QFileDialog.getExistingDirectory(self, "보여 줄 폴더 추가", start)
+        if path:
+            self._add(path)
+
+    def _add(self, path):
+        self._sync()
+        if fs.norm(path) not in [fs.norm(r) for r in self.roots]:
+            self.roots.append(path)
+        self.fill()
+
+    def _save(self):
+        self._sync()
+        self.st.configure(self.roots, self.excl)
+        self.accept()
