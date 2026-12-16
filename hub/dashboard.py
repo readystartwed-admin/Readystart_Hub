@@ -290,14 +290,11 @@ def _dday(due: str) -> tuple[str, str]:
 
 
 def due_menu(parent, current: str | None, pick) -> QMenu:
-    """마감 기한 고르기: 오늘 · 내일 · 이번 주 금요일 · 다음 주 월요일 · 날짜 고르기 · 기한 없음."""
+    """마감 기한 고르기: 오늘 · 내일 · 날짜 고르기 · 기한 없음."""
     from PySide6.QtWidgets import QCalendarWidget, QWidgetAction
     today = dt.date.today()
-    fri = today + dt.timedelta(days=(4 - today.weekday()) % 7)
-    mon = today + dt.timedelta(days=7 - today.weekday())
     m = QMenu(parent)
-    for label, d in ((T("오늘"), today), (T("내일"), today + dt.timedelta(days=1)),
-                     (T("이번 주 금요일"), fri), (T("다음 주 월요일"), mon)):
+    for label, d in ((T("오늘"), today), (T("내일"), today + dt.timedelta(days=1))):
         m.addAction(f"{label}   ·   {d:%m/%d}", lambda d=d: pick(d.isoformat()))
     m.addSeparator()
     cal = QCalendarWidget()
