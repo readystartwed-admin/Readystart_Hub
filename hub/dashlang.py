@@ -60,6 +60,21 @@ EN: dict[str, str] = {
     "오른쪽 버튼: 구글 캘린더에서 보기": "Right-click: open in Google Calendar", "구글 캘린더에서 보기": "Open in Google Calendar",
     "구글 캘린더 열기": "Open Google Calendar", "캘린더 주소 바꾸기": "Change calendar address",
     "구글 캘린더 연결": "Connect Google Calendar",
+    "구글 계정으로 로그인하고 허용만 하면 캘린더 목록이 나옵니다. 대시보드에 보일 캘린더를 체크하세요. 일정은 읽기만 하며, 로그인 정보는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다.":
+        "Sign in with Google and allow access to see your calendars, then tick the ones to show on the dashboard. "
+        "Read-only; the sign-in is encrypted with your Windows account and stored only on this PC.",
+    "Google 로그인": "Sign in with Google", "다시 로그인": "Sign in again", "로그아웃": "Sign out",
+    "iCal 주소로 연결 (로그인 없이)": "Connect with an iCal address (no sign-in)",
+    "브라우저에서 구글 계정을 고르고 '허용' 을 눌러 주세요…": "Choose your Google account in the browser and click 'Allow'…",
+    "연결된 계정: {e}": "Connected: {e}", "구글 계정에 연결됨": "Connected to Google",
+    "로그인이 만료되었습니다. 다시 로그인해 주세요.": "Your sign-in has expired. Please sign in again.",
+    "캘린더가 없습니다.": "No calendars.", "구글 로그인에 실패했습니다: {e}": "Google sign-in failed: {e}",
+    "캘린더 목록을 불러오는 중…": "Loading calendars…", "캘린더 목록을 불러오지 못했습니다: {e}": "Could not load calendars: {e}",
+    "대시보드에 보일 캘린더를 하나 이상 체크해 주세요.": "Tick at least one calendar to show on the dashboard.",
+    "Google 로그인을 하거나 캘린더 주소를 넣어 주세요.": "Sign in with Google or paste a calendar address.",
+    "구글 로그인이 만료되었습니다. '구글 캘린더 연결' 에서 다시 로그인해 주세요.":
+        "Your Google sign-in has expired. Sign in again from 'Connect Google Calendar'.",
+    "연결할 캘린더 바꾸기": "Change calendars",
     "구글 캘린더의 'iCal 형식의 비공개 주소' 를 넣으면 일정이 대시보드 캘린더와 할 일(오늘 · 마감 기한)에 나옵니다. 로그인 없이 읽기만 하며, 주소는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다.":
         "Paste your Google Calendar's 'Secret address in iCal format' and its events appear in the dashboard calendar "
         "and to-do list (Today · Deadlines). No sign-in, read-only; the address is encrypted with your Windows account "
