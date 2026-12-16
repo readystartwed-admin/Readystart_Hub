@@ -356,7 +356,8 @@ class Canvas(QWidget):
 # 지도 보기 ---------------------------------------------------------------------
 class MapCanvas(Canvas):
     """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
-    SPIN = 0.006            # 자동 회전 속도 (50ms 마다 라디안, 한 바퀴 약 50초)
+    SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
+    SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -364,7 +365,12 @@ class MapCanvas(Canvas):
         self._pulse = 0.0
         self._timer = QTimer(self, interval=50, timeout=self._tick)
         self.yaw, self.pitch = 0.0, 0.5
-        self.spin = QSettings("WorkManager", "NexusHub").value("dashboard/brain_spin", "1") != "0"
+        st = QSettings("WorkManager", "NexusHub")
+        self.spin = st.value("dashboard/brain_spin", "1") != "0"
+        try:
+            self.speed = min(self.SPEED_MAX, max(self.SPEED_MIN, float(st.value("dashboard/brain_speed", 1.0))))
+        except (TypeError, ValueError):
+            self.speed = 1.0
         self._rot = None          # 회전 끌기 중: (시작 위치, yaw, pitch)
         self._desc: list[list[int]] = []
         self._radius = 300.0
@@ -377,6 +383,10 @@ class MapCanvas(Canvas):
         self._radius = max([math.sqrt(n.bx ** 2 + n.by ** 2 + n.bz ** 2) for n in d.nodes] + [100.0])
         self.project()
         QTimer.singleShot(0, lambda: self.fit(animate=False))
+
+    def set_speed(self, v: float):
+        self.speed = min(self.SPEED_MAX, max(self.SPEED_MIN, v))
+        QSettings("WorkManager", "NexusHub").setValue("dashboard/brain_speed", self.speed)
 
     def set_spin(self, on: bool):
         self.spin = on
@@ -417,7 +427,7 @@ class MapCanvas(Canvas):
         self._pulse = (self._pulse + 0.06) % (2 * math.pi)
         # 고른 것이 있거나 끄는 중이면 멈춘다 (보던 것이 돌아가 버리지 않게)
         if self.spin and self._rot is None and self._drag is None and self.sel is None and self.data:
-            self.yaw = (self.yaw + self.SPIN) % (2 * math.pi)
+            self.yaw = (self.yaw + self.SPIN * self.speed) % (2 * math.pi)
             self.project()
         else:
             self.update()
@@ -1412,6 +1422,36 @@ class FolderGuide(QFrame):
                              checkable=True)
         self.spin_btn.clicked.connect(self._toggle_spin)
         h.addWidget(self.spin_btn)
+        # 회전 속도 막대: 0.1 ~ 2.0 (1.0 = 기본, 2.0 = 예전 v2.9.1 속도)
+        from PySide6.QtWidgets import QSlider
+        self.speed_box = QWidget()
+        sb = QHBoxLayout(self.speed_box)
+        sb.setContentsMargins(6, 0, 4, 0)
+        sb.setSpacing(6)
+        sl = QLabel("속도")
+        sl.setStyleSheet(f"color:{C['mut']}; font-size:8pt; background:transparent;")
+        sb.addWidget(sl)
+        self.speed = QSlider(Qt.Horizontal)
+        self.speed.setRange(1, 20)                     # 0.1 단위
+        self.speed.setPageStep(1)
+        self.speed.setFixedWidth(110)
+        self.speed.setToolTip("회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로")
+        self.speed.setStyleSheet(f"""
+            QSlider::groove:horizontal {{ height:4px; background:{C['line2']}; border-radius:2px; }}
+            QSlider::sub-page:horizontal {{ background:{C['acc']}; border-radius:2px; }}
+            QSlider::handle:horizontal {{ width:12px; height:12px; margin:-5px 0; border-radius:6px;
+                                         background:{C['ink']}; border:2px solid {C['acc']}; }}
+        """)
+        self.speed.setValue(round(self.map.speed * 10))
+        self.speed.valueChanged.connect(self._speed_changed)
+        self.speed.mouseDoubleClickEvent = lambda e: self.speed.setValue(10)
+        sb.addWidget(self.speed)
+        self.speed_lbl = QLabel()
+        self.speed_lbl.setFixedWidth(34)
+        self.speed_lbl.setStyleSheet(f"color:{C['ink']}; font-size:8pt; font-weight:bold; background:transparent;")
+        sb.addWidget(self.speed_lbl)
+        self._speed_changed(self.speed.value())
+        h.addWidget(self.speed_box)
         front = _btn("정면", "회전을 처음 각도로")
         front.clicked.connect(self._front)
         h.addWidget(front)
@@ -1424,6 +1464,10 @@ class FolderGuide(QFrame):
     def _toggle_spin(self):
         self.map.set_spin(not self.map.spin)
         self._spin_label()
+
+    def _speed_changed(self, v):
+        self.map.set_speed(v / 10)
+        self.speed_lbl.setText(f"{v / 10:.1f}x")
 
     def _spin_label(self):
         self.spin_btn.setChecked(self.map.spin)
@@ -1497,6 +1541,7 @@ class FolderGuide(QFrame):
         self.zoombar.setVisible(i != 2)
         self.collapse_btn.setVisible(i == 1)
         self.spin_btn.setVisible(i == 0)
+        self.speed_box.setVisible(i == 0)
         self.front_btn.setVisible(i == 0)
         self._spin_label()
         self.legend.setVisible(i == 0 and self.data is not None and bool(self.data.cats))
