@@ -20,6 +20,7 @@ import datetime as dt
 import json
 import os
 import re
+import sys
 import time
 from dataclasses import dataclass
 
@@ -137,6 +138,32 @@ def _short(s: str, n: int) -> str:
     return s if len(s) <= n else s[:n - 1] + "…"
 
 
+class ListScroll(QScrollArea):
+    """구역 안 목록 스크롤: 테두리 · 바탕 없이, 가로 스크롤 없이, 안쪽 폭을 보이는 폭에 맞춘다.
+    내용이 들어가면 그 높이만큼만 차지하고, 자리가 모자라면 줄어들며 스크롤바가 생긴다."""
+
+    def __init__(self):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.setStyleSheet("QScrollArea { background:transparent; border:none; }"
+                           " QWidget#listinner { background:transparent; }")
+        self.viewport().setAutoFillBackground(False)
+
+    def sizeHint(self):
+        w = self.widget()
+        h = w.sizeHint().height() if w is not None else 0
+        return QSize(super().sizeHint().width(), max(h, self.minimumHeight()))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        w = self.widget()
+        if w is not None:
+            w.setFixedWidth(self.viewport().width())
+
+
 class Section(Card):
     """대시보드 구역: 위 강조선 + 아이콘 · 제목 · 보조 글 + 내용(body). fill() 에서 내용을 다시 그린다."""
 
@@ -170,10 +197,34 @@ class Section(Card):
         self.ic.setPixmap(icons.pixmap(self.icon_name, ACCENT, 16))
         clear(self.tools)
         clear(self.body)
+        self._has_list = False
         self.fill()
+        self._apply_stretch()
+
+    def _apply_stretch(self):
+        """목록이 있는 구역만 남는 자리를 나눠 갖는다 (빈 구역이 괜히 커지지 않게)."""
+        par = self.parentWidget()
+        lay = par.layout() if par is not None else None
+        name = next((n for n, c in SECTIONS.items() if isinstance(self, c)), "")
+        if lay is not None and lay.indexOf(self) >= 0 and name != "brain":
+            lay.setStretchFactor(self, STRETCH.get(name, 0) if self._has_list else 0)
 
     def fill(self):
         pass
+
+    def list_area(self, min_rows=1, row_h=36) -> QVBoxLayout:
+        """구역 안에서만 스크롤되는 목록 칸. 대시보드는 한 화면에 들어가고, 줄이 많으면 이 칸만 내려 본다."""
+        self._has_list = True
+        sc = ListScroll()
+        sc.setMinimumHeight(min_rows * row_h)
+        inner = QWidget(objectName="listinner")
+        inner.setAttribute(Qt.WA_StyledBackground, False)
+        v = QVBoxLayout(inner)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(self.body.spacing())
+        sc.setWidget(inner)
+        self.body.addWidget(sc, 1)
+        return v
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -276,7 +327,7 @@ GCAL_DAYS = 14                    # 할 일의 '마감 기한' 에 보여 줄 �
 class TodoSection(Section):
     """할 일: 위에 '오늘' (기한 없는 일 · 오늘까지인 일), 아래에 '마감 기한' (기한이 있는 일, 가까운 순 · D-n)."""
     KEY = "dashboard/todos"
-    MAX = 6                       # 한 무리에 보여 줄 줄 수
+    MAX = 30                      # 한 무리에 보여 줄 줄 수 (넘치면 구역 안에서 스크롤)
 
     def __init__(self, page):
         self.new_due = None       # 새로 적을 일의 기한
@@ -343,6 +394,7 @@ class TodoSection(Section):
             self.body.addWidget(text(T("오늘 할 일을 적어 두세요. 끝내면 체크합니다. 달력 단추로 마감 기한을 정하면 "
                                        "아래 '마감 기한' 에 D-day 와 함께 모입니다."), "sub", wrap=True))
             return
+        lst = self.list_area(2, 30)
         key = lambda t: (t.get("done", False), -t.get("ts", 0))
         today_items = sorted(g_today, key=lambda t: (t["done"], t["gcal"].hm)) + \
             sorted((t for t in items if not t.get("due")), key=key)
@@ -352,13 +404,14 @@ class TodoSection(Section):
                                     (T("마감 기한"), due_items, T("기한이 있는 일이 없습니다."))):
             h = text(title, "sub")
             h.setStyleSheet(f"color:{k['sub']}; font-size:8pt; font-weight:bold; padding-top:2px;")
-            self.body.addWidget(h)
+            lst.addWidget(h)
             if not group:
-                self.body.addWidget(text(empty, "small"))
+                lst.addWidget(text(empty, "small"))
             for t in group[:self.MAX]:
-                self.body.addWidget(self._row(t, k))
+                lst.addWidget(self._row(t, k))
             if len(group) > self.MAX:
-                self.body.addWidget(text(T("외 {n}개", n=len(group) - self.MAX), "sub"))
+                lst.addWidget(text(T("외 {n}개", n=len(group) - self.MAX), "sub"))
+        lst.addStretch(1)
 
     def _row(self, t, k) -> QWidget:
         w = QWidget()
@@ -522,12 +575,12 @@ class MonthView(QWidget):
                 key = day.isoformat()
                 l = QLabel(str(day.day))
                 l.setAlignment(Qt.AlignCenter)
-                l.setFixedHeight(24)
+                l.setFixedHeight(22)
                 other = day.month != self.m
                 col = k["sub"] if other else (k["neg"] if c == 0 else k["ink"])
                 css = f"font-size:8.5pt; color:{col};"
                 if day == today:
-                    css = f"font-size:8.5pt; color:white; background:{ACCENT}; border-radius:12px; font-weight:bold;"
+                    css = f"font-size:8.5pt; color:white; background:{ACCENT}; border-radius:11px; font-weight:bold;"
                 elif key in events and not other:
                     css += f"border-bottom:2px solid {ACCENT};"
                 if key in events:
@@ -535,16 +588,7 @@ class MonthView(QWidget):
                 l.setStyleSheet(css)
                 g.addWidget(l, r + 1, c)
         self.v.addLayout(g)
-        first = dt.date.today().isoformat() if (self.y, self.m) == (today.year, today.month) else ""
-        items = sorted((d, t) for d, t in events.items() if d.startswith(f"{self.y}-{self.m:02d}") and d >= first)
-        for d, t in items[:4]:
-            lb = ElideLabel(T("{d}일", d=int(d[-2:])) + "  ·  " + t.replace("\n", "  ·  "))
-            lb.setToolTip(t)
-            lb.setStyleSheet(f"color:{k['sub']}; font-size:8pt;")
-            lb.setFixedHeight(18)
-            self.v.addWidget(lb)
-        if not items:
-            self.v.addWidget(text(T("이번 달 일정이 없습니다."), "sub"))
+        # 날짜별 일정 줄은 할 일의 '오늘 · 마감 기한' 에 이미 나오므로 여기선 밑줄 + 마우스 올리면 내용만 (한 화면에 들어가게)
 
 
 class CalendarSection(Section):
@@ -644,10 +688,11 @@ class RecentSection(Section):
         super().__init__(page, "history", T("최근 파일"))
 
     def fill(self):
-        files = recent.recent_files(10)[:5]
+        files = recent.recent_files(12)[:10]
         self.sub.setText(T("{n}개", n=len(files)) if files else "")
         if not files:
             self.body.addWidget(text(T("최근에 연 엑셀 · PDF · 도면 파일이 여기에 표시됩니다."), "sub", wrap=True))
+        lst = self.list_area(1) if files else None
         for f in files:
             b = _row_button()
             b.setToolTip(f.name)
@@ -660,7 +705,9 @@ class RecentSection(Section):
             h.addWidget(nm, 1)
             h.addWidget(text(f.when(), "sub"))
             b.clicked.connect(lambda _=False, p=f.path: self.win.open_path(p))
-            self.body.addWidget(b)
+            lst.addWidget(b)
+        if files:
+            lst.addStretch(1)
 
 
 # 라이브러리 ---------------------------------------------------------------------
@@ -842,11 +889,12 @@ class LibrarySection(Section):
         if loading:
             self.body.addWidget(text(T("세컨드 브레인이 업무 폴더를 살펴보는 중입니다…"), "sub", wrap=True))
             return
-        files = sorted(lib_items(self.page.settings, self.kind), key=lambda n: -n.mtime)[:5]
+        files = sorted(lib_items(self.page.settings, self.kind), key=lambda n: -n.mtime)[:12]
         tags = _tags(self.page.settings)
         if not files:
             self.body.addWidget(text(T("업무 폴더에 {kind} 파일이 없습니다. 세컨드 브레인의 ⋯ 메뉴에서 도면 · 문서 폴더를 추가하세요.",
                                        kind=T(LIBRARY[self.kind][0])), "sub", wrap=True))
+        lst = self.list_area(1) if files else None
         for n in files:
             b = _row_button()
             b.setToolTip(n.path + "\n" + T("오른쪽 버튼: 폴더에서 보기 · 상태 정리"))
@@ -869,7 +917,9 @@ class LibrarySection(Section):
             b.setContextMenuPolicy(Qt.CustomContextMenu)
             b.customContextMenuRequested.connect(
                 lambda pos, b=b, n=n: file_menu(b, self.win, n, self.page.settings, self.refresh).exec(b.mapToGlobal(pos)))
-            self.body.addWidget(b)
+            lst.addWidget(b)
+        if files:
+            lst.addStretch(1)
         more = pill(T("전체 보기 · 정리"), "chip")
         more.clicked.connect(self.open_all)
         self.body.addWidget(more)
@@ -1310,10 +1360,15 @@ class LibraryDialog(QDialog):
 
 # 세컨드 브레인 (가운데) ------------------------------------------------------------
 class BrainSection(Section):
+    def _make_guide(self) -> FolderGuide:
+        g = FolderGuide(opener=self.win.open_path, big=self.page.standalone,
+                        on_big=None if self.page.standalone else self.page.open_window)
+        g.stats_changed.connect(self.sub.setText)
+        return g
+
     def __init__(self, page):
         super().__init__(page, "brain", T("세컨드 브레인"), stretch=True)
-        self.guide = FolderGuide(opener=self.win.open_path)
-        self.guide.stats_changed.connect(self.sub.setText)
+        self.guide = self._make_guide()
         self.sub.setText(T("업무 폴더를 살펴보는 중…"))
 
     def refresh(self):
@@ -1324,8 +1379,7 @@ class BrainSection(Section):
             self.body.removeWidget(old)
             old.hide()
             old.deleteLater()
-            self.guide = FolderGuide(opener=self.win.open_path)
-            self.guide.stats_changed.connect(self.sub.setText)
+            self.guide = self._make_guide()
         if self.body.indexOf(self.guide) < 0:
             self.body.addWidget(self.guide, 1)
 
@@ -1496,7 +1550,8 @@ class MailSection(Section):
             self.body.addWidget(text(T("메일을 받는 중…"), "sub"))
         elif not b.mails:
             self.body.addWidget(text(T("받은편지함이 비어 있습니다."), "sub"))
-        for m in b.mails[:6]:
+        lst = self.list_area(1, 50) if b.mails else None
+        for m in b.mails[:20]:
             row = HoverRow(m, 50)
             v = QVBoxLayout(row)
             v.setContentsMargins(8, 6, 8, 6)
@@ -1547,7 +1602,9 @@ class MailSection(Section):
             row.customContextMenuRequested.connect(lambda pos, row=row, m=m: self._menu(row, m, pos))
             row.hovered.connect(self._show_preview)
             row.left.connect(self._hide_preview)
-            self.body.addWidget(row)
+            lst.addWidget(row)
+        if lst is not None:
+            lst.addStretch(1)
 
     def _set_tabs(self, on):
         self.page.settings.setValue("mail/tabs", "1" if on else "0")
@@ -1684,6 +1741,7 @@ class SkillSection(Section):
         rows = [(name, desc, None) for name, desc, _b in forms.FORMS] + \
                [(os.path.splitext(os.path.basename(p))[0], T("내 양식 · ") + os.path.splitext(p)[1][1:].upper(), p)
                 for p in own]
+        lst = self.list_area(2, 42)
         for name, desc, path in rows:
             b = _row_button(42)
             b.setToolTip(T("{name} 양식으로 새 문서 만들기", name=T(name)) + "\n" + T(desc))
@@ -1707,7 +1765,8 @@ class SkillSection(Section):
             go.setPixmap(icons.pixmap("plus", k["mut"], 14))
             h.addWidget(go)
             b.clicked.connect(lambda _=False, n=name, p=path: self.use(n, p))
-            self.body.addWidget(b)
+            lst.addWidget(b)
+        lst.addStretch(1)
 
     def _open_folder(self):
         d = forms.forms_dir()
@@ -1771,6 +1830,67 @@ def claude_tasks() -> list[dict]:
     return sorted(out, key=lambda t: -t["mtime"])
 
 
+def _claude_targets() -> list[list[str]]:
+    """Claude 데스크톱 앱을 여는 방법들 (먼저 되는 것을 쓴다)."""
+    out = []
+    la = os.environ.get("LOCALAPPDATA", "")
+    for p in (os.path.join(la, "AnthropicClaude", "claude.exe"), os.path.join(la, "Programs", "Claude", "Claude.exe"),
+              os.path.join(la, "Programs", "claude", "Claude.exe")):
+        if la and os.path.isfile(p):
+            out.append([p])
+    return out
+
+
+def _claude_app_id() -> str:
+    """스토어(MSIX) 로 깔린 Claude 는 실행 파일을 직접 못 부르므로 시작 메뉴 앱 ID 로 연다."""
+    import subprocess
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                            "(Get-StartApps | Where-Object { $_.Name -eq 'Claude' } | Select-Object -First 1).AppID"],
+                           capture_output=True, text=True, timeout=8,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def open_claude_app(win):
+    """'Claude 에서 예약 관리': Claude 데스크톱 앱을 연다.
+    예전에는 claude:// 주소만 열었는데, 주소가 등록되지 않은 PC 에서는 아무 반응이 없었다."""
+    import subprocess
+    if not sys.platform.startswith("win"):
+        if not QDesktopServices.openUrl(QUrl("claude://")):
+            win.toast(T("Claude 데스크톱 앱을 찾지 못했습니다."), error=True)
+        return
+    QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+    try:
+        for cmd in _claude_targets():
+            try:
+                subprocess.Popen(cmd, close_fds=True)
+                win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
+                return
+            except OSError:
+                pass
+        app_id = _claude_app_id()
+        if app_id:
+            try:
+                subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + app_id], close_fds=True)
+                win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
+                return
+            except OSError:
+                pass
+        try:
+            os.startfile("claude://")
+            win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
+            return
+        except OSError:
+            pass
+    finally:
+        QGuiApplication.restoreOverrideCursor()
+    win.toast(T("이 PC 에서 Claude 데스크톱 앱을 찾지 못했습니다. 설치 페이지를 엽니다."), error=True)
+    QDesktopServices.openUrl(QUrl("https://claude.ai/download"))
+
+
 class RoutineSection(Section):
     def __init__(self, page):
         super().__init__(page, "clock", T("루틴"))
@@ -1789,7 +1909,8 @@ class RoutineSection(Section):
         if not tasks:
             self.body.addWidget(text(T("Claude 데스크톱에서 '이 컴퓨터에서만' 실행하도록 예약한 작업이 여기에 표시됩니다. "
                                      "Claude 의 예약됨(Scheduled)에서 새 작업을 만들 수 있습니다."), "sub", wrap=True))
-        for t in tasks[:6]:
+        lst = self.list_area(1, 44) if tasks else None
+        for t in tasks[:20]:
             b = _row_button(44)
             b.setToolTip(f"{t['name']}\n{t['desc']}\n\n" + T("누르면 작업 지시문(SKILL.md)을 엽니다."))
             v = QVBoxLayout(b)
@@ -1805,12 +1926,17 @@ class RoutineSection(Section):
             ds.setStyleSheet(f"font-size:7.8pt; color:{k['sub']};")
             v.addWidget(ds)
             b.clicked.connect(lambda _=False, p=t["path"]: self.win.open_path(p))
-            self.body.addWidget(b)
+            lst.addWidget(b)
+        if lst is not None:
+            lst.addStretch(1)
         op = pill(T("Claude 에서 예약 관리"), "chip")
         op.setToolTip(T("Claude 데스크톱 앱을 열어 예약 작업의 일정 · 실행 기록을 보고 새로 만듭니다"))
-        op.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("claude://")))
+        op.clicked.connect(lambda: open_claude_app(self.win))
         self.body.addWidget(op, 0, Qt.AlignLeft)
 
+
+# 자리가 남거나 모자랄 때 구역끼리 나누는 비율 (0 = 내용 높이 그대로, 캘린더처럼)
+STRETCH = {"brain": 1, "todo": 4, "recent": 2, "library": 2, "mail": 4, "skill": 3, "routine": 2}
 
 SECTIONS = {"todo": TodoSection, "calendar": CalendarSection, "recent": RecentSection, "library": LibrarySection,
             "brain": BrainSection, "mail": MailSection, "skill": SkillSection, "routine": RoutineSection}
@@ -1828,10 +1954,36 @@ class ColumnScroll(QScrollArea):
             w.setFixedWidth(self.viewport().width())
 
 
-class DashboardPage(QWidget):
+class DashboardWindow(QWidget):
+    """'새 창에서 보기': 대시보드 전체를 따로 띄운 창 (다른 모니터에 두고 쓰기 좋게)."""
+
     def __init__(self, win):
+        super().__init__(None, Qt.Window)
+        self.win = win
+        self.setWindowTitle("Readystart Hub · " + T("대시보드"))
+        self.setWindowIcon(win.windowIcon())
+        self.setObjectName("page")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        self.page = DashboardPage(win, standalone=True)
+        v.addWidget(self.page)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.restyle()
+        self.page.refresh()
+        scr = (win.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        self.resize(min(1680, scr.width() - 40), min(980, scr.height() - 40))
+
+    def restyle(self):
+        """본 창과 같은 모양 (글꼴 · 단추 · 카드 스타일) 을 쓴다."""
+        self.setStyleSheet(self.win.styleSheet())
+
+
+class DashboardPage(QWidget):
+    def __init__(self, win, standalone=False):
         super().__init__()
         self.win = win
+        self.standalone = standalone          # 새 창으로 띄운 대시보드인가
+        self.window_ref = None
         self.setObjectName("page")
         self.settings = QSettings("WorkManager", "NexusHub")
         self.outer = QVBoxLayout(self)
@@ -1881,18 +2033,14 @@ class DashboardPage(QWidget):
         body.setSpacing(14)
         self.sections = {}
         cols = {}
-        for key, width in (("left", 280), ("right", 300)):
-            sc = ColumnScroll()
-            sc.setWidgetResizable(True)
-            sc.setFrameShape(QFrame.NoFrame)
-            sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            sc.setFixedWidth(width + 8)
-            inner = QWidget(objectName="inner")
-            v = QVBoxLayout(inner)
-            v.setContentsMargins(0, 0, 8, 0)
-            v.setSpacing(14)
-            sc.setWidget(inner)
-            cols[key] = (sc, v)
+        # 옆 칸은 스크롤하지 않는다: 모든 구역이 한 화면에 들어가고, 줄이 많은 목록만 제 구역 안에서 스크롤된다.
+        for key, width in (("left", 288), ("right", 308)):
+            col = QWidget()
+            col.setFixedWidth(width)
+            v = QVBoxLayout(col)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(12)
+            cols[key] = (col, v)
         center = QVBoxLayout()
         center.setSpacing(14)
         for key, lay in (("left", cols["left"][1]), ("center", center), ("right", cols["right"][1])):
@@ -1902,13 +2050,25 @@ class DashboardPage(QWidget):
                     continue
                 s = cls(self)
                 self.sections[name] = s
-                lay.addWidget(s, 1 if name == "brain" else 0)
-            if key != "center":
-                lay.addStretch(1)
+                lay.addWidget(s, STRETCH.get(name, 0))
         body.addWidget(cols["left"][0])
         body.addLayout(center, 1)
         body.addWidget(cols["right"][0])
         self.outer.addWidget(self.body_w, 1)
+
+    def open_window(self):
+        """대시보드 전체를 새 창으로 (이미 열려 있으면 앞으로)."""
+        w = self.window_ref
+        try:
+            if w is not None and w.isVisible():
+                w.showNormal()
+                w.raise_()
+                w.activateWindow()
+                return
+        except RuntimeError:                  # 닫혀서 지워진 창
+            pass
+        self.window_ref = DashboardWindow(self.win)
+        self.window_ref.show()
 
     def set_lang(self, code):
         if code == dashlang.lang():
@@ -1952,3 +2112,9 @@ class DashboardPage(QWidget):
                             f" font-weight:bold; }}")
         for s in self.sections.values():
             s.refresh()
+        try:                                   # 새 창으로 띄운 대시보드도 같이 (라이트 · 다크 모드 등)
+            if self.window_ref is not None and self.window_ref.isVisible():
+                self.window_ref.restyle()
+                self.window_ref.page.refresh()
+        except RuntimeError:
+            self.window_ref = None

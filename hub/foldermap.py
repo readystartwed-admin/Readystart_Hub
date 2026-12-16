@@ -19,9 +19,9 @@ import time
 
 from PySide6.QtCore import QEasingCurve, QEvent, QLineF, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath,
-                           QPen, QPixmap, QPolygonF, QRadialGradient)
+                           QPen, QPixmap, QPolygonF, QRadialGradient, QTextOption)
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMenu, QPushButton, QScrollArea, QStackedWidget, QTextBrowser,
+                               QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTextBrowser,
                                QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from app.ui import icons
@@ -1105,10 +1105,68 @@ class Legend(QFrame):
         self.adjustSize()
 
 
+class PathEdit(QPlainTextEdit):
+    """미리보기의 경로 칸: 탐색기 주소 줄처럼 고쳐 쓰거나 붙여 넣고 Enter 로 그 폴더 · 파일로 간다 (Esc 는 되돌리기).
+    긴 경로는 줄을 바꿔 다 보여 준다."""
+    entered = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        self.setWordWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setTabChangesFocus(True)
+        self.setToolTip(T("경로를 고쳐 쓰거나 붙여 넣고 Enter 로 이동 · Esc 로 되돌리기"))
+        self.orig = ""
+        self.textChanged.connect(self._fit)
+        self.set_error(False)
+
+    def set_path(self, path: str, editable=True):
+        self.orig = path
+        self.setReadOnly(not editable)
+        self.blockSignals(True)
+        self.setPlainText(path)
+        self.blockSignals(False)
+        self.set_error(False)
+        self._fit()
+
+    def set_error(self, bad: bool):
+        col = "#e5484d" if bad else C["bg2"]
+        self.setStyleSheet(f"QPlainTextEdit {{ background:{C['bg2']}; color:{C['mut']}; border:1px solid {col};"
+                           f" border-radius:8px; padding:3px 5px; font-family:'{MONO}'; font-size:7.8pt; }}"
+                           f"QPlainTextEdit:focus {{ color:{C['ink']}; border-color:{'#e5484d' if bad else C['acc']}; }}")
+
+    def _fit(self):
+        lines = max(1, int(self.document().documentLayout().documentSize().height()))
+        self.setFixedHeight(max(28, int(lines * QFontMetricsF(self.font()).lineSpacing()) + 16))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if not self.isReadOnly():
+                self.entered.emit(self.toPlainText().replace("\n", "").strip())
+            return
+        if e.key() == Qt.Key_Escape:
+            self.set_path(self.orig, not self.isReadOnly())
+            self.clearFocus()
+            return
+        super().keyPressEvent(e)
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if self.toPlainText() != self.orig and e.reason() != Qt.PopupFocusReason:
+            self.set_path(self.orig, not self.isReadOnly())       # Enter 없이 나가면 원래 경로로
+
+
 class Preview(QFrame):
     """오른쪽 미리보기: 분류 · 종류 / 이름 / 경로 / 수정 · 크기 / 열기 · 폴더 · 경로 복사 / 내용 / 들어 있는 항목."""
     picked = Signal(int)
     picked_path = Signal(str)          # 지도에 없는(깊거나 생략된) 항목
+    path_entered = Signal(str)         # 경로 칸에 적고 Enter
     closed = Signal()
     back = Signal()
 
@@ -1149,11 +1207,8 @@ class Preview(QFrame):
         self.name.setWordWrap(True)
         self.name.setStyleSheet(f"color:{C['ink']}; font-size:11pt; font-weight:bold;")
         v.addWidget(self.name)
-        self.path = QLabel()
-        self.path.setWordWrap(True)
-        self.path.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.path.setStyleSheet(f"background:{C['bg2']}; color:{C['mut']}; border-radius:8px; padding:7px 9px;"
-                                f"font-family:'{MONO}'; font-size:7.8pt;")
+        self.path = PathEdit()
+        self.path.entered.connect(self.path_entered.emit)
         v.addWidget(self.path)
         self.meta = QLabel()
         self.meta.setStyleSheet(f"color:{C['mut']}; font-size:8.5pt;")
@@ -1242,7 +1297,7 @@ class Preview(QFrame):
                                  f"font-size:8pt; font-weight:bold;")
         self.name.setText(n.name)
         is_root = n.kind == "root"
-        self.path.setText("\n".join(d.roots) if is_root else n.path)
+        self.path.set_path("\n".join(d.roots) if is_root else n.path, editable=not is_root)
         for b in (self.b_open, self.b_reveal, self.b_copy):
             b.setVisible(not is_root)
         if n.is_dir:
@@ -1334,7 +1389,9 @@ class Preview(QFrame):
     def _by_path(d: fs.FolderData) -> dict:
         by_path = getattr(d, "_by_path", None)
         if by_path is None:
-            by_path = {fs.norm(m.path): m.id for m in d.nodes if m.kind in ("dir", "file")}
+            roots = {fs.norm(r) for r in d.roots}
+            by_path = {fs.norm(m.path): m.id for m in d.nodes
+                       if m.kind in ("dir", "file") or (m.kind == "cat" and fs.norm(m.path) not in roots)}
             d._by_path = by_path
         return by_path
 
@@ -1430,8 +1487,9 @@ class FolderGuide(QFrame):
     """대시보드 가운데 카드 안에 넣는 길잡이 맵 (크게 보기 창에서도 같은 것을 쓴다)."""
     stats_changed = Signal(str)
 
-    def __init__(self, opener=None, big=False, parent=None):
+    def __init__(self, opener=None, big=False, parent=None, on_big=None):
         super().__init__(parent)
+        self.on_big = on_big                  # '새 창에서 보기' 를 누르면 (대시보드 전체 창을 연다)
         from app import theme
         set_palette(theme.dark_mode)          # 만들 때의 라이트 · 다크 모드로 그린다 (모드를 바꾸면 대시보드가 새로 만든다)
         self.dark = theme.dark_mode
@@ -1468,6 +1526,7 @@ class FolderGuide(QFrame):
         self.preview.closed.connect(self.close_preview)
         self.preview.back.connect(self.go_back)
         self.preview.picked_path.connect(self.pick_path)
+        self.preview.path_entered.connect(self.go_path)
         self.hist: list[int] = []            # 이전에 본 노드 (뒤로)
         self.fwd: list[int] = []             # 뒤로 간 뒤 앞으로
         self.cur: int | str | None = None
@@ -1553,7 +1612,7 @@ class FolderGuide(QFrame):
         more.setPopupMode(QToolButton.InstantPopup)
         h.addWidget(more)
         if not self.big:
-            ex = _btn("", T("크게 보기"), "expand")
+            ex = _btn("", T("새 창에서 보기"), "external")
             ex.clicked.connect(self.open_big)
             h.addWidget(ex)
         return bar
@@ -1654,7 +1713,7 @@ class FolderGuide(QFrame):
         a = m.addAction(T("길잡이 문서 만들기 (.md)…"), self.export_guide)
         a.setEnabled(self.data is not None and bool(self.data.cats))
         if not self.big:
-            m.addAction(T("크게 보기"), self.open_big)
+            m.addAction(T("새 창에서 보기"), self.open_big)
         bar = m.addAction(T("아래 도구 막대 표시"), lambda: self._set_bar(not self.bar_shown))
         bar.setCheckable(True)
         bar.setChecked(self.bar_shown)
@@ -1751,6 +1810,23 @@ class FolderGuide(QFrame):
         self.preview.show()
         self.preview.raise_()
         self.place_overlays()
+
+    def go_path(self, path: str):
+        """경로 칸에 적은 곳으로 간다 (지도에 있으면 그 점, 없으면 디스크에서 바로 읽어서)."""
+        if self.data is None:
+            return
+        path = os.path.expandvars(os.path.expanduser(path.strip().strip('"').strip("'")))
+        if not path or not os.path.exists(path):
+            self.preview.path.set_error(True)
+            self.preview.path.setToolTip(T("이 경로를 찾을 수 없습니다: {p}", p=path))
+            return
+        path = os.path.normpath(path)
+        self.preview.path.setToolTip(T("경로를 고쳐 쓰거나 붙여 넣고 Enter 로 이동 · Esc 로 되돌리기"))
+        nid = Preview._by_path(self.data).get(fs.norm(path))
+        if nid is not None:
+            self.pick(nid)
+        else:
+            self.pick_path(path)
 
     def go_back(self):
         """이전에 보던 곳으로. 기록이 없으면 한 단계 위 폴더로."""
@@ -1925,6 +2001,9 @@ class FolderGuide(QFrame):
         self.opener(path)
 
     def open_big(self):
+        if self.on_big is not None:
+            self.on_big()
+            return
         dlg = QDialog(self.window())
         dlg.setWindowTitle(T("업무 폴더 길잡이"))
         dlg.setStyleSheet(f"QDialog {{ background:{C['bg2']}; }}")

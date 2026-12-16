@@ -124,6 +124,11 @@ EN: dict[str, str] = {
     "수정  {ago}     ·     {size}": "Modified  {ago}     ·     {size}",
     "분류 {n}": "Categories {n}", "들어 있는 항목 {n}": "Contents {n}", "같은 폴더": "Same folder",
     "지도에 없는 항목 {n}": "{n} not on the map",
+    "경로를 고쳐 쓰거나 붙여 넣고 Enter 로 이동 · Esc 로 되돌리기": "Edit or paste a path and press Enter to go there · Esc to undo",
+    "이 경로를 찾을 수 없습니다: {p}": "This path doesn't exist: {p}",
+    "Claude 데스크톱 앱을 찾지 못했습니다.": "Couldn't find the Claude desktop app.",
+    "Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요.": "Opening Claude — manage tasks under 'Scheduled' in the left menu.",
+    "이 PC 에서 Claude 데스크톱 앱을 찾지 못했습니다. 설치 페이지를 엽니다.": "Couldn't find the Claude desktop app on this PC. Opening the download page.",
     "지도에 없는 항목 (너무 깊거나 파일이 많음) · 두 번 누르면 엽니다": "Not on the map (too deep or too many files) · double-click to open",
     "이전으로 (Backspace · Alt+← · 마우스 뒤로 단추)": "Back (Backspace · Alt+← · mouse back button)",
     "슬라이드": " slides", "시트": " sheets", "쪽": " pages", "전체 {n}{u}": "{n}{u} in total",
@@ -132,7 +137,7 @@ EN: dict[str, str] = {
         "No preview for this type ({t}).<br>Double-click or use <b>Open</b>.",
     "업무 폴더 추가": "Add work folder", "업무 폴더 추가…": "Add work folder…",
     "파일 · 폴더 · 본문 검색": "Search files, folders and text",
-    "지도": "Map", "계층": "Tree", "목록": "List", "{t} 보기": "{t} view", "크게 보기": "Full screen",
+    "지도": "Map", "계층": "Tree", "목록": "List", "{t} 보기": "{t} view", "크게 보기": "Full screen", "새 창에서 보기": "Open in new window", "대시보드": "Dashboard",
     "자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다":
         "Auto-rotate on / off  ·  drag with the wheel button (or Shift + left button) to rotate by hand",
     "속도": "Speed", "회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로":
