@@ -35,7 +35,7 @@ from app import theme
 from app.ui import icons
 
 from . import folderscan as fs
-from . import forms, recent
+from . import docpreview, forms, recent
 from .foldermap import FolderGuide, ago, human_size, reveal, store
 from .mailbox import PROVIDERS, Mailbox
 from .widgets import Card, clear, pal, pill, text
@@ -909,6 +909,16 @@ class CardDelegate(QStyledItemDelegate):
                     r.setScaledSize(QSize(int(sz.width() * sc) + 1, int(sz.height() * sc) + 1))
                     img = r.read()
                     pm = QPixmap.fromImage(img) if not img.isNull() else None
+            elif os.path.splitext(path)[1].lower() in docpreview.DOC_EXTS:
+                try:
+                    st = os.stat(path)
+                    pv = docpreview.preview(path, os.path.splitext(path)[1].lower(), st.st_mtime) \
+                        if st.st_size < 50_000_000 else None
+                except OSError:
+                    pv = None
+                if pv is not None and pv.image is not None:
+                    img = pv.image.scaled(QSize(self.W, self.TH), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+                    pm = QPixmap.fromImage(img)
             self.thumbs[path] = pm
         return self.thumbs[path]
 
@@ -936,7 +946,9 @@ class CardDelegate(QStyledItemDelegate):
         kc = ["#0f6cbd", "#7a4cc2", "#6b7280"][max(0, _kind_of(it.ext))]     # 종류별 기본 색 (2D · 3D · 문서)
         label, tag_col = BADGE.get(it.ext, (it.ext[1:5].upper() or "?", kc))
         if pm is not None:
-            p.drawPixmap(int(tr.center().x() - pm.width() / 2), int(tr.center().y() - pm.height() / 2), pm)
+            p.fillRect(tr, QColor("#ffffff"))
+            top = tr.top() if pm.height() > tr.height() and pm.height() > pm.width() * 0.9 else tr.center().y() - pm.height() / 2
+            p.drawPixmap(int(tr.center().x() - pm.width() / 2), int(top), pm)   # 세로 문서는 윗부분(제목)을 보여 줌
         else:
             g = QLinearGradient(tr.topLeft(), tr.bottomRight())
             base = QColor(tag_col)

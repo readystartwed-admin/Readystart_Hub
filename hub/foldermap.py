@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QHeade
 from app.ui import icons
 
 from . import folderscan as fs
+from . import docpreview
 from .dashlang import T
 
 ROOTS_KEY = "dashboard/folder_roots"
@@ -1159,14 +1160,14 @@ class Preview(QFrame):
         self.b_open.clicked.connect(lambda: self.node and self.opener(self.node.path))
         self.b_reveal.clicked.connect(lambda: self.node and reveal(self.node.path))
         self.b_copy.clicked.connect(self._copy)
-        self.body = QTextBrowser()
-        self.body.setOpenLinks(False)
-        v.addWidget(self.body, 3)
-        self.image = QLabel()
+        self.image = QLabel()                       # 그림 · 문서 첫 쪽 (글보다 위)
         self.image.setAlignment(Qt.AlignCenter)
         self.image.setMinimumHeight(120)
         self.image.setStyleSheet(f"background:{C['bg2']}; border:1px solid {C['line']}; border-radius:10px;")
-        v.addWidget(self.image, 3)
+        v.addWidget(self.image, 4)
+        self.body = QTextBrowser()
+        self.body.setOpenLinks(False)
+        v.addWidget(self.body, 3)
         self.list_t = QLabel()
         self.list_t.setStyleSheet(f"color:{C['sub']}; font-size:8pt; font-weight:bold;")
         v.addWidget(self.list_t)
@@ -1204,6 +1205,7 @@ class Preview(QFrame):
             self.meta.setText(T("수정  {ago}     ·     {size}", ago=ago(n.mtime), size=human_size(n.size)))
         self.body.hide()
         self.image.hide()
+        self.image.setMinimumHeight(120)
         # 내용 미리보기
         if is_root:
             self._show_text(fs.guide_markdown(d, depth=1), md=True)
@@ -1267,6 +1269,25 @@ class Preview(QFrame):
             if not pm.isNull():
                 self.image.setPixmap(pm.scaled(QSize(296, 220), Qt.KeepAspectRatio, Qt.SmoothTransformation))
                 self.image.show()
+                return
+        if ext in docpreview.DOC_EXTS and n.size < 200_000_000:
+            pv = docpreview.preview(n.path, ext, n.mtime)
+            if pv is not None:
+                if pv.image is not None:
+                    pm = QPixmap.fromImage(pv.image)
+                    self.image.setMinimumHeight(250)
+                    self.image.setPixmap(pm.scaled(QSize(max(200, self.width() - 44), 240), Qt.KeepAspectRatio,
+                                                   Qt.SmoothTransformation))
+                    self.image.show()
+                if pv.html:
+                    self.body.show()
+                    head = ""
+                    if pv.pages > 1:
+                        unit = T("슬라이드") if ext == ".pptx" else (T("시트") if ext in (".xlsx", ".xlsm") else T("쪽"))
+                        head = (f"<p style='color:{C['sub']};font-size:8pt;margin:0 0 6px 0'>"
+                                + T("전체 {n}{u}", n=pv.pages, u=unit) + "</p>")
+                    self.body.setHtml(f"<div style='font-size:8.8pt'>{head}{pv.html}</div>")
+                    self.body.verticalScrollBar().setValue(0)
                 return
         if ext in fs.TEXT_EXTS:
             try:
