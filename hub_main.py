@@ -128,6 +128,10 @@ def main():
         from hub.office import smoke_hub
         i = sys.argv.index("--office-smoke-hub")
         sys.exit(smoke_hub(sys.argv[i + 1] if i + 1 < len(sys.argv) else "office_smoke_hub.png"))
+    if "--library-smoke" in sys.argv:           # CI 확인용: 라이브러리 미리보기 (DWG · STEP 3D · Windows 썸네일)
+        from hub.libpanel import smoke as lib_smoke
+        i = sys.argv.index("--library-smoke")
+        sys.exit(lib_smoke(sys.argv[i + 1], sys.argv[i + 2] if i + 2 < len(sys.argv) else "library_smoke.png"))
     if "--office-smoke" in sys.argv:            # CI 확인용: 설계사무소 화면만 띄워 보고 종료
         from hub.office import smoke
         i = sys.argv.index("--office-smoke")
