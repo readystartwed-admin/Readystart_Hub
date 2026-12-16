@@ -29,6 +29,7 @@ from app.ui import icons
 from . import folderscan as fs
 from . import docpreview
 from .dashlang import T
+from PySide6.QtGui import QImage, QStaticText  # noqa: E402 (세컨드 브레인 이름표 캐시)
 
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
@@ -387,11 +388,23 @@ class MapCanvas(Canvas):
         self._desc: list[list[int]] = []
         self._radius = 300.0
         self._centers = None
+        # 빠르게 그리기 (파일 · 폴더가 수천 개여도 끊기지 않게)
+        self._ver = 0             # 선 · 점 · 이름표가 바뀔 때마다 올림 (아래 판 캐시 열쇠)
+        self._groups = []         # 분류별 (파일 id, 폴더 id, 선 [자식, 부모, ...]) — 데이터 · 검색이 바뀔 때만 다시 나눔
+        self._groups_for = None
+        self._layer = None        # 배경 · 무리 · 선 · 점 · 이름표를 미리 그려 둔 판 (돌거나 움직일 때만 다시 그림)
+        self._layer_key = None
+        self._layer_ms = 0.0      # 판 그리기에 걸린 시간 (느린 PC 면 회전 간격을 늘림)
+        self._last_tick = 0.0
+        self._sprites = {}        # 점 모양 그림 캐시
+        self._lbl = {}            # 이름표 글자 캐시: (id, 크기) -> (QStaticText, 너비, 높이)
 
     def set_data(self, d: fs.FolderData):
         self.data = d
         self.sel = self.hover = None
         self._desc = [[c.node] + fs._descendants(d, c.node) for c in d.cats]
+        self._groups_for = None
+        self._lbl = {}
         self._radius = max([math.sqrt(n.bx ** 2 + n.by ** 2 + n.bz ** 2) for n in d.nodes] + [100.0])
         self.project()
         QTimer.singleShot(0, lambda: self.fit(animate=False))
@@ -429,6 +442,7 @@ class MapCanvas(Canvas):
 
     def invalidate(self):
         self._cache = None
+        self._ver += 1
         self.update()
 
     def bounds(self) -> QRectF:
@@ -436,13 +450,32 @@ class MapCanvas(Canvas):
         return QRectF(-r, -r, 2 * r, 2 * r)
 
     def _tick(self):
-        self._pulse = (self._pulse + 0.06) % (2 * math.pi)
+        now = time.perf_counter()
+        dt = min(0.25, now - self._last_tick) if self._last_tick else 0.05
+        self._last_tick = now
+        k = dt / 0.05                      # 간격이 늘어도 도는 속도 · 맥박은 그대로
+        self._pulse = (self._pulse + 0.06 * k) % (2 * math.pi)
         # 고른 것이 있거나 끄는 중이면 멈춘다 (보던 것이 돌아가 버리지 않게)
         if self.spin and self._rot is None and self._drag is None and self.sel is None and self.data:
-            self.yaw = (self.yaw + self.SPIN * self.speed) % (2 * math.pi)
+            self.yaw = (self.yaw + self.SPIN * self.speed * k) % (2 * math.pi)
             self.project()
         else:
-            self.update()
+            self._pulse_update()           # 멈춰 있으면 깜빡이는 부분만 다시 그림 (판은 그대로)
+        # 판 그리기가 오래 걸리는 PC 에서는 간격을 늘려 마우스 · 다른 화면이 버벅이지 않게
+        want = int(min(150, max(50, self._layer_ms * 2.5)))
+        if abs(want - self._timer.interval()) >= 10:
+            self._timer.setInterval(want)
+
+    def _pulse_update(self):
+        d = self.data
+        if not d:
+            return
+        rp = self.to_screen(d.root.x, d.root.y)
+        self.update(int(rp.x()) - 52, int(rp.y()) - 52, 104, 104)
+        if self.sel is not None:
+            n = d.nodes[self.sel]
+            q = self.to_screen(n.x, n.y)
+            self.update(int(q.x()) - 16, int(q.y()) - 16, 32, 32)
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -515,44 +548,90 @@ class MapCanvas(Canvas):
                 best, bd = n.id, d
         return best
 
-    def _build(self):
+    def _split(self):
+        """분류별로 파일 · 폴더 · 선을 나눠 둔다 (검색 결과가 있으면 밝은 것 / 흐린 것). 데이터 · 검색이 바뀔 때만."""
         d = self.data
-        dim_on = bool(self.matches)
-        cats = []
-        for ci, c in enumerate(d.cats):
-            lines, files, dirs, files_dim, dirs_dim = [], QPolygonF(), [], QPolygonF(), []
+        m = self.matches
+        out = []
+        for ci in range(len(d.cats)):
+            files, dirs, files_dim, dirs_dim, pairs = [], [], [], [], []
             for nid in self._desc[ci]:
                 n = d.nodes[nid]
                 if n.parent is not None and n.parent != 0:
-                    pn = d.nodes[n.parent]
-                    lines.append((n.x, n.y, pn.x, pn.y))
+                    pairs.append(nid)
+                    pairs.append(n.parent)
                 if n.kind == "cat":
                     continue
-                lit = not dim_on or nid in self.matches
+                lit = not m or nid in m
                 if n.kind == "file":
-                    (files if lit else files_dim).append(QPointF(n.x, n.y))
+                    (files if lit else files_dim).append(nid)
                 else:
-                    (dirs if lit else dirs_dim).append(QPointF(n.x, n.y))
-            cats.append((lines, files, dirs, files_dim, dirs_dim))
-        self._cache = cats
+                    (dirs if lit else dirs_dim).append(nid)
+            out.append((pairs, files, dirs, files_dim, dirs_dim))
+        self._groups = out
+        self._groups_for = (id(d), frozenset(m))
 
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        self.paint_bg(p)
+    def _build(self):
+        """지금 회전으로 바뀐 위치에서 분류별 선 · 점 묶음을 만든다 (점 하나당 QPointF 한 번만)."""
         d = self.data
-        if not d or not d.cats:
-            return
+        key = (id(d), frozenset(self.matches))
+        if self._groups_for != key:
+            self._split()
+        P = [QPointF(n.x, n.y) for n in d.nodes]
+        self._cache = [[P[i] for i in g[0]] for g in self._groups]
+
+    def _sprite(self, col: str, kind: str, dot: float, dpr: float):
+        """점 하나 모양을 작은 그림으로 미리 그려 둔다 (수천 개를 펜으로 그리는 것보다 3~4배 빠름)."""
+        dot = round(dot * 4) / 4
+        key = (col, kind, dot, dpr)
+        hit = self._sprites.get(key)
+        if hit is not None:
+            return hit
+        r = math.ceil(dot * 1.3) + 2
+        pm = QPixmap(max(1, math.ceil(2 * r * dpr)), max(1, math.ceil(2 * r * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        q = QPainter(pm)
+        q.setRenderHint(QPainter.Antialiasing)
+        q.setPen(Qt.NoPen)
+        c = QPointF(r, r)
+        if kind == "file":                 # 은은한 빛 + 또렷한 점
+            q.setBrush(qc(col, 70))
+            q.drawEllipse(c, dot * 1.3, dot * 1.3)
+            q.setBrush(qc(col, 235))
+            q.drawEllipse(c, dot / 2, dot / 2)
+        elif kind == "file_dim":
+            q.setBrush(qc(col, 40))
+            q.drawEllipse(c, dot / 2, dot / 2)
+        else:                              # 폴더: 네모
+            h = dot * 0.95
+            q.setBrush(qc(col, 255 if kind == "dir" else 60))
+            q.drawRect(QRectF(r - h, r - h, 2 * h, 2 * h))
+        q.end()
+        if len(self._sprites) > 400:
+            self._sprites.clear()
+        self._sprites[key] = (pm, r)
+        return pm, r
+
+    def _paint_layer(self, p: QPainter):
+        """움직일 때만 바뀌는 바탕 판: 배경 · 무리 빛 · 길잡이 선 · 폴더 안 선 · 점 · 이름표."""
+        d = self.data
         if self._cache is None:
             self._build()
         s = self.scale
         dim_on = bool(self.matches)
-        hi = self._focus_set()
-        # 1) 분류 무리의 은은한 빛
-        for ci, c in self._ordered():
+        order = self._ordered()
+        # 배경 + 1) 분류 무리의 은은한 빛: 흐릿한 빛이라 1/4 크기로 그려서 늘린다 (큰 원 그라데이션이 가장 느림)
+        q = 4
+        W, H = self.width(), self.height()
+        img = QImage(max(1, math.ceil(W / q)), max(1, math.ceil(H / q)), QImage.Format_ARGB32_Premultiplied)
+        bp = QPainter(img)
+        bp.setRenderHint(QPainter.Antialiasing)
+        bp.scale(1 / q, 1 / q)
+        self.paint_bg(bp)
+        for ci, c in order:
             if not self.visible_cat(ci):
                 continue
-            n = d.nodes[c.node]
             cen = self.to_screen(*self._cluster_center(ci))
             rad = c.radius * s * 1.25
             g = QRadialGradient(cen, max(rad, 1))
@@ -560,13 +639,17 @@ class MapCanvas(Canvas):
             g.setColorAt(0, qc(tone(c.color), a))
             g.setColorAt(0.6, qc(tone(c.color), a // 3))
             g.setColorAt(1, qc(tone(c.color), 0))
-            p.setPen(Qt.NoPen)
-            p.setBrush(g)
-            p.drawEllipse(cen, rad, rad)
-        root = d.root
-        rp = self.to_screen(root.x, root.y)
+            bp.setPen(Qt.NoPen)
+            bp.setBrush(g)
+            bp.drawEllipse(cen, rad, rad)
+        bp.end()
+        p.save()
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QRectF(0, 0, W, H), img)
+        p.restore()
+        rp = self.to_screen(d.root.x, d.root.y)
         # 2) 길잡이 → 분류 선 (긴 곡선)
-        for ci, c in self._ordered():
+        for ci, c in order:
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -585,30 +668,167 @@ class MapCanvas(Canvas):
         p.scale(s, s)
         p.translate(-self.cx, -self.cy)
         dot = max(1.6, min(2.4 * s, 7))
-        for ci, c in self._ordered():
+        many = len(d.nodes) > 2500
+        dpr = p.device().devicePixelRatioF()
+        nodes = d.nodes
+        W, H = self.width(), self.height()
+        mx, my, cx, cy = self.mid(), H / 2, self.cx, self.cy
+        for ci, c in order:
             if not self.visible_cat(ci):
                 continue
-            lines, files, dirs, files_dim, dirs_dim = self._cache[ci]
-            pen = QPen(qc(tone(c.color), 22 if dim_on else 40), 0.8)
-            pen.setCosmetic(True)
-            p.setPen(pen)
+            lines = self._cache[ci]
+            _pairs, files, dirs, files_dim, dirs_dim = self._groups[ci]
             if lines:
-                p.drawLines([QLineF(*l) for l in lines])
-            for pts, alpha, w in ((files_dim, 40, dot), (files, 70, dot * 2.6), (files, 235, dot)):
-                if pts.isEmpty():
+                pen = QPen(qc(tone(c.color), 22 if dim_on else 40), 0.8)
+                pen.setCosmetic(True)
+                p.setPen(pen)
+                # 선은 아주 많고 가늘어서 매끈하게(안티에일리어싱) 그리지 않아도 거의 티가 안 난다 → 많을 때는 끔
+                p.setRenderHint(QPainter.Antialiasing, not many)
+                p.drawLines(lines)
+                p.setRenderHint(QPainter.Antialiasing, True)
+            # 점은 화면 좌표로: 미리 그린 모양을 찍고, 화면 밖은 건너뜀
+            p.save()
+            p.resetTransform()
+            for ids, kind in ((files_dim, "file_dim"), (files, "file"), (dirs_dim, "dir_dim"), (dirs, "dir")):
+                if not ids:
                     continue
-                pn = QPen(qc(tone(c.color), alpha), w, Qt.SolidLine, Qt.RoundCap)
-                pn.setCosmetic(True)
-                p.setPen(pn)
-                p.drawPoints(pts)
-            for pts, alpha in ((dirs_dim, 60), (dirs, 255)):
-                if not pts:
-                    continue
-                pn = QPen(qc(tone(c.color), alpha), dot * 1.9, Qt.SolidLine, Qt.SquareCap)
-                pn.setCosmetic(True)
-                p.setPen(pn)
-                p.drawPoints(QPolygonF(pts))
+                pm, r = self._sprite(tone(c.color), kind, dot, dpr)
+                ox, oy = mx - r, my - r
+                dp = p.drawPixmap
+                for i in ids:
+                    n = nodes[i]
+                    x = (n.x - cx) * s + ox
+                    if x < -2 * r or x > W:
+                        continue
+                    y = (n.y - cy) * s + oy
+                    if y < -2 * r or y > H:
+                        continue
+                    dp(QPointF(x, y), pm)
+            p.restore()
         p.restore()
+        # 7-1) 확대하면 폴더 · 파일 이름표 (겹치지 않는 것만, 큰 폴더 · 앞쪽 먼저)
+        if s > 1.3:
+            self._paint_names(p, s, order)
+
+    LABEL_CELL = 48
+
+    def _paint_names(self, p: QPainter, s: float, order):
+        d = self.data
+        W, H = self.width(), self.height()
+        mx, my = self.mid(), H / 2
+        cx, cy = self.cx, self.cy
+        show_files = s >= 3.2
+        hidden = self.hidden
+        cand = []
+        for n in d.nodes:
+            k = n.kind
+            if k == "file":
+                if not show_files:
+                    continue
+            elif k != "dir":
+                continue
+            if n.cat in hidden:
+                continue
+            x = (n.x - cx) * s + mx
+            if x < -10 or x > W:
+                continue
+            y = (n.y - cy) * s + my
+            if y < -10 or y > H + 10:
+                continue
+            cand.append((k == "file", -n.files, -n.depth, n.id, x, y))
+        if not cand:
+            return
+        cand.sort()
+        # 이미 자리를 차지한 것: 길잡이 · 분류 이름 (오버레이에서 그림)
+        cell = self.LABEL_CELL
+        grid: dict = {}
+
+        def take(r: QRectF, test=True) -> bool:
+            x0, x1 = int(r.left() // cell), int(r.right() // cell)
+            y0, y1 = int(r.top() // cell), int(r.bottom() // cell)
+            if test:
+                for gx in range(x0, x1 + 1):
+                    for gy in range(y0, y1 + 1):
+                        for o in grid.get((gx, gy), ()):
+                            if o.intersects(r):
+                                return False
+            for gx in range(x0, x1 + 1):
+                for gy in range(y0, y1 + 1):
+                    grid.setdefault((gx, gy), []).append(r)
+            return True
+
+        rp = self.to_screen(d.root.x, d.root.y)
+        take(QRectF(rp.x() - 70, rp.y() - 16, 140, 52), False)
+        for ci, c in order:
+            if self.visible_cat(ci):
+                q = self.to_screen(d.nodes[c.node].x, d.nodes[c.node].y)
+                take(QRectF(q.x() - 8, q.y() - 10, 190, 20), False)
+        f = self._name_font()
+        p.setFont(f)
+        ink, shadow = QColor(C["mut"]), qc(C["shadow"], 160)
+        budget = max(30, min(300, int(W * H / 5200)))     # 화면 크기에 맞춘 최대 개수
+        placed = []
+        for _f, _n, _dp, nid, x, y in cand:
+            st, w, h = self._name_text(nid, f)
+            r = QRectF(x + 5, y - h / 2, w + 4, h)
+            if not take(r):
+                continue
+            placed.append((st, x + 6, y - h / 2))
+            if len(placed) >= budget:
+                break
+        p.setPen(shadow)
+        for st, x, y in placed:
+            p.drawStaticText(QPointF(x + 0.8, y + 0.8), st)
+        p.setPen(ink)
+        for st, x, y in placed:
+            p.drawStaticText(QPointF(x, y), st)
+
+    def _name_font(self) -> QFont:
+        f = QFont(self.font())
+        f.setPointSizeF(7.5)
+        return f
+
+    def _name_text(self, nid: int, f: QFont):
+        t = self._lbl.get(nid)
+        if t is None:
+            fm = QFontMetricsF(f)
+            txt = fm.elidedText(self.data.nodes[nid].name, Qt.ElideMiddle, 220)
+            st = QStaticText(txt)
+            st.setTextFormat(Qt.PlainText)
+            st.prepare(font=f)
+            t = (st, fm.horizontalAdvance(txt), fm.height())
+            if len(self._lbl) > 20000:
+                self._lbl.clear()
+            self._lbl[nid] = t
+        return t
+
+    def paintEvent(self, e):
+        d = self.data
+        if not d or not d.cats:
+            p = QPainter(self)
+            self.paint_bg(p)
+            return
+        dpr = self.devicePixelRatioF()
+        key = (self._ver, self.cx, self.cy, self.scale, self.width(), self.height(), self.inset, self.sel, dpr)
+        if self._layer is None or self._layer_key != key:
+            t0 = time.perf_counter()
+            size = QSize(max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr)))
+            if self._layer is None or self._layer.size() != size:
+                self._layer = QPixmap(size)
+            self._layer.setDevicePixelRatio(dpr)
+            lp = QPainter(self._layer)
+            lp.setRenderHint(QPainter.Antialiasing)
+            self._paint_layer(lp)
+            lp.end()
+            self._layer_key = key
+            ms = (time.perf_counter() - t0) * 1000
+            self._layer_ms = ms if not self._layer_ms else self._layer_ms * 0.7 + ms * 0.3
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._layer)
+        p.setRenderHint(QPainter.Antialiasing)
+        hi = self._focus_set()
+        root = d.root
+        rp = self.to_screen(root.x, root.y)
         # 4) 고른 노드와 이어진 선을 밝게
         if self.sel is not None and self.sel != 0:
             n = d.nodes[self.sel]
@@ -664,20 +884,6 @@ class MapCanvas(Canvas):
             n = d.nodes[c.node]
             q = self.to_screen(n.x, n.y)
             self.label(p, QPointF(q.x() + 11, q.y()), c.name, bold=True, size=8.5)
-        if s > 1.3:
-            area = QRectF(self.rect())
-            limit = 400
-            for n in d.nodes:
-                if n.kind not in ("dir", "file") or not self.visible_cat(n.cat):
-                    continue
-                if n.kind == "file" and s < 3.2:
-                    continue
-                q = self.to_screen(n.x, n.y)
-                if area.contains(q):
-                    self.label(p, QPointF(q.x() + 6, q.y()), n.name, col=C["mut"], size=7.5)
-                    limit -= 1
-                    if limit <= 0:
-                        break
         for nid in list(hi)[:40]:
             n = d.nodes[nid]
             if not self.visible_cat(n.cat):
