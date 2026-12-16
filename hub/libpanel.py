@@ -176,7 +176,8 @@ class Web3D(QWidget):
 
 # 오른쪽 미리보기 칸 --------------------------------------------------------------------------
 class CadPanel(QFrame):
-    changed = Signal(str)             # 직접 넣은 그림이 바뀜 (경로)
+    changed = Signal(str)             # 직접 넣은 그림 · 3D 그림이 바뀜 (경로)
+    snapped = Signal(str)             # 3D 보기가 카드 그림을 저장함 (웹 서버 스레드에서 보냄 → 화면 스레드로 넘어옴)
 
     def __init__(self, settings, opener, parent=None):
         super().__init__(parent)
@@ -225,6 +226,9 @@ class CadPanel(QFrame):
         self.body.setOpenLinks(False)
         self.stack.addWidget(self.body)                            # 2
         self.web = Web3D() if Web3D.available() else None
+        from . import office
+        office.on_cad_thumb = self.snapped.emit           # '3D 창으로 보기' 별도 창에서 찍은 그림도 같이 받는다
+        self.snapped.connect(self.changed.emit)
         if self.web is not None:
             self.stack.addWidget(self.web)                         # 3
         v.addWidget(self.stack, 1)

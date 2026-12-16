@@ -1335,6 +1335,11 @@ class LibraryDialog(QDialog):
         if it is not self.panel.item:
             self.panel.show_item(it)
 
+    def done(self, r):
+        from . import office
+        office.on_cad_thumb = None                     # 창을 닫으면 3D 그림 알림을 받을 곳이 없다
+        super().done(r)
+
     def _custom_changed(self, path):
         self.delegate.forget(path)
         self.grid.viewport().update()
