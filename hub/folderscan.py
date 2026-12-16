@@ -169,7 +169,33 @@ def _hidden(entry: os.DirEntry) -> bool:
     return entry.is_symlink()
 
 
-def scan(roots: list[str], progress=None) -> FolderData:
+def files_key(root: str) -> str:
+    """등록 폴더 바로 아래 '낱개 파일' 분야를 가리키는 키 (분야 설정에서 끌 때)."""
+    return os.path.normcase(os.path.normpath(root)) + "|files"
+
+
+def norm(path: str) -> str:
+    return os.path.normcase(os.path.normpath(path))
+
+
+def list_categories(root: str) -> list[tuple[str, str]]:
+    """등록 폴더 하나에서 분야가 될 항목 (이름, 키). 분야 설정 창에서 켜고 끄는 목록."""
+    try:
+        with os.scandir(root) as it:
+            es = [e for e in it if not _hidden(e)]
+    except OSError:
+        return []
+    dirs = sorted((e for e in es if e.is_dir(follow_symlinks=False) and e.name.lower() not in SKIP),
+                  key=lambda e: e.name.lower())
+    out = [(e.name, norm(e.path)) for e in dirs]
+    if any(e.is_file(follow_symlinks=False) for e in es):
+        base = os.path.basename(root.rstrip("\\/")) or root
+        out.append((f"{base} 낱개 파일", files_key(root)))
+    return out
+
+
+def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozenset()) -> FolderData:
+    """exclude: 분야 설정에서 끈 분야 (폴더 경로는 norm(), 낱개 파일은 files_key())."""
     nodes: list[Node] = [Node(0, "내 업무 폴더", "", "root", None, -1, 0)]
     cats: list[Category] = []
     state = {"files": 0, "skipped": 0, "body": 0}
@@ -232,6 +258,8 @@ def scan(roots: list[str], progress=None) -> FolderData:
         dirs, files = entries(r)
         base = os.path.basename(r.rstrip("\\/")) or r
         for e in dirs:
+            if norm(e.path) in exclude:
+                continue
             ci = len(cats)
             try:
                 mt = e.stat(follow_symlinks=False).st_mtime
@@ -240,7 +268,7 @@ def scan(roots: list[str], progress=None) -> FolderData:
             c = add(e.name, e.path, "cat", 0, ci, 1, 0, mt)
             cats.append(Category(e.name, PALETTE[ci % len(PALETTE)], c.id))
             walk(e.path, c.id, ci, 2)
-        if files:
+        if files and files_key(r) not in exclude:
             ci = len(cats)
             c = add(f"{base} 낱개 파일", r, "cat", 0, ci, 1)
             cats.append(Category(c.name, PALETTE[ci % len(PALETTE)], c.id))
