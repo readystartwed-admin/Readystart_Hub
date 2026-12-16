@@ -89,6 +89,21 @@ EN: dict[str, str] = {
     "2D 도면": "2D drawings", "3D 모델": "3D models", "문서": "Documents",
     "사용 중": "In use", "검토 중": "In review", "승인": "Approved", "보관": "Archived",
     "모든 상태": "Any status", "상태 없음": "No status",
+    "직접 추가": "Added by me", "라이브러리에서 빼기 (파일은 그대로)": "Remove from library (file stays)",
+    "{name} 갤러리 열기 (추가 · 빼기 · 상태 정리)": "Open the {name} gallery (add · remove · status)",
+    "격자로 보기": "Grid view", "목록으로 보기": "List view", "최근 수정 순": "Recently modified", "이름 순": "Name",
+    "큰 파일 순": "Largest first", "＋ 추가": "＋ Add",
+    "두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  Delete 키로 고른 항목 빼기 (파일은 지우지 않음)":
+        "Double-click to open · right-click to show in folder, copy path, set status or remove  ·  "
+        "Delete removes the selected items from the library (files are not deleted)",
+    "항목이 없습니다. '＋ 추가' 로 파일이나 폴더를 넣거나, 세컨드 브레인에 업무 폴더를 추가하세요.":
+        "Nothing here yet. Use '＋ Add' to add files or folders, or add work folders to Second Brain.",
+    "조건에 맞는 항목이 없습니다.": "Nothing matches.", "상태 정리 ({n}개)": "Set status ({n})",
+    "라이브러리에서 빼기 ({n}개, 파일은 그대로)": "Remove {n} from library (files stay)",
+    "파일 추가…": "Add files…", "폴더 추가… (안의 도면 · 문서를 모두)": "Add folder… (all drawings and documents in it)",
+    "추가한 위치 관리 ({n})": "Manage added locations ({n})", "빼기: {p}": "Remove: {p}",
+    "직접 추가한 파일 {n}개 모두 빼기": "Remove all {n} added files", "뺀 항목 {n}개 다시 넣기": "Restore {n} removed items",
+    "라이브러리에 파일 추가": "Add files to library", "라이브러리에 폴더 추가": "Add a folder to library",
     "두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리(사용 중 · 검토 중 · 승인 · 보관)":
         "Double-click to open · right-click to show in folder, copy path or set status (in use · in review · approved · archived)",
     "세컨드 브레인이 업무 폴더를 살펴보는 중입니다…": "Second Brain is scanning your work folders…",

@@ -21,13 +21,15 @@ import json
 import os
 import re
 import time
+from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, Qt, QTimer, QUrl
-from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QLinearGradient, QPainter, QPainterPath,
-                           QPolygonF)
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath,
+                           QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
-                               QSizePolicy, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QSizePolicy, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from app import theme
 from app.ui import icons
@@ -679,15 +681,86 @@ def _set_tag(settings, path, tag, after):
     after()
 
 
-def _lib_files(kind: int) -> list[fs.Node]:
+@dataclass
+class LibItem:
+    path: str
+    name: str
+    ext: str
+    mtime: float
+    size: int
+    cat: str = ""              # 세컨드 브레인 분류 이름 (직접 추가한 것은 '추가한 파일 · 폴더')
+    added: bool = False        # 라이브러리에 직접 추가한 것
+
+
+LIB_EXTRA = "library/extra"    # 직접 추가한 파일 경로 목록
+LIB_DIRS = "library/folders"   # 직접 추가한 폴더 (그 안의 도면 · 문서를 모두 넣음)
+LIB_HIDDEN = "library/hidden"  # 라이브러리에서 뺀 파일 (파일은 그대로 둠)
+
+
+def _jget(settings, key, default):
+    try:
+        return json.loads(settings.value(key, "") or json.dumps(default))
+    except ValueError:
+        return default
+
+
+def _jset(settings, key, v):
+    settings.setValue(key, json.dumps(v, ensure_ascii=False))
+
+
+def _kind_of(ext: str) -> int:
+    for i, (_n, _i, exts) in enumerate(LIBRARY):
+        if ext in exts:
+            return i
+    return -1
+
+
+def _stat_item(path: str, cat: str) -> LibItem | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return LibItem(path, os.path.basename(path), os.path.splitext(path)[1].lower(), st.st_mtime, st.st_size, cat, True)
+
+
+def lib_items(settings, kind: int | None = None) -> list[LibItem]:
+    """라이브러리 항목: 세컨드 브레인이 읽은 업무 폴더 + 직접 추가한 파일 · 폴더 − 뺀 파일. kind=None 이면 모두."""
+    hidden = {fs.norm(p) for p in _jget(settings, LIB_HIDDEN, [])}
+    out: dict[str, LibItem] = {}
     d = store().data
-    if d is None:
-        return []
-    exts = LIBRARY[kind][2]
-    return [n for n in d.nodes if n.kind == "file" and n.ext in exts]
+    if d is not None:
+        for n in d.nodes:
+            if n.kind == "file" and _kind_of(n.ext) >= 0:
+                out[fs.norm(n.path)] = LibItem(n.path, n.name, n.ext, n.mtime, n.size,
+                                               d.cats[n.cat].name if n.cat >= 0 else "")
+    mine = T("직접 추가")
+    for p in _jget(settings, LIB_EXTRA, []):
+        it = _stat_item(p, mine)
+        if it:
+            out.setdefault(fs.norm(p), it)
+    for root in _jget(settings, LIB_DIRS, []):
+        cnt = 0
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [x for x in dns if not x.startswith((".", "$", "~"))]
+            for f in fns:
+                if _kind_of(os.path.splitext(f)[1].lower()) < 0 or f.startswith("~$"):
+                    continue
+                p = os.path.join(dp, f)
+                if fs.norm(p) not in out:
+                    it = _stat_item(p, os.path.basename(root.rstrip("\\/")) or root)
+                    if it:
+                        out[fs.norm(p)] = it
+                cnt += 1
+            if cnt > 3000:
+                break
+    items = [it for k, it in out.items() if k not in hidden]
+    if kind is not None:
+        items = [it for it in items if _kind_of(it.ext) == kind]
+    return items
 
 
-def file_menu(parent, win, n: fs.Node, settings, after) -> QMenu:
+def file_menu(parent, win, n, settings, after) -> QMenu:
+    """파일 하나의 메뉴: 열기 · 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기."""
     m = QMenu(parent)
     m.addAction(T("열기"), lambda: win.open_path(n.path))
     m.addAction(T("폴더에서 보기"), lambda: reveal(n.path))
@@ -702,7 +775,16 @@ def file_menu(parent, win, n: fs.Node, settings, after) -> QMenu:
         a.triggered.connect(lambda _=False, name=name: _set_tag(settings, n.path, name, after))
     sub.addSeparator()
     sub.addAction(T("상태 지우기"), lambda: _set_tag(settings, n.path, None, after))
+    m.addSeparator()
+    m.addAction(T("라이브러리에서 빼기 (파일은 그대로)"), lambda: (lib_hide(settings, [n.path]), after()))
     return m
+
+
+def lib_hide(settings, paths):
+    hid = _jget(settings, LIB_HIDDEN, [])
+    extra = [p for p in _jget(settings, LIB_EXTRA, []) if p not in paths]
+    _jset(settings, LIB_EXTRA, extra)
+    _jset(settings, LIB_HIDDEN, sorted(set(hid) | set(paths)))
 
 
 class Tile(QFrame):
@@ -739,7 +821,7 @@ class LibrarySection(Section):
             b = Tile(lambda i=i: self._kind(i))
             b.setObjectName("libtile")
             b.setFixedHeight(34)
-            b.setToolTip(T("{name} 파일 보기", name=T(name)))
+            b.setToolTip(T("{name} 갤러리 열기 (추가 · 빼기 · 상태 정리)", name=T(name)))
             b.setStyleSheet(f"QFrame#libtile {{ background:{k['sel'] if on else k['card2']}; border:1.5px solid "
                             f"{ACCENT if on else k['line']}; border-radius:9px; }}"
                             f"QFrame#libtile:hover {{ border-color:{ACCENT}; }}")
@@ -760,7 +842,7 @@ class LibrarySection(Section):
         if loading:
             self.body.addWidget(text(T("세컨드 브레인이 업무 폴더를 살펴보는 중입니다…"), "sub", wrap=True))
             return
-        files = sorted(_lib_files(self.kind), key=lambda n: -n.mtime)[:5]
+        files = sorted(lib_items(self.page.settings, self.kind), key=lambda n: -n.mtime)[:5]
         tags = _tags(self.page.settings)
         if not files:
             self.body.addWidget(text(T("업무 폴더에 {kind} 파일이 없습니다. 세컨드 브레인의 ⋯ 메뉴에서 도면 · 문서 폴더를 추가하세요.",
@@ -796,104 +878,422 @@ class LibrarySection(Section):
         LibraryDialog(self.win, self.kind, self.page).exec()
 
     def _kind(self, i):
+        """종류 판을 누르면 그 종류를 고르고 갤러리(추가 · 빼기 · 상태 정리)를 연다."""
         self.kind = i
         self.refresh()
+        self.open_all()
+
+
+class CardDelegate(QStyledItemDelegate):
+    """갤러리 카드: 위 그림 칸(확장자 · 크기, 그림 파일은 미리보기) + 왼쪽 위 상태 표 + 아래 이름 · 분류."""
+    W, H, TH = 184, 172, 112
+
+    def __init__(self, dlg):
+        super().__init__(dlg)
+        self.dlg = dlg
+        self.thumbs: dict[str, QPixmap | None] = {}
+
+    def sizeHint(self, _opt, _idx):
+        return QSize(self.W + 14, self.H + 14)
+
+    def _thumb(self, path):
+        if path not in self.thumbs:
+            pm = None
+            if os.path.splitext(path)[1].lower() in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"):
+                from PySide6.QtGui import QImageReader
+                r = QImageReader(path)
+                r.setAutoTransform(True)
+                sz = r.size()
+                if sz.isValid() and sz.width() > 0:
+                    sc = max(self.W / sz.width(), self.TH / sz.height())
+                    r.setScaledSize(QSize(int(sz.width() * sc) + 1, int(sz.height() * sc) + 1))
+                    img = r.read()
+                    pm = QPixmap.fromImage(img) if not img.isNull() else None
+            self.thumbs[path] = pm
+        return self.thumbs[path]
+
+    def paint(self, p, opt, idx):
+        it: LibItem = idx.data(Qt.UserRole)
+        if it is None:
+            return
+        k = pal()
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(opt.rect).adjusted(7, 7, -7, -7)
+        sel = bool(opt.state & QStyle.State_Selected)
+        hov = bool(opt.state & QStyle.State_MouseOver)
+        card = QPainterPath()
+        card.addRoundedRect(r, 12, 12)
+        p.fillPath(card, QColor(k["card"]))
+        p.setPen(QPen(QColor(ACCENT if sel else (k["line2"] if hov else k["line"])), 2 if sel else 1))
+        p.drawPath(card)
+        # 그림 칸
+        tr = QRectF(r.left() + 6, r.top() + 6, r.width() - 12, self.TH - 6)
+        clip = QPainterPath()
+        clip.addRoundedRect(tr, 9, 9)
+        p.setClipPath(clip)
+        pm = self._thumb(it.path)
+        kc = ["#0f6cbd", "#7a4cc2", "#6b7280"][max(0, _kind_of(it.ext))]     # 종류별 기본 색 (2D · 3D · 문서)
+        label, tag_col = BADGE.get(it.ext, (it.ext[1:5].upper() or "?", kc))
+        if pm is not None:
+            p.drawPixmap(int(tr.center().x() - pm.width() / 2), int(tr.center().y() - pm.height() / 2), pm)
+        else:
+            g = QLinearGradient(tr.topLeft(), tr.bottomRight())
+            base = QColor(tag_col)
+            g.setColorAt(0, base.lighter(125) if theme.dark_mode else base.lighter(150))
+            g.setColorAt(1, base.darker(160) if theme.dark_mode else base)
+            p.fillRect(tr, g)
+            kind = _kind_of(it.ext)
+            if kind >= 0:
+                ip = icons.pixmap(LIBRARY[kind][1], "#ffffff", 22)
+                p.setOpacity(0.55)
+                p.drawPixmap(int(tr.right() - 32), int(tr.bottom() - 32), ip)
+                p.setOpacity(1)
+            f = QFont(opt.font)
+            f.setPointSizeF(19)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor(255, 255, 255, 235))
+            p.drawText(tr.adjusted(0, -6, 0, -6), Qt.AlignCenter, label)
+            f.setPointSizeF(7.5)
+            f.setBold(False)
+            p.setFont(f)
+            p.setPen(QColor(255, 255, 255, 190))
+            p.drawText(tr.adjusted(0, 34, 0, 0), Qt.AlignCenter, human_size(it.size))
+        p.setClipping(False)
+        # 상태 표
+        tag = self.dlg.tags.get(it.path)
+        if tag:
+            col = QColor(dict(TAGS).get(tag, "#888"))
+            f = QFont(opt.font)
+            f.setPointSizeF(7.5)
+            f.setBold(True)
+            p.setFont(f)
+            tw = p.fontMetrics().horizontalAdvance(T(tag)) + 14
+            br = QRectF(tr.left() + 7, tr.top() + 7, tw, 18)
+            bp = QPainterPath()
+            bp.addRoundedRect(br, 9, 9)
+            p.fillPath(bp, QColor(20, 20, 24, 210))
+            p.setPen(col)
+            p.drawText(br, Qt.AlignCenter, T(tag))
+        # 이름 · 분류
+        f = QFont(opt.font)
+        f.setPointSizeF(8.8)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(k["ink"]))
+        nr = QRectF(r.left() + 10, r.top() + self.TH + 6, r.width() - 20, 20)
+        p.drawText(nr, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(it.name, Qt.ElideMiddle, int(nr.width())))
+        f.setPointSizeF(7.5)
+        f.setBold(False)
+        p.setFont(f)
+        p.setPen(QColor(k["sub"]))
+        mr = QRectF(r.left() + 10, nr.bottom(), r.width() - 20, 18)
+        right = ago(it.mtime)
+        rw = p.fontMetrics().horizontalAdvance(right) + 6
+        p.drawText(mr, Qt.AlignRight | Qt.AlignVCenter, right)
+        p.drawText(mr.adjusted(0, 0, -rw, 0), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(it.cat or T(LIBRARY[_kind_of(it.ext)][0]), Qt.ElideRight, int(mr.width() - rw)))
+        p.restore()
 
 
 class LibraryDialog(QDialog):
-    """라이브러리 전체: 종류 · 상태 · 검색으로 거르고, 열기 · 폴더 · 경로 복사 · 상태 정리."""
+    """라이브러리 갤러리: 2D 도면 · 3D 모델 · 문서 · 모두 / 상태 · 검색 / 격자 · 목록 / 추가 · 빼기 · 상태 정리."""
 
     def __init__(self, win, kind, page):
         super().__init__(win)
         self.win, self.page = win, page
+        self.st = page.settings
+        self.kind = kind
+        self.items: list[LibItem] = []
+        self.tags = _tags(self.st)
         k = pal()
         self.setWindowTitle(T("라이브러리 — 도면 · 문서 정리"))
-        self.resize(920, 600)
+        self.resize(1080, 700)
         self.setStyleSheet(f"QDialog {{ background:{k['stage']}; }}")
         v = QVBoxLayout(self)
-        v.setContentsMargins(18, 16, 18, 16)
-        v.setSpacing(10)
-        v.addWidget(text(T("라이브러리"), "h2"))
-        top = QHBoxLayout()
-        self.kind_box = QComboBox()
-        self.kind_box.addItems([T(x[0]) for x in LIBRARY] + [T("모두")])
-        self.kind_box.setCurrentIndex(kind)
-        self.kind_box.currentIndexChanged.connect(self.fill)
-        top.addWidget(self.kind_box)
-        self.tag_box = QComboBox()
-        self.tag_box.addItems([T("모든 상태")] + [T(t) for t, _ in TAGS] + [T("상태 없음")])
-        self.tag_box.currentIndexChanged.connect(self.fill)
-        top.addWidget(self.tag_box)
+        v.setContentsMargins(20, 16, 20, 14)
+        v.setSpacing(12)
+        # 머리줄: 제목 + 종류 탭 + 보기 전환
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        head.addWidget(text(T("라이브러리"), "h2"))
+        self.count = text("", "sub")
+        head.addWidget(self.count, 0, Qt.AlignBottom)
+        head.addSpacing(10)
+        self.kind_btns = []
+        seg = QFrame()
+        seg.setObjectName("seg")
+        seg.setStyleSheet(f"QFrame#seg {{ background:{k['card2']}; border:1px solid {k['line']}; border-radius:10px; }}")
+        sh = QHBoxLayout(seg)
+        sh.setContentsMargins(3, 3, 3, 3)
+        sh.setSpacing(2)
+        for i, (name, ic, _e) in enumerate(LIBRARY + [("모두", "grid", set())]):
+            b = QToolButton()
+            b.setText(T(name))
+            b.setIcon(icons.icon(ic, k["mut"], 14, checked_col=k["ink"]))
+            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setStyleSheet(f"QToolButton {{ border:none; border-radius:8px; padding:5px 12px; color:{k['mut']};"
+                            f" font-size:9pt; background:transparent; }}"
+                            f"QToolButton:hover {{ color:{k['ink']}; }}"
+                            f"QToolButton:checked {{ background:{k['card']}; color:{k['ink']}; font-weight:bold; }}")
+            b.clicked.connect(lambda _=False, i=i: self.set_kind(i))
+            sh.addWidget(b)
+            self.kind_btns.append(b)
+        head.addWidget(seg)
+        head.addStretch(1)
+        self.view_btns = []
+        for i, (ic, tip) in enumerate((("grid", T("격자로 보기")), ("list", T("목록으로 보기")))):
+            b = _tool(ic, tip, 30)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, i=i: self.set_view(i))
+            head.addWidget(b)
+            self.view_btns.append(b)
+        v.addLayout(head)
+        # 도구 줄: 검색 · 상태 · 추가
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
         self.q = QLineEdit()
         self.q.setPlaceholderText(T("이름 · 경로 검색"))
         self.q.setClearButtonEnabled(True)
         self.q.textChanged.connect(self.fill)
-        top.addWidget(self.q, 1)
-        self.count = text("", "sub")
-        top.addWidget(self.count)
-        v.addLayout(top)
+        bar.addWidget(self.q, 1)
+        self.tag_box = QComboBox()
+        self.tag_box.addItems([T("모든 상태")] + [T(t) for t, _ in TAGS] + [T("상태 없음")])
+        self.tag_box.currentIndexChanged.connect(self.fill)
+        bar.addWidget(self.tag_box)
+        self.sort_box = QComboBox()
+        self.sort_box.addItems([T("최근 수정 순"), T("이름 순"), T("큰 파일 순")])
+        self.sort_box.currentIndexChanged.connect(self.fill)
+        bar.addWidget(self.sort_box)
+        add = pill(T("＋ 추가"), "primary")
+        am = QMenu(add)
+        am.aboutToShow.connect(lambda: self._fill_add_menu(am))
+        add.setMenu(am)
+        bar.addWidget(add)
+        v.addLayout(bar)
+        # 격자 / 목록
+        from PySide6.QtWidgets import QAbstractItemView, QListView, QListWidget, QStackedWidget
+        self.stack = QStackedWidget()
+        self.grid = QListWidget()
+        self.grid.setViewMode(QListView.IconMode)
+        self.grid.setResizeMode(QListView.Adjust)
+        self.grid.setMovement(QListView.Static)
+        self.grid.setUniformItemSizes(True)
+        self.grid.setSpacing(0)
+        self.grid.setMouseTracking(True)
+        self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.grid.setItemDelegate(CardDelegate(self))
+        self.grid.setStyleSheet("QListWidget { background:transparent; border:none; outline:0; }"
+                                "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover "
+                                "{ background:transparent; border:none; }")
+        self.grid.itemDoubleClicked.connect(lambda it: self.win.open_path(it.data(Qt.UserRole).path))
+        self.grid.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.grid.customContextMenuRequested.connect(lambda pos: self._menu(self.grid, pos))
+        self.stack.addWidget(self.grid)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels([T("이름"), T("종류"), T("상태"), T("분류"), T("수정"), T("크기")])
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
+        self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         hd = self.tree.header()
         hd.setStretchLastSection(False)
         hd.setSectionResizeMode(0, QHeaderView.Stretch)
-        for i, w in ((1, 70), (2, 70), (3, 130), (4, 90), (5, 80)):
+        for i, w in ((1, 80), (2, 70), (3, 140), (4, 90), (5, 80)):
             self.tree.setColumnWidth(i, w)
-        self.tree.itemDoubleClicked.connect(lambda it, _c: win.open_path(it.data(0, Qt.UserRole)))
+        self.tree.itemDoubleClicked.connect(lambda it, _c: self.win.open_path(it.data(0, Qt.UserRole).path))
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.tree.customContextMenuRequested.connect(self._menu)
+        self.tree.customContextMenuRequested.connect(lambda pos: self._menu(self.tree, pos))
         self.tree.setStyleSheet(f"QTreeWidget {{ background:{k['card']}; color:{k['ink']}; border:1px solid {k['line']};"
                                 f" border-radius:10px; font-size:9pt; }} QTreeWidget::item {{ height:26px; }}")
-        v.addWidget(self.tree, 1)
-        v.addWidget(text(T("두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리(사용 중 · 검토 중 · 승인 · 보관)"),
-                         "sub"))
+        self.stack.addWidget(self.tree)
+        v.addWidget(self.stack, 1)
+        self.empty = text("", "sub", wrap=True)
+        self.empty.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.empty)
+        v.addWidget(text(T("두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  "
+                           "Delete 키로 고른 항목 빼기 (파일은 지우지 않음)"), "sub"))
+        from PySide6.QtGui import QKeySequence, QShortcut
+        QShortcut(QKeySequence.Delete, self, activated=self._hide_selected)
+        self.view = int(self.st.value("library/view", 0) or 0)
+        self.reload()
+        self.set_kind(kind)
+        self.set_view(self.view)
+
+    # 데이터 ----------------------------------------------------------------
+    def reload(self):
+        self.items = lib_items(self.st)
+        self.tags = _tags(self.st)
+        for i, b in enumerate(self.kind_btns):
+            n = len(self.items) if i == len(LIBRARY) else sum(1 for x in self.items if _kind_of(x.ext) == i)
+            name = LIBRARY[i][0] if i < len(LIBRARY) else "모두"
+            b.setText(f"{T(name)}  {n:,}")
+
+    def changed(self):
+        self.reload()
+        self.fill()
+        self.page.refresh_section("library")
+
+    def set_kind(self, i):
+        self.kind = i
+        for j, b in enumerate(self.kind_btns):
+            b.setChecked(j == i)
         self.fill()
 
-    def fill(self):
-        tags = _tags(self.page.settings)
+    def set_view(self, i):
+        self.view = i
+        self.st.setValue("library/view", i)
+        for j, b in enumerate(self.view_btns):
+            b.setChecked(j == i)
+        self.stack.setCurrentIndex(i)
+
+    def shown(self) -> list[LibItem]:
         q = self.q.text().strip().lower()
         ti = self.tag_box.currentIndex()            # 0 = 모든 상태, 끝 = 상태 없음, 그 사이 = TAGS (저장 값은 한국어)
         tsel = TAGS[ti - 1][0] if 0 < ti <= len(TAGS) else ("" if ti == 0 else None)
-        d = store().data
-        i = self.kind_box.currentIndex()
-        kinds = range(len(LIBRARY)) if i >= len(LIBRARY) else [i]
-        self.tree.setSortingEnabled(False)
+        out = []
+        for it in self.items:
+            if self.kind < len(LIBRARY) and _kind_of(it.ext) != self.kind:
+                continue
+            if q and q not in it.path.lower():
+                continue
+            tag = self.tags.get(it.path, "")
+            if (tsel is None and tag) or (tsel and tag != tsel):
+                continue
+            out.append(it)
+        sk = self.sort_box.currentIndex()
+        out.sort(key=[lambda x: -x.mtime, lambda x: x.name.lower(), lambda x: -x.size][sk])
+        return out
+
+    def fill(self):
+        rows = self.shown()
+        from PySide6.QtWidgets import QListWidgetItem
+        self.grid.clear()
         self.tree.clear()
-        rows = 0
-        for kk in kinds:
-            for n in _lib_files(kk):
-                tag = tags.get(n.path, "")
-                if q and q not in n.path.lower():
-                    continue
-                if (tsel is None and tag) or (tsel and tag != tsel):
-                    continue
-                cat = d.cats[n.cat].name if d and n.cat >= 0 else ""
-                it = QTreeWidgetItem([n.name, T(LIBRARY[kk][0]), T(tag) if tag else "", cat,
-                                      time.strftime("%Y-%m-%d", time.localtime(n.mtime)), human_size(n.size)])
-                it.setData(0, Qt.UserRole, n.path)
-                it.setData(1, Qt.UserRole, n.id)
-                it.setToolTip(0, n.path)
-                if tag:
-                    it.setForeground(2, QColor(dict(TAGS).get(tag, "#888")))
-                self.tree.addTopLevelItem(it)
-                rows += 1
-        self.tree.setSortingEnabled(True)
-        self.tree.sortByColumn(4, Qt.DescendingOrder)
-        self.count.setText(T("{n}개", n=f"{rows:,}"))
+        for it in rows:
+            li = QListWidgetItem()
+            li.setData(Qt.UserRole, it)
+            li.setToolTip(it.path)
+            self.grid.addItem(li)
+            tag = self.tags.get(it.path, "")
+            kind = _kind_of(it.ext)
+            ti = QTreeWidgetItem([it.name, T(LIBRARY[kind][0]) if kind >= 0 else "", T(tag) if tag else "", it.cat,
+                                  time.strftime("%Y-%m-%d", time.localtime(it.mtime)), human_size(it.size)])
+            ti.setData(0, Qt.UserRole, it)
+            ti.setToolTip(0, it.path)
+            if tag:
+                ti.setForeground(2, QColor(dict(TAGS).get(tag, "#888")))
+            self.tree.addTopLevelItem(ti)
+        self.count.setText(T("{n}개", n=f"{len(rows):,}"))
+        self.empty.setVisible(not rows)
+        if not rows:
+            self.empty.setText(T("항목이 없습니다. '＋ 추가' 로 파일이나 폴더를 넣거나, 세컨드 브레인에 업무 폴더를 추가하세요.")
+                               if not self.items else T("조건에 맞는 항목이 없습니다."))
 
-    def _menu(self, pos):
-        it = self.tree.itemAt(pos)
-        if not it:
+    # 고르기 · 메뉴 --------------------------------------------------------------
+    def selected(self) -> list[LibItem]:
+        if self.view == 0:
+            return [x.data(Qt.UserRole) for x in self.grid.selectedItems()]
+        return [x.data(0, Qt.UserRole) for x in self.tree.selectedItems()]
+
+    def _menu(self, w, pos):
+        sel = self.selected()
+        if not sel:
             return
-        n = store().data.nodes[it.data(1, Qt.UserRole)]
+        gpos = (w.viewport() if hasattr(w, "viewport") else w).mapToGlobal(pos)
+        if len(sel) == 1:
+            file_menu(w, self.win, sel[0], self.st, self.changed).exec(gpos)
+            return
+        m = QMenu(w)
+        sub = m.addMenu(T("상태 정리 ({n}개)", n=len(sel)))
+        for name, _c in TAGS:
+            sub.addAction(T(name), lambda name=name: self._tag_many(sel, name))
+        sub.addSeparator()
+        sub.addAction(T("상태 지우기"), lambda: self._tag_many(sel, None))
+        m.addAction(T("라이브러리에서 빼기 ({n}개, 파일은 그대로)", n=len(sel)), self._hide_selected)
+        m.exec(gpos)
 
-        def after():
-            self.fill()
-            self.page.refresh_section("library")
+    def _tag_many(self, sel, tag):
+        tags = _tags(self.st)
+        for it in sel:
+            if tag:
+                tags[it.path] = tag
+            else:
+                tags.pop(it.path, None)
+        self.st.setValue("library/tags", json.dumps(tags, ensure_ascii=False))
+        self.changed()
 
-        file_menu(self.tree, self.win, n, self.page.settings, after).exec(self.tree.viewport().mapToGlobal(pos))
+    def _hide_selected(self):
+        sel = self.selected()
+        if sel:
+            lib_hide(self.st, [x.path for x in sel])
+            self.changed()
+
+    # 추가 --------------------------------------------------------------------
+    def _fill_add_menu(self, m):
+        m.clear()
+        m.addAction(T("파일 추가…"), self.add_files)
+        m.addAction(T("폴더 추가… (안의 도면 · 문서를 모두)"), self.add_folder)
+        dirs = _jget(self.st, LIB_DIRS, [])
+        extra = _jget(self.st, LIB_EXTRA, [])
+        hidden = _jget(self.st, LIB_HIDDEN, [])
+        if dirs or extra:
+            m.addSeparator()
+            sub = m.addMenu(T("추가한 위치 관리 ({n})", n=len(dirs) + len(extra)))
+            for d in dirs:
+                sub.addAction(T("빼기: {p}", p=d), lambda d=d: self._remove_dir(d))
+            if extra:
+                sub.addAction(T("직접 추가한 파일 {n}개 모두 빼기", n=len(extra)), self._clear_extra)
+        if hidden:
+            m.addSeparator()
+            m.addAction(T("뺀 항목 {n}개 다시 넣기", n=len(hidden)), self._unhide_all)
+
+    def add_files(self):
+        exts = " ".join("*" + e for _n, _i, es in LIBRARY for e in sorted(es))
+        paths, _ = QFileDialog.getOpenFileNames(self, T("라이브러리에 파일 추가"), self.st.value("library/last_dir", "") or "",
+                                                T("도면 · 문서") + f" ({exts})")
+        if not paths:
+            return
+        self.st.setValue("library/last_dir", os.path.dirname(paths[0]))
+        extra = _jget(self.st, LIB_EXTRA, [])
+        hid = set(_jget(self.st, LIB_HIDDEN, []))
+        for p in paths:
+            p = os.path.normpath(p)
+            if p not in extra:
+                extra.append(p)
+            hid.discard(p)
+        _jset(self.st, LIB_EXTRA, extra)
+        _jset(self.st, LIB_HIDDEN, sorted(hid))
+        k = _kind_of(os.path.splitext(paths[0])[1].lower())
+        self.changed()
+        if k >= 0 and self.kind < len(LIBRARY):
+            self.set_kind(k)
+
+    def add_folder(self):
+        d = QFileDialog.getExistingDirectory(self, T("라이브러리에 폴더 추가"), self.st.value("library/last_dir", "") or "")
+        if not d:
+            return
+        d = os.path.normpath(d)
+        dirs = _jget(self.st, LIB_DIRS, [])
+        if d not in dirs:
+            dirs.append(d)
+        _jset(self.st, LIB_DIRS, dirs)
+        self.st.setValue("library/last_dir", d)
+        self.changed()
+
+    def _remove_dir(self, d):
+        _jset(self.st, LIB_DIRS, [x for x in _jget(self.st, LIB_DIRS, []) if x != d])
+        self.changed()
+
+    def _clear_extra(self):
+        _jset(self.st, LIB_EXTRA, [])
+        self.changed()
+
+    def _unhide_all(self):
+        _jset(self.st, LIB_HIDDEN, [])
+        self.changed()
 
 
 # 세컨드 브레인 (가운데) ------------------------------------------------------------
