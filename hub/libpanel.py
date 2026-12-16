@@ -657,6 +657,10 @@ def smoke(folder: str, out_png: str) -> int:
         dlg.move(10, 10)
         dlg.show()
         log("items", len(dlg.items), "web3d", dlg.panel.web is not None)
+        for extra in os.environ.get("LIB_SMOKE_SHELL", "").split(";"):
+            if extra:
+                img = cp.shell_thumbnail(extra)
+                log("shell extra", os.path.basename(extra), None if img is None else img.size().toTuple())
         for it in dlg.items:
             if it.ext in (".jpg", ".png", ".pdf", ".dwg"):
                 t0 = time.time()

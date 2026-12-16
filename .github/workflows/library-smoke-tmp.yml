@@ -24,13 +24,12 @@ jobs:
       - name: Run
         shell: pwsh
         run: |
+          $env:LIB_SMOKE_SHELL = "$PWD\assets\art_hub.jpg;$PWD\assets\hub.png"
           $png = Join-Path $PWD "lib_smoke.png"
           $p = Start-Process -FilePath python -ArgumentList "hub_main.py", "--library-smoke", "C:\libtest", "`"$png`"" -PassThru -Wait -NoNewWindow
           $lines = if (Test-Path "$png.log") { Get-Content "$png.log" -Encoding utf8 } else { @('no log') }
           $txt = ($lines | Where-Object { $_ -notlike 'IMGPART*' }) -join ' | '
           Write-Host "::notice title=library smoke::exit $($p.ExitCode): $($txt.Substring(0, [Math]::Min(3900, $txt.Length)))"
-          $hl = Join-Path $env:LOCALAPPDATA "Readystart Hub\hub_log.txt"
-          if (Test-Path $hl) { Write-Host "::notice title=hub log::$(((Get-Content $hl | Select-Object -Last 20) -join ' | ').Substring(0, 1000))" }
           $n = 0
           foreach ($l in $lines) {
             if ($l -like 'IMGPART*' -and $n -lt 45) {
