@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QHeade
 from app.ui import icons
 
 from . import folderscan as fs
+from .dashlang import T
 
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
@@ -81,11 +82,11 @@ def ago(t: float) -> str:
         return "-"
     d = time.time() - t
     if d < 3600:
-        return f"{max(1, int(d // 60))}분 전"
+        return T("{n}분 전", n=max(1, int(d // 60)))
     if d < 86400:
-        return f"{int(d // 3600)}시간 전"
+        return T("{n}시간 전", n=int(d // 3600))
     if d < 86400 * 30:
-        return f"{int(d // 86400)}일 전"
+        return T("{n}일 전", n=int(d // 86400))
     return time.strftime("%Y-%m-%d", time.localtime(t))
 
 
@@ -848,7 +849,7 @@ class TreeCanvas(Canvas):
                 p.drawEllipse(r.adjusted(5, 5, -5, -5))
                 p.setFont(f)
                 p.setPen(QColor(C["ink"]))
-                p.drawText(r, Qt.AlignCenter, "내 업무 폴더")
+                p.drawText(r, Qt.AlignCenter, T("내 업무 폴더"))
                 self._badge(p, QPointF(x, r.bottom()), f"− {len(d.cats)}", C["acc"], fs_)
                 continue
             if not self.visible_cat(n.cat):
@@ -879,7 +880,7 @@ class TreeCanvas(Canvas):
             if has_kids:
                 txt = "−" if nid in self.expanded else f"+ {sum(1 for c in n.children if d.nodes[c].kind != 'file')}"
             else:
-                txt = f"{n.files:,}개"
+                txt = T("{n}개", n=f"{n.files:,}")
             self._badge(p, QPointF(x, r.bottom()), txt, col, fs_)
 
     def _badge(self, p, c: QPointF, txt, col, f):
@@ -903,7 +904,7 @@ class ListView(QTreeWidget):
         super().__init__(parent)
         self.data = None
         self.setColumnCount(4)
-        self.setHeaderLabels(["이름", "분류", "수정한 날짜", "크기"])
+        self.setHeaderLabels([T("이름"), T("분류"), T("수정한 날짜"), T("크기")])
         self.setRootIsDecorated(True)
         self.setUniformRowHeights(True)
         self.setAlternatingRowColors(False)
@@ -930,7 +931,7 @@ class ListView(QTreeWidget):
     def _item(self, n: fs.Node) -> QTreeWidgetItem:
         d = self.data
         it = QTreeWidgetItem([n.name + ("/" if n.is_dir else ""), d.cats[n.cat].name if n.cat >= 0 else "",
-                              ago(n.mtime), f"{n.files:,}개" if n.is_dir else human_size(n.size)])
+                              ago(n.mtime), T("{n}개", n=f"{n.files:,}") if n.is_dir else human_size(n.size)])
         it.setData(0, Qt.UserRole, n.id)
         col = tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"]
         it.setIcon(0, _dot_icon(col, square=n.is_dir))
@@ -1024,13 +1025,13 @@ class Legend(QFrame):
         self.v.setContentsMargins(10, 8, 8, 8)
         self.v.setSpacing(1)
         head = QHBoxLayout()
-        t = QLabel("분류")
+        t = QLabel(T("분류"))
         t.setStyleSheet(f"color:{C['sub']}; font-size:8pt; font-weight:bold;")
         head.addWidget(t)
         head.addStretch(1)
-        self.setup = _btn("설정", "분류 설정 — 보여 줄 폴더 · 드라이브와 분류를 고릅니다")
+        self.setup = _btn(T("설정"), T("분류 설정 — 보여 줄 폴더 · 드라이브와 분류를 고릅니다"))
         head.addWidget(self.setup)
-        self.fold = _btn("숨기기", "분류 목록 숨기기 / 보기")
+        self.fold = _btn(T("숨기기"), T("분류 목록 숨기기 / 보기"))
         self.fold.clicked.connect(self._fold)
         head.addWidget(self.fold)
         self.v.addLayout(head)
@@ -1056,7 +1057,7 @@ class Legend(QFrame):
     def _fold(self):
         self.folded = not self.folded
         self.sc.setVisible(not self.folded)
-        self.fold.setText("보기" if self.folded else "숨기기")
+        self.fold.setText(T("보기") if self.folded else T("숨기기"))
         self.adjustSize()
         self.parent() and self.parent().update()
         if hasattr(self.parent(), "zoombar"):
@@ -1070,7 +1071,7 @@ class Legend(QFrame):
         for ci, c in sorted(enumerate(d.cats), key=lambda t: -t[1].count):
             b = QPushButton()
             b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip("누르면 잠시 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동\n늘 빼려면 '설정'(분류 설정)에서 끄세요")
+            b.setToolTip(T("누르면 잠시 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동\n늘 빼려면 '설정'(분류 설정)에서 끄세요"))
             on = ci not in hidden
             h = QHBoxLayout(b)
             h.setContentsMargins(6, 0, 6, 0)
@@ -1126,7 +1127,7 @@ class Preview(QFrame):
         self.badge = QLabel()
         top.addWidget(self.badge)
         top.addStretch(1)
-        x = _btn("", "닫기", "close")
+        x = _btn("", T("닫기"), "close")
         x.clicked.connect(self.closed.emit)
         top.addWidget(x)
         v.addLayout(top)
@@ -1145,11 +1146,11 @@ class Preview(QFrame):
         v.addWidget(self.meta)
         acts = QHBoxLayout()
         acts.setSpacing(4)
-        self.b_open = _btn("열기", "기본 앱으로 열기", "external")
+        self.b_open = _btn(T("열기"), T("기본 앱으로 열기"), "external")
         self.b_open.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.b_reveal = _btn("폴더에서 보기", "파일 탐색기에서 보기", "folder")
+        self.b_reveal = _btn(T("폴더에서 보기"), T("파일 탐색기에서 보기"), "folder")
         self.b_reveal.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.b_copy = _btn("경로 복사", "경로를 클립보드에 복사", "duplicate")
+        self.b_copy = _btn(T("경로 복사"), T("경로를 클립보드에 복사"), "duplicate")
         self.b_copy.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         for b in (self.b_open, self.b_reveal, self.b_copy):
             acts.addWidget(b)
@@ -1181,13 +1182,13 @@ class Preview(QFrame):
     def _copy(self):
         if self.node:
             QGuiApplication.clipboard().setText(self.node.path)
-            self.b_copy.setText("복사함")
-            QTimer.singleShot(1200, lambda: self.b_copy.setText("경로 복사"))
+            self.b_copy.setText(T("복사함"))
+            QTimer.singleShot(1200, lambda: self.b_copy.setText(T("경로 복사")))
 
     def show_node(self, d: fs.FolderData, n: fs.Node):
         self.data, self.node = d, n
         col = tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"]
-        cat = d.cats[n.cat].name if n.cat >= 0 else "길잡이"
+        cat = d.cats[n.cat].name if n.cat >= 0 else T("길잡이")
         self.badge.setText(f"{cat} · {n.type_name()}")
         self.badge.setStyleSheet(f"color:{col}; border:1px solid {col}; border-radius:9px; padding:2px 9px;"
                                  f"font-size:8pt; font-weight:bold;")
@@ -1198,9 +1199,9 @@ class Preview(QFrame):
             b.setVisible(not is_root)
         if n.is_dir:
             nd = sum(1 for c in n.children if d.nodes[c].kind != "file")
-            self.meta.setText(f"수정  {ago(n.mtime)}     ·     파일 {n.files:,}개 · 폴더 {nd}개 · {human_size(n.size)}")
+            self.meta.setText(T("수정  {ago}     ·     파일 {f}개 · 폴더 {d}개 · {size}", ago=ago(n.mtime), f=f"{n.files:,}", d=nd, size=human_size(n.size)))
         else:
-            self.meta.setText(f"수정  {ago(n.mtime)}     ·     {human_size(n.size)}")
+            self.meta.setText(T("수정  {ago}     ·     {size}", ago=ago(n.mtime), size=human_size(n.size)))
         self.body.hide()
         self.image.hide()
         # 내용 미리보기
@@ -1216,14 +1217,14 @@ class Preview(QFrame):
         self.list.clear()
         if is_root:
             ids = [c.node for c in sorted(d.cats, key=lambda c: -c.count)]
-            self.list_t.setText(f"분류 {len(ids)}")
+            self.list_t.setText(T("분류 {n}", n=len(ids)))
         elif n.is_dir:
             ids = sorted(n.children, key=lambda i: (d.nodes[i].kind == "file", -d.nodes[i].mtime))
-            self.list_t.setText(f"들어 있는 항목 {len(ids)}")
+            self.list_t.setText(T("들어 있는 항목 {n}", n=len(ids)))
         else:
             par = d.nodes[n.parent]
             ids = [i for i in sorted(par.children, key=lambda i: -d.nodes[i].mtime) if i != n.id]
-            self.list_t.setText(f"같은 폴더  ·  {par.name}  ({len(ids)})")
+            self.list_t.setText(T("같은 폴더") + f"  ·  {par.name}  ({len(ids)})")
         for i in ids[:200]:
             m = d.nodes[i]
             it = QListWidgetItem(_dot_icon(tone(d.cats[m.cat].color) if m.cat >= 0 else C["acc"], m.is_dir),
@@ -1277,7 +1278,7 @@ class Preview(QFrame):
                 pass
         self.body.show()
         self.body.setHtml(f"<div style='color:{C['sub']};padding:18px 6px;text-align:center'>"
-                          f"이 형식({n.type_name()})은 미리보기가 없습니다.<br>두 번 누르거나 <b>열기</b>로 여세요.</div>")
+                          + T("이 형식({t})은 미리보기가 없습니다.<br>두 번 누르거나 <b>열기</b>로 여세요.", t=n.type_name()) + "</div>")
 
 
 # 길잡이 전체 ------------------------------------------------------------------
@@ -1339,21 +1340,21 @@ class FolderGuide(QFrame):
         self.status.setAlignment(Qt.AlignCenter)
         self.status.setWordWrap(True)
         self.status.setStyleSheet(f"color:{C['mut']}; background:transparent; font-size:9.5pt;")
-        self.empty_btn = QPushButton("업무 폴더 추가", self)
+        self.empty_btn = QPushButton(T("업무 폴더 추가"), self)
         self.empty_btn.setCursor(Qt.PointingHandCursor)
         self.empty_btn.setStyleSheet(f"QPushButton {{ background:{C['acc']}; color:{C['on_acc']}; border:none; border-radius:14px;"
                                      f" padding:7px 18px; font-weight:bold; }}")
         self.empty_btn.clicked.connect(self.open_setup)
         self.empty_btn.hide()
         self.st.loaded.connect(self.set_data)
-        self.st.started.connect(lambda: self._status("업무 폴더를 살펴보는 중…"))
+        self.st.started.connect(lambda: self._status(T("업무 폴더를 살펴보는 중…")))
         self.st.progress.connect(self._progress)     # 다른 스레드에서 옴: 메서드로 이어야 화면 스레드에서 실행된다
         self.map.view_changed.connect(self._view_changed)
         self.set_view(0)
         if self.st.data is not None:
             QTimer.singleShot(0, lambda: self.set_data(self.st.data))
         elif self.st.busy:
-            self._status("업무 폴더를 살펴보는 중…")
+            self._status(T("업무 폴더를 살펴보는 중…"))
         else:
             QTimer.singleShot(300, self.st.load)
 
@@ -1367,7 +1368,7 @@ class FolderGuide(QFrame):
         h.setContentsMargins(12, 8, 10, 8)
         h.setSpacing(6)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("파일 · 폴더 · 본문 검색")
+        self.search.setPlaceholderText(T("파일 · 폴더 · 본문 검색"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", C["sub"], 16), QLineEdit.LeadingPosition)
         self.search.setStyleSheet(f"QLineEdit {{ background:{C['bg2']}; color:{C['ink']}; border:1px solid {C['line2']};"
@@ -1387,20 +1388,20 @@ class FolderGuide(QFrame):
         sh.setContentsMargins(3, 3, 3, 3)
         sh.setSpacing(2)
         self.view_btns = []
-        for i, t in enumerate(("지도", "계층", "목록")):
-            b = _btn(t, f"{t} 보기", checkable=True)
+        for i, t in enumerate((T("지도"), T("계층"), T("목록"))):
+            b = _btn(T(t), T("{t} 보기", t=T(t)), checkable=True)
             b.clicked.connect(lambda _=False, i=i: self.set_view(i))
             sh.addWidget(b)
             self.view_btns.append(b)
         h.addWidget(seg)
-        more = _btn("", "더 보기", "more")
+        more = _btn("", T("더 보기"), "more")
         self.menu = QMenu(more)
         self.menu.aboutToShow.connect(self._fill_menu)
         more.setMenu(self.menu)
         more.setPopupMode(QToolButton.InstantPopup)
         h.addWidget(more)
         if not self.big:
-            ex = _btn("", "크게 보기", "expand")
+            ex = _btn("", T("크게 보기"), "expand")
             ex.clicked.connect(self.open_big)
             h.addWidget(ex)
         return bar
@@ -1419,7 +1420,7 @@ class FolderGuide(QFrame):
         self.bar_btn.clicked.connect(lambda: self._set_bar(not self.bar_shown))
         h.addWidget(self.bar_btn)
         self.bar_items = []
-        self.spin_btn = _btn("", "자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다",
+        self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다"),
                              checkable=True)
         self.spin_btn.clicked.connect(self._toggle_spin)
         h.addWidget(self.spin_btn)
@@ -1430,14 +1431,14 @@ class FolderGuide(QFrame):
         sb = QHBoxLayout(self.speed_box)
         sb.setContentsMargins(6, 0, 4, 0)
         sb.setSpacing(6)
-        sl = QLabel("속도")
+        sl = QLabel(T("속도"))
         sl.setStyleSheet(f"color:{C['mut']}; font-size:8pt; background:transparent;")
         sb.addWidget(sl)
         self.speed = QSlider(Qt.Horizontal)
         self.speed.setRange(1, 20)                     # 0.1 단위
         self.speed.setPageStep(1)
         self.speed.setFixedWidth(110)
-        self.speed.setToolTip("회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로")
+        self.speed.setToolTip(T("회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로"))
         self.speed.setStyleSheet(f"""
             QSlider::groove:horizontal {{ height:4px; background:{C['line2']}; border-radius:2px; }}
             QSlider::sub-page:horizontal {{ background:{C['acc']}; border-radius:2px; }}
@@ -1455,7 +1456,7 @@ class FolderGuide(QFrame):
         self._speed_changed(self.speed.value())
         h.addWidget(self.speed_box)
         self.bar_items.append(self.speed_box)
-        self.collapse_btn = _btn("모두 접기", "계층을 모두 접기")
+        self.collapse_btn = _btn(T("모두 접기"), T("계층을 모두 접기"))
         self.collapse_btn.clicked.connect(lambda: self.tree.collapse_all())
         h.addWidget(self.collapse_btn)
         self.bar_items.append(self.collapse_btn)
@@ -1470,8 +1471,8 @@ class FolderGuide(QFrame):
     def _bar_vis(self):
         i = self.stack.currentIndex()
         on = self.bar_shown
-        self.bar_btn.setText("›" if on else "‹ 도구")
-        self.bar_btn.setToolTip("도구 막대 숨기기" if on else "도구 막대 표시 (회전 · 속도)")
+        self.bar_btn.setText("›" if on else T("‹ 도구"))
+        self.bar_btn.setToolTip(T("도구 막대 숨기기") if on else T("도구 막대 표시 (회전 · 속도)"))
         for b in self.bar_items:
             b.setVisible(on)
         self.collapse_btn.setVisible(on and i == 1)
@@ -1488,25 +1489,25 @@ class FolderGuide(QFrame):
 
     def _spin_label(self):
         self.spin_btn.setChecked(self.map.spin)
-        self.spin_btn.setText("회전 멈춤" if self.map.spin else "회전")
+        self.spin_btn.setText(T("회전 멈춤") if self.map.spin else T("회전"))
 
     def _fill_menu(self):
         m = self.menu
         m.clear()
-        m.addAction("분류 설정 (폴더 · 드라이브 · 분류 고르기)…", self.open_setup)
-        m.addAction("업무 폴더 추가…", self.add_root)
+        m.addAction(T("분류 설정 (폴더 · 드라이브 · 분류 고르기)…"), self.open_setup)
+        m.addAction(T("업무 폴더 추가…"), self.add_root)
         roots = self.st.roots()
-        m.addAction("다시 살펴보기 (새로 고침)", lambda: self.st.load(force=True))
+        m.addAction(T("다시 살펴보기 (새로 고침)"), lambda: self.st.load(force=True))
         m.addSeparator()
-        a = m.addAction("길잡이 문서 만들기 (.md)…", self.export_guide)
+        a = m.addAction(T("길잡이 문서 만들기 (.md)…"), self.export_guide)
         a.setEnabled(self.data is not None and bool(self.data.cats))
         if not self.big:
-            m.addAction("크게 보기", self.open_big)
-        bar = m.addAction("아래 도구 막대 표시", lambda: self._set_bar(not self.bar_shown))
+            m.addAction(T("크게 보기"), self.open_big)
+        bar = m.addAction(T("아래 도구 막대 표시"), lambda: self._set_bar(not self.bar_shown))
         bar.setCheckable(True)
         bar.setChecked(self.bar_shown)
         m.addSeparator()
-        info = m.addAction("등록 폴더: " + (" · ".join(os.path.basename(r.rstrip('\\/')) or r for r in roots) or "없음"))
+        info = m.addAction(T("등록 폴더: ") + (" · ".join(os.path.basename(r.rstrip('\\/')) or r for r in roots) or T("없음")))
         info.setEnabled(False)
 
     def _canvas(self) -> Canvas:
@@ -1527,21 +1528,21 @@ class FolderGuide(QFrame):
         has = bool(d.cats)
         self.legend.setVisible(has and self.stack.currentIndex() == 0)
         if not has:
-            self._status("등록한 업무 폴더가 없거나 비어 있습니다.\n자주 쓰는 업무 폴더를 추가해 주세요.", button=True)
+            self._status(T("등록한 업무 폴더가 없거나 비어 있습니다.\n자주 쓰는 업무 폴더를 추가해 주세요."), button=True)
         else:
             self._status("")
         nd = sum(1 for n in d.nodes if n.kind in ("dir", "cat"))
         nf = sum(1 for n in d.nodes if n.kind == "file")
-        msg = f"분류 {len(d.cats)} · 폴더 {nd:,} · 파일 {nf:,}"
+        msg = T("분류 {c} · 폴더 {d} · 파일 {f}", c=len(d.cats), d=f"{nd:,}", f=f"{nf:,}")
         if d.skipped:
-            msg += f" (+{d.skipped:,} 생략)"
+            msg += T(" (+{n} 생략)", n=f"{d.skipped:,}")
         self.stats_changed.emit(msg)
         if self.search.text():
             self._on_search(self.search.text())
         self.place_overlays()
 
     def _progress(self, n):
-        self._status(f"업무 폴더를 살펴보는 중…  파일 {n:,}개")
+        self._status(T("업무 폴더를 살펴보는 중…  파일 {n}개", n=f"{n:,}"))
 
     def _status(self, txt, button=False):
         self.status.setText(txt)
@@ -1627,7 +1628,7 @@ class FolderGuide(QFrame):
         self.results.clear()
         if q.strip() and self.stack.currentIndex() != 2:
             if not res:
-                it = QListWidgetItem("맞는 파일 · 폴더가 없습니다")
+                it = QListWidgetItem(T("맞는 파일 · 폴더가 없습니다"))
                 it.setFlags(Qt.NoItemFlags)
                 self.results.addItem(it)
             for n in res[:30]:
@@ -1668,7 +1669,7 @@ class FolderGuide(QFrame):
 
     def add_root(self):
         start = self.st.roots()[0] if self.st.roots() else os.path.expanduser("~")
-        path = QFileDialog.getExistingDirectory(self, "업무 폴더 추가", start)
+        path = QFileDialog.getExistingDirectory(self, T("업무 폴더 추가"), start)
         if path:
             roots = self.st.roots()
             if os.path.normpath(path) not in [os.path.normpath(r) for r in roots]:
@@ -1685,22 +1686,22 @@ class FolderGuide(QFrame):
     def export_guide(self):
         if not self.data:
             return
-        start = os.path.join(self.data.roots[0] if self.data.roots else os.path.expanduser("~"), "업무폴더_길잡이.md")
-        path, _ = QFileDialog.getSaveFileName(self, "길잡이 문서 저장", start, "마크다운 (*.md)")
+        start = os.path.join(self.data.roots[0] if self.data.roots else os.path.expanduser("~"), T("업무폴더_길잡이.md"))
+        path, _ = QFileDialog.getSaveFileName(self, T("길잡이 문서 저장"), start, T("마크다운 (*.md)"))
         if not path:
             return
         try:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(fs.guide_markdown(self.data))
         except OSError as e:
-            self._status(f"저장하지 못했습니다: {e}")
+            self._status(T("저장하지 못했습니다: {e}", e=e))
             QTimer.singleShot(3000, lambda: self._status(""))
             return
         self.opener(path)
 
     def open_big(self):
         dlg = QDialog(self.window())
-        dlg.setWindowTitle("업무 폴더 길잡이")
+        dlg.setWindowTitle(T("업무 폴더 길잡이"))
         dlg.setStyleSheet(f"QDialog {{ background:{C['bg2']}; }}")
         lay = QVBoxLayout(dlg)
         lay.setContentsMargins(10, 10, 10, 10)
@@ -1779,24 +1780,24 @@ class SetupDialog(QDialog):
         self.st = st
         self.roots = list(st.roots())
         self.excl = set(st.excluded())
-        self.setWindowTitle("분류 설정")
+        self.setWindowTitle(T("분류 설정"))
         self.resize(620, 560)
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 18, 20, 16)
         v.setSpacing(10)
-        t = QLabel("분류 설정")
+        t = QLabel(T("분류 설정"))
         t.setStyleSheet("font-size:14pt; font-weight:bold;")
         v.addWidget(t)
-        info = QLabel("보여 줄 폴더나 드라이브를 넣으면 그 바로 아래 폴더가 하나씩 '분류'(색 무리)가 됩니다. "
-                      "필요 없는 분류는 체크를 끄면 지도 · 계층 · 목록 · 라이브러리 · 검색에서 모두 빠집니다.")
+        info = QLabel(T("보여 줄 폴더나 드라이브를 넣으면 그 바로 아래 폴더가 하나씩 '분류'(색 무리)가 됩니다. "
+                      "필요 없는 분류는 체크를 끄면 지도 · 계층 · 목록 · 라이브러리 · 검색에서 모두 빠집니다."))
         info.setWordWrap(True)
         info.setStyleSheet("color:gray;")
         v.addWidget(info)
         row = QHBoxLayout()
-        addf = QPushButton("폴더 추가…")
+        addf = QPushButton(T("폴더 추가…"))
         addf.clicked.connect(self._add_folder)
         row.addWidget(addf)
-        addd = QPushButton("드라이브 추가")
+        addd = QPushButton(T("드라이브 추가"))
         dm = QMenu(addd)
         for vol in QStorageInfo.mountedVolumes():
             if not vol.isValid() or not vol.isReady():
@@ -1809,10 +1810,10 @@ class SetupDialog(QDialog):
         addd.setMenu(dm)
         row.addWidget(addd)
         row.addStretch(1)
-        allon = QPushButton("모두 켜기")
+        allon = QPushButton(T("모두 켜기"))
         allon.clicked.connect(lambda: self._all(True))
         row.addWidget(allon)
-        alloff = QPushButton("모두 끄기")
+        alloff = QPushButton(T("모두 끄기"))
         alloff.clicked.connect(lambda: self._all(False))
         row.addWidget(alloff)
         v.addLayout(row)
@@ -1829,9 +1830,9 @@ class SetupDialog(QDialog):
         v.addWidget(self.note)
         btns = QHBoxLayout()
         btns.addStretch(1)
-        cancel = QPushButton("취소")
+        cancel = QPushButton(T("취소"))
         cancel.clicked.connect(self.reject)
-        ok = QPushButton("저장하고 다시 살펴보기")
+        ok = QPushButton(T("저장하고 다시 살펴보기"))
         ok.setDefault(True)
         ok.clicked.connect(self._save)
         btns.addWidget(cancel)
@@ -1842,11 +1843,11 @@ class SetupDialog(QDialog):
     def fill(self):
         self.tree.clear()
         for r in self.roots:
-            top = QTreeWidgetItem([r, "빼기"])
+            top = QTreeWidgetItem([r, T("빼기")])
             top.setData(0, Qt.UserRole, ("root", r))
             top.setIcon(0, icons.icon("folder", "#7a8394", 16))
             top.setForeground(1, QColor("#d23f50"))
-            top.setToolTip(1, "이 위치를 세컨드 브레인에서 뺍니다")
+            top.setToolTip(1, T("이 위치를 세컨드 브레인에서 뺍니다"))
             self.tree.addTopLevelItem(top)
             cats = fs.list_categories(r)
             for name, key in cats:
@@ -1856,12 +1857,12 @@ class SetupDialog(QDialog):
                 it.setCheckState(0, Qt.Unchecked if key in self.excl else Qt.Checked)
                 top.addChild(it)
             if not cats:
-                e = QTreeWidgetItem(["(읽을 수 있는 폴더가 없습니다)", ""])
+                e = QTreeWidgetItem([T("(읽을 수 있는 폴더가 없습니다)"), ""])
                 e.setFlags(Qt.NoItemFlags)
                 top.addChild(e)
             top.setExpanded(True)
         if not self.roots:
-            e = QTreeWidgetItem(["'폴더 추가'나 '드라이브 추가'로 보여 줄 위치를 넣으세요.", ""])
+            e = QTreeWidgetItem([T("'폴더 추가'나 '드라이브 추가'로 보여 줄 위치를 넣으세요."), ""])
             e.setFlags(Qt.NoItemFlags)
             self.tree.addTopLevelItem(e)
         self._count()
@@ -1877,8 +1878,8 @@ class SetupDialog(QDialog):
                         on += 1
                     else:
                         off += 1
-        self.note.setText(f"위치 {len(self.roots)}곳 · 켠 분류 {on}개 · 끈 분류 {off}개"
-                          + ("  ·  드라이브 전체는 파일이 많으면 일부만 보입니다 (최대 5,000개)" if any(
+        self.note.setText(T("위치 {r}곳 · 켠 분류 {on}개 · 끈 분류 {off}개", r=len(self.roots), on=on, off=off)
+                          + (T("  ·  드라이브 전체는 파일이 많으면 일부만 보입니다 (최대 5,000개)") if any(
                               len(os.path.normpath(r)) <= 3 for r in self.roots) else ""))
 
     def _clicked(self, it, col):
@@ -1915,7 +1916,7 @@ class SetupDialog(QDialog):
 
     def _add_folder(self):
         start = self.roots[0] if self.roots else os.path.expanduser("~")
-        path = QFileDialog.getExistingDirectory(self, "보여 줄 폴더 추가", start)
+        path = QFileDialog.getExistingDirectory(self, T("보여 줄 폴더 추가"), start)
         if path:
             self._add(path)
 

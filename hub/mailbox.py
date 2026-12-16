@@ -18,6 +18,7 @@ from email.header import decode_header, make_header
 from email.utils import parseaddr, parsedate_to_datetime
 
 from PySide6.QtCore import QObject, QSettings, Signal
+from .dashlang import T
 
 PROVIDERS = {   # 이름: (IMAP 서버, 웹메일 주소, 앱 비밀번호 안내 주소)
     "Gmail": ("imap.gmail.com", "https://mail.google.com/mail/u/0/#inbox", "https://myaccount.google.com/apppasswords"),
@@ -58,7 +59,7 @@ def _dpapi(data: bytes, encrypt: bool) -> bytes:
     out = BLOB()
     fn = ctypes.windll.crypt32.CryptProtectData if encrypt else ctypes.windll.crypt32.CryptUnprotectData
     if not fn(ctypes.byref(inp), None, None, None, None, 0, ctypes.byref(out)):
-        raise OSError("DPAPI 실패")
+        raise OSError(T("DPAPI 실패"))
     try:
         return ctypes.string_at(out.pbData, out.cbData)
     finally:
@@ -77,7 +78,7 @@ class Mail:
     def ago(self) -> str:
         d = time.time() - self.when
         if d < 3600:
-            return f"{max(1, int(d // 60))}분 전"
+            return T("{n}분 전", n=max(1, int(d // 60)))
         if d < 86400:
             return time.strftime("%H:%M", time.localtime(self.when))
         return time.strftime("%m/%d", time.localtime(self.when))
@@ -158,9 +159,9 @@ class Mailbox(QObject):
             m.logout()
             return ""
         except imaplib.IMAP4.error as e:
-            return f"로그인하지 못했습니다. 주소와 앱 비밀번호, IMAP 사용 설정을 확인하세요. ({e})"
+            return T("로그인하지 못했습니다. 주소와 앱 비밀번호, IMAP 사용 설정을 확인하세요. ({e})", e=e)
         except OSError as e:
-            return f"서버({host})에 연결하지 못했습니다: {e}"
+            return T("서버({host})에 연결하지 못했습니다: {e}", host=host, e=e)
 
     def fetch(self, limit=8):
         if self.busy or not self.connected():
@@ -190,15 +191,15 @@ class Mailbox(QObject):
                             when = parsedate_to_datetime(msg.get("Date")).timestamp()
                         except Exception:
                             when = time.time()
-                        mails.append(Mail(uid, name or addr, _dec(msg.get("Subject")) or "(제목 없음)", when,
+                        mails.append(Mail(uid, name or addr, _dec(msg.get("Subject")) or T("(제목 없음)"), when,
                                           uid.encode() not in unseen))
                 m.logout()
                 mails.sort(key=lambda x: -x.when)
                 self.mails, self.unread, self.error = mails, len(unseen), ""
             except imaplib.IMAP4.error as e:
-                self.error = f"로그인 실패 — 앱 비밀번호를 확인하세요 ({e})"
+                self.error = T("로그인 실패 — 앱 비밀번호를 확인하세요 ({e})", e=e)
             except Exception as e:
-                self.error = f"메일을 받지 못했습니다: {e}"
+                self.error = T("메일을 받지 못했습니다: {e}", e=e)
             self.busy = False
             self.checked = time.time()
             self.updated.emit()

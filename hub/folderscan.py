@@ -12,6 +12,7 @@ import random
 import sys
 import time
 from dataclasses import dataclass, field
+from .dashlang import T
 
 MAX_FILES = 5000          # 이보다 많으면 나머지는 세기만 하고 그리지 않는다
 MAX_DEPTH = 6
@@ -73,12 +74,13 @@ class Node:
 
     def type_name(self) -> str:
         if self.kind == "root":
-            return "길잡이"
+            return T("길잡이")
         if self.kind == "cat":
-            return "분류 폴더"
+            return T("분류 폴더")
         if self.kind == "dir":
-            return "폴더"
-        return KIND_NAMES.get(self.ext, (self.ext[1:].upper() + " 파일") if self.ext else "파일")
+            return T("폴더")
+        return T(KIND_NAMES[self.ext]) if self.ext in KIND_NAMES else \
+            ((self.ext[1:].upper() + T(" 파일")) if self.ext else T("파일"))
 
 
 @dataclass
@@ -190,13 +192,13 @@ def list_categories(root: str) -> list[tuple[str, str]]:
     out = [(e.name, norm(e.path)) for e in dirs]
     if any(e.is_file(follow_symlinks=False) for e in es):
         base = os.path.basename(root.rstrip("\\/")) or root
-        out.append((f"{base} 낱개 파일", files_key(root)))
+        out.append((T("{base} 낱개 파일", base=base), files_key(root)))
     return out
 
 
 def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozenset()) -> FolderData:
     """exclude: 분류 설정에서 끈 분류 (폴더 경로는 norm(), 낱개 파일은 files_key())."""
-    nodes: list[Node] = [Node(0, "내 업무 폴더", "", "root", None, -1, 0)]
+    nodes: list[Node] = [Node(0, T("내 업무 폴더"), "", "root", None, -1, 0)]
     cats: list[Category] = []
     state = {"files": 0, "skipped": 0, "body": 0}
 
@@ -270,7 +272,7 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
             walk(e.path, c.id, ci, 2)
         if files and files_key(r) not in exclude:
             ci = len(cats)
-            c = add(f"{base} 낱개 파일", r, "cat", 0, ci, 1)
+            c = add(T("{base} 낱개 파일", base=base), r, "cat", 0, ci, 1)
             cats.append(Category(c.name, PALETTE[ci % len(PALETTE)], c.id))
             for e in files[:MAX_PER_DIR]:
                 add_file(e, c.id, ci, 2)
@@ -424,40 +426,40 @@ def _when(t: float) -> str:
 def guide_markdown(data: FolderData, depth=3) -> str:
     """'업무 폴더 길잡이' 문서 (마크다운): 분류별 폴더 구조 · 파일 수 · 최근 수정 · 최근 파일."""
     nodes = data.nodes
-    out = ["# 업무 폴더 길잡이", "",
-           f"Readystart Hub 대시보드가 {time.strftime('%Y-%m-%d %H:%M')}에 만든 문서입니다. "
-           "자료를 찾을 때 이 문서를 먼저 보고, 해당 분류 폴더로 이동하세요.", "",
-           "## 등록한 업무 폴더", ""]
+    out = [T("# 업무 폴더 길잡이"), "",
+           T("Readystart Hub 대시보드가 {t}에 만든 문서입니다. 자료를 찾을 때 이 문서를 먼저 보고, 해당 분류 폴더로 이동하세요.",
+             t=time.strftime('%Y-%m-%d %H:%M')), "",
+           T("## 등록한 업무 폴더"), ""]
     out += [f"- `{r}`" for r in data.roots]
-    out += ["", "## 분류 한눈에 보기", "", "| 분류 | 파일 수 | 최근 수정 | 위치 |", "|---|---:|---|---|"]
+    out += ["", T("## 분류 한눈에 보기"), "", T("| 분류 | 파일 수 | 최근 수정 | 위치 |"), "|---|---:|---|---|"]
     for c in sorted(data.cats, key=lambda c: -c.count):
         n = nodes[c.node]
         out.append(f"| {c.name} | {c.count:,} | {_when(n.mtime)} | `{n.path}` |")
-    out += ["", "## 분류별 폴더 구조", ""]
+    out += ["", T("## 분류별 폴더 구조"), ""]
 
     def tree(i, lvl):
         n = nodes[i]
         dirs = [c for c in n.children if nodes[c].kind != "file"]
         for d in dirs:
             m = nodes[d]
-            out.append("  " * lvl + f"- **{m.name}/** — 파일 {m.files:,}개, 최근 {_when(m.mtime)}")
+            out.append("  " * lvl + T("- **{name}/** — 파일 {n}개, 최근 {when}", name=m.name, n=f"{m.files:,}", when=_when(m.mtime)))
             if lvl + 1 < depth:
                 tree(d, lvl + 1)
 
     for c in sorted(data.cats, key=lambda c: -c.count):
         n = nodes[c.node]
-        out += [f"### {c.name}", "", f"위치: `{n.path}` · 파일 {c.count:,}개", ""]
+        out += [f"### {c.name}", "", T("위치: `{p}` · 파일 {n}개", p=n.path, n=f"{c.count:,}"), ""]
         g = data.guide_file(n)
         if g:
-            out.append(f"이 분류의 안내 문서: `{g.name}`")
+            out.append(T("이 분류의 안내 문서: `{name}`", name=g.name))
             out.append("")
         tree(c.node, 0)
         recent = sorted((nodes[i] for i in _descendants(data, c.node) if nodes[i].kind == "file"),
                         key=lambda m: -m.mtime)[:5]
         if recent:
-            out += ["", "최근 파일:"]
+            out += ["", T("최근 파일:")]
             out += [f"- {m.name} ({_when(m.mtime)})" for m in recent]
         out.append("")
     if data.skipped:
-        out.append(f"> 파일이 많아 {data.skipped:,}개는 이 문서와 맵에서 생략했습니다.")
+        out.append(T("> 파일이 많아 {n}개는 이 문서와 맵에서 생략했습니다.", n=f"{data.skipped:,}"))
     return "\n".join(out) + "\n"
