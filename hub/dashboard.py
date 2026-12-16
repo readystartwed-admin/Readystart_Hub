@@ -2133,6 +2133,13 @@ class SkillSection(Section):
         self.win.open_path(d)
 
     def use(self, name, path):
+        """기본 양식: 편집 창을 띄워 내용을 쓰고 저장 (hub/formeditor.py).
+        내 양식(회사 파일 .hwp · .docx …): 예전처럼 저장할 곳을 고르고 복사해 연다."""
+        if not path:
+            from .formeditor import open_form
+            open_form(self.win, name)
+            return
+        self.last_dir = self.page.settings.value("forms/last_dir", "") or self.last_dir
         ext = os.path.splitext(path)[1].lower() if path else ".xlsx"
         ext = {".dotx": ".docx", ".xltx": ".xlsx"}.get(ext, ext)
         start = os.path.join(self.last_dir, forms.new_name(T(name), ext))
