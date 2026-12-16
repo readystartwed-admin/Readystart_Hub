@@ -11,6 +11,7 @@ import re
 import secrets
 import sqlite3
 from dataclasses import dataclass
+from hub.dashlang import T
 
 ITERATIONS = 200_000
 ROLE_LABEL = {"admin": "관리자", "member": "회원"}
@@ -56,7 +57,7 @@ def _row(r) -> User:
 
 def check_username(username: str):
     if not USERNAME_RE.match(username or ""):
-        raise AuthError("아이디는 영문/숫자/._@- 로 3~32자여야 합니다.")
+        raise AuthError(T("아이디는 영문/숫자/._@- 로 3~32자여야 합니다."))
 
 
 def check_profile(phone: str, birth: str, dept: str) -> dict:
@@ -64,7 +65,7 @@ def check_profile(phone: str, birth: str, dept: str) -> dict:
     import datetime
     digits = re.sub(r"\D", "", phone or "")
     if not 9 <= len(digits) <= 12:
-        raise AuthError("휴대폰 번호를 정확히 입력하세요. (예: 010-1234-5678)")
+        raise AuthError(T("휴대폰 번호를 정확히 입력하세요. (예: 010-1234-5678)"))
     if len(digits) == 11:
         phone = f"{digits[:3]}-{digits[3:7]}-{digits[7:]}"
     elif len(digits) == 10:
@@ -77,18 +78,18 @@ def check_profile(phone: str, birth: str, dept: str) -> dict:
     except ValueError:
         d = None
     if d is None or not 1900 <= d.year <= datetime.date.today().year:
-        raise AuthError("생년월일을 정확히 입력하세요. (예: 1990-01-31)")
+        raise AuthError(T("생년월일을 정확히 입력하세요. (예: 1990-01-31)"))
     dept = (dept or "").strip()
     if not dept:
-        raise AuthError("부서명을 입력하세요.")
+        raise AuthError(T("부서명을 입력하세요."))
     if len(dept) > 40:
-        raise AuthError("부서명은 40자 이내로 입력하세요.")
+        raise AuthError(T("부서명은 40자 이내로 입력하세요."))
     return {"phone": phone, "birth": d.isoformat(), "dept": dept}
 
 
 def check_password(password: str):
     if len(password or "") < 6:
-        raise AuthError("비밀번호는 6자 이상이어야 합니다.")
+        raise AuthError(T("비밀번호는 6자 이상이어야 합니다."))
 
 
 class Accounts:
@@ -139,7 +140,7 @@ class Accounts:
         check_username(username)
         check_password(password)
         if self.conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
-            raise AuthError("이미 사용 중인 아이디입니다.")
+            raise AuthError(T("이미 사용 중인 아이디입니다."))
         salt = secrets.token_hex(16)
         cur = self.conn.execute(
             "INSERT INTO users (username, name, pw_hash, salt, role, status) VALUES (?,?,?,?,?,?)",
@@ -149,17 +150,17 @@ class Accounts:
 
     def create_first_admin(self, username, password, name="", profile: dict | None = None) -> User:
         if self.count():
-            raise AuthError("이미 계정이 있습니다. 로그인해 주세요.")
+            raise AuthError(T("이미 계정이 있습니다. 로그인해 주세요."))
         return self.create(username, password, name, role="admin", status="active")
 
     def login(self, username: str, password: str) -> User:
         r = self.conn.execute("SELECT * FROM users WHERE username=?", ((username or "").strip(),)).fetchone()
         if not r or not hmac.compare_digest(_hash(password or "", r["salt"]), r["pw_hash"]):
-            raise AuthError("아이디 또는 비밀번호가 올바르지 않습니다.")
+            raise AuthError(T("아이디 또는 비밀번호가 올바르지 않습니다."))
         if r["status"] == "pending":
-            raise AuthError("관리자 승인 대기 중인 계정입니다.\n승인 후 로그인할 수 있습니다.")
+            raise AuthError(T("관리자 승인 대기 중인 계정입니다.\n승인 후 로그인할 수 있습니다."))
         if r["status"] == "suspended":
-            raise AuthError("사용이 정지된 계정입니다. 관리자에게 문의하세요.")
+            raise AuthError(T("사용이 정지된 계정입니다. 관리자에게 문의하세요."))
         self.conn.execute("UPDATE users SET last_login=datetime('now','localtime') WHERE id=?", (r["id"],))
         self.conn.commit()
         return self.get(r["id"])
@@ -171,19 +172,19 @@ class Accounts:
 
     def _guard_last_admin(self, target: User):
         if target.role == "admin" and target.status == "active" and self._active_admins() <= 1:
-            raise AuthError("마지막 관리자 계정은 변경/정지/삭제할 수 없습니다.")
+            raise AuthError(T("마지막 관리자 계정은 변경/정지/삭제할 수 없습니다."))
 
     def _require_admin(self, actor: User):
         cur = self.get(actor.id)
         if not cur or not cur.is_admin:
-            raise AuthError("관리자만 사용할 수 있습니다.")
+            raise AuthError(T("관리자만 사용할 수 있습니다."))
 
     def set_status(self, actor: User, user_id: int, status: str):
         self._require_admin(actor)
         target = self.get(user_id)
         if status != "active":
             if target.id == actor.id:
-                raise AuthError("자기 계정은 정지할 수 없습니다.")
+                raise AuthError(T("자기 계정은 정지할 수 없습니다."))
             self._guard_last_admin(target)
         self.conn.execute("UPDATE users SET status=? WHERE id=?", (status, user_id))
         self.conn.commit()
@@ -193,7 +194,7 @@ class Accounts:
         target = self.get(user_id)
         if role != "admin":
             if target.id == actor.id:
-                raise AuthError("자기 계정의 관리자 권한은 해제할 수 없습니다.")
+                raise AuthError(T("자기 계정의 관리자 권한은 해제할 수 없습니다."))
             self._guard_last_admin(target)
         self.conn.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
         self.conn.commit()
@@ -216,7 +217,7 @@ class Accounts:
         self._require_admin(actor)
         target = self.get(user_id)
         if target.id == actor.id:
-            raise AuthError("자기 계정은 삭제할 수 없습니다.")
+            raise AuthError(T("자기 계정은 삭제할 수 없습니다."))
         self._guard_last_admin(target)
         self.conn.execute("DELETE FROM users WHERE id=?", (user_id,))
         self.conn.commit()
@@ -225,7 +226,7 @@ class Accounts:
     def change_own_password(self, user: User, old: str, new: str):
         r = self.conn.execute("SELECT * FROM users WHERE id=?", (user.id,)).fetchone()
         if not hmac.compare_digest(_hash(old or "", r["salt"]), r["pw_hash"]):
-            raise AuthError("현재 비밀번호가 올바르지 않습니다.")
+            raise AuthError(T("현재 비밀번호가 올바르지 않습니다."))
         check_password(new)
         salt = secrets.token_hex(16)
         self.conn.execute("UPDATE users SET pw_hash=?, salt=? WHERE id=?", (_hash(new, salt), salt, user.id))

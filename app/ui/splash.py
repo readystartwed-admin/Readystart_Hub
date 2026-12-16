@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QWidget
 
 from .. import theme
 from .spectrum import art, paint_cover, paint_product
+from hub.dashlang import T
 
 W, H = 780, 480   # W 는 그림 비율에 맞춰 다시 정한다 (그림 전체가 보이게)
 PANEL = 318
@@ -39,7 +40,7 @@ class Splash(QWidget):
         if product is None:
             from ..products import NEXUS as product
         self.product, self.version = product, version
-        self.status = "시작하는 중…"
+        self.status = T("시작하는 중…")
         self.progress = 0.0
         pm = art(product.art)
         aw = round(H * pm.width() / pm.height()) if not pm.isNull() else W - PANEL
@@ -88,13 +89,13 @@ class Splash(QWidget):
         bold = QFont(small)
         bold.setBold(True)
         p.setFont(bold)
-        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, "제작: Readystart")
+        p.drawText(QRectF(x, y, wtxt, 14), Qt.AlignLeft, T("제작: Readystart"))
         y += 15
         p.setFont(small)
         p.setPen(dim)
         opt = QTextOption()
         opt.setWrapMode(QTextOption.WordWrap)
-        p.drawText(QRectF(x, y, wtxt, 30), f"자세한 내용 및 고지 사항은 {pr.name} 정보 화면에서 확인하십시오.", opt)
+        p.drawText(QRectF(x, y, wtxt, 30), T("자세한 내용 및 고지 사항은 {name} 정보 화면에서 확인하십시오.", name=pr.name), opt)
         # 진행 상태
         y += 42
         p.setPen(soft)
@@ -102,7 +103,7 @@ class Splash(QWidget):
         # 크레딧
         y += 26
         p.setPen(dim)
-        p.drawText(QRectF(x, y, wtxt, H - y - 60), ", ".join(pr.credits) + " …", opt)
+        p.drawText(QRectF(x, y, wtxt, H - y - 60), ", ".join(T(c) for c in pr.credits) + " …", opt)
         # 아래쪽: Readystart Hub 표시 + 버전
         p.drawPixmap(x, H - 40, self._logo)
         f = QFont(theme.LATIN_FONT)
@@ -151,7 +152,7 @@ class Splash(QWidget):
             self._finish()
             return
         text, fn = self._steps[self._i]
-        self.set_status(text)
+        self.set_status(T(text))
         try:
             fn()
         except Exception as ex:      # 오류는 done 쪽에서 처리하도록 넘긴다
@@ -176,5 +177,5 @@ class Splash(QWidget):
         self._fired = True
         self._anim.stop()
         self.progress = 1.0
-        self.set_status("준비 완료" if err is None else "오류가 발생했습니다")
+        self.set_status(T("준비 완료") if err is None else T("오류가 발생했습니다"))
         QTimer.singleShot(250, lambda: self._done(err))

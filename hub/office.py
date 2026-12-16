@@ -29,6 +29,8 @@ import threading
 import urllib.request
 import webbrowser
 
+from .dashlang import T
+
 PAGE = "hq/index.html"          # v2.5.0: READYSTART 사옥 3D (공장 + 사무실 + 외부). 예전 3D 설계사무소는 화면 안 버튼으로 오감
 OLD_PAGE = "readystart-3d-office.html"
 PORT = 47815
@@ -37,9 +39,11 @@ PING = "/__readystart_office__"
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("model/gltf-binary", ".glb")
 mimetypes.add_type("application/json", ".json")
+mimetypes.add_type("application/wasm", ".wasm")
 
 _server: http.server.ThreadingHTTPServer | None = None
 _port = 0
+on_cad_thumb = None     # 3D 보기가 카드 그림을 저장하면 불림 (다른 스레드에서, 경로 하나)
 
 
 def office_dir() -> str:
@@ -61,10 +65,55 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path.startswith("/__sync/"):
             return self._sync("GET")
+        if self.path.startswith("/__cad/"):
+            return self._cad("GET")
         super().do_GET()
 
     def do_PUT(self):
+        if self.path.startswith("/__cad/"):
+            return self._cad("PUT")
         self._sync("PUT")
+
+    # ------------------------------------------------ 라이브러리 3D 미리보기 (office/cadview ↔ hub/cadpreview.py)
+    def _cad(self, method: str):
+        """GET /__cad/file?p=경로 : STEP · IGES 파일 내용,  PUT /__cad/thumb?p=경로 : 3D 보기가 찍은 카드 그림 저장.
+        이 Hub 가 연 페이지만 (X-Readystart = SYNC_KEY), 3D 모델 파일만 읽는다."""
+        from urllib.parse import parse_qs, urlsplit
+
+        from hub import cadpreview
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost") or not hmac.compare_digest(
+                self.headers.get("X-Readystart", ""), SYNC_KEY):
+            return self._send(403, b'{"error":"forbidden"}')
+        u = urlsplit(self.path)
+        p = (parse_qs(u.query).get("p") or [""])[0]
+        if cadpreview.lib_ext(p) not in cadpreview.STEP_EXTS or not os.path.isfile(p):
+            return self._json({"error": "not a model file"}, 404)
+        try:
+            if u.path == "/__cad/file" and method == "GET":
+                size = os.path.getsize(p)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(size))
+                self.end_headers()
+                with open(p, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile, 1024 * 1024)
+                return
+            if u.path == "/__cad/thumb" and method == "PUT":
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 8 * 1024 * 1024:
+                    return self._json({"error": "bad size"}, 413)
+                ok = cadpreview.save_snapshot(p, self.rfile.read(n))
+                if ok and on_cad_thumb is not None:
+                    try:
+                        on_cad_thumb(p)
+                    except Exception:
+                        log_exc("cad thumb callback")
+                return self._json({"ok": ok}, 200 if ok else 400)
+        except (OSError, ConnectionError) as e:
+            log("cad:", method, u.path, e)
+            return None
+        return self._json({"error": "not found"}, 404)
 
     def do_DELETE(self):
         self._sync("DELETE")
@@ -196,15 +245,41 @@ def url() -> str:
     return f"http://127.0.0.1:{port}/{PAGE}{k}"
 
 
+def cad_url(path: str = "", lang: str = "ko", light: bool = False) -> str:
+    """라이브러리 3D 미리보기 페이지 주소 (office/cadview). path 를 주면 그 모델을 바로 연다."""
+    from urllib.parse import urlencode
+    port = start_server()
+    q = {"k": SYNC_KEY if _server is not None and _server.server_address[1] == port else "",
+         "lang": lang, "theme": "light" if light else "dark"}
+    if path:
+        q["p"] = path
+    return f"http://127.0.0.1:{port}/cadview/index.html?" + urlencode(q)
+
+
+def open_app_window(u: str, size="1280,860") -> str:
+    """주소를 Edge/Chrome 앱 모드 창(주소창 없음)으로 연다. 실패하면 오류 문구."""
+    exe = _find_browser()
+    if exe:
+        try:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.Popen([exe, f"--app={u}", f"--window-size={size}"], creationflags=flags, close_fds=True)
+            return ""
+        except OSError:
+            pass
+    if not webbrowser.open(u):
+        return "브라우저를 열 수 없습니다. 주소: " + u
+    return ""
+
+
 def open_office(*_) -> str:
     """설계사무소 창을 연다. 실패하면 오류 문구, 성공하면 빈 문자열."""
     log("office: open separate window")
     if not os.path.isfile(os.path.join(office_dir(), PAGE)):
-        return "설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요."
+        return T("설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요.")
     try:
         u = url()
     except OSError as e:
-        return f"설계사무소를 열 수 없습니다: {e}"
+        return T("설계사무소를 열 수 없습니다: {e}", e=e)
     exe = _find_browser()
     if exe:
         try:
@@ -215,7 +290,7 @@ def open_office(*_) -> str:
         except OSError:
             pass
     if not webbrowser.open(u):
-        return "브라우저를 열 수 없습니다. 주소: " + u
+        return T("브라우저를 열 수 없습니다. 주소: ") + u
     return ""
 
 
@@ -320,7 +395,7 @@ def make_page(parent=None):
             self.setAttribute(Qt.WA_NativeWindow, True)
             self.web = None
             v = QVBoxLayout(self)
-            self.wait = QLabel("READY START 를 불러오는 중…", self)
+            self.wait = QLabel(T("READY START 를 불러오는 중…"), self)
             self.wait.setAlignment(Qt.AlignCenter)
             v.addWidget(self.wait)
 
@@ -343,6 +418,13 @@ def make_page(parent=None):
             self.loaded = False
             self.ready = False
             self.lay = QStackedLayout(self)
+            # 웹 화면 자리를 맨 먼저 넣어 처음 보이는 화면이 '불러오는 중' 이 되게 한다.
+            # (예전에는 실패 화면이 먼저 들어가 있어서, 처음 열 때 문구 없는 '다시 불러오기 · 별도 창으로 열기'
+            #  막대 버튼만 잠깐 보였다)
+            # QWebView 는 이 자리(네이티브 창)를 부모로 해서 만든다.
+            # (createWindowContainer 로 붙이면 Windows 에서 웹 화면이 그려지지 않고 이전 화면이 남는 경우가 있었다, v2.3.0)
+            self.box = _Holder(self)
+            self.lay.addWidget(self.box)
             # 불러오기 실패 화면
             self.err = QWidget(self)
             v = QVBoxLayout(self.err)
@@ -352,18 +434,15 @@ def make_page(parent=None):
             self.msg.setWordWrap(True)
             self.msg.setTextInteractionFlags(Qt.TextSelectableByMouse)
             v.addWidget(self.msg)
-            again = QPushButton("다시 불러오기", self.err)
+            again = QPushButton(T("다시 불러오기"), self.err)
             again.clicked.connect(self.reload)
             v.addWidget(again)
-            ext = QPushButton("별도 창으로 열기", self.err)
+            ext = QPushButton(T("별도 창으로 열기"), self.err)
             ext.clicked.connect(open_office)
             v.addWidget(ext)
             v.addStretch(2)
             self.lay.addWidget(self.err)
-            # 웹 화면 자리. QWebView 는 이 자리(네이티브 창)를 부모로 해서 만든다.
-            # (createWindowContainer 로 붙이면 Windows 에서 웹 화면이 그려지지 않고 이전 화면이 남는 경우가 있었다, v2.3.0)
-            self.box = _Holder(self)
-            self.lay.addWidget(self.box)
+            self.lay.setCurrentWidget(self.box)
             self.web = None
             self._timer = QTimer(self, singleShot=True, interval=25000, timeout=self._timeout)
 
@@ -387,11 +466,11 @@ def make_page(parent=None):
             if self.loaded:
                 return ""
             if not os.path.isfile(os.path.join(office_dir(), PAGE)):
-                return "설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요."
+                return T("설계사무소 파일을 찾을 수 없습니다. Readystart Hub 를 다시 설치해 보세요.")
             try:
                 u = url()
             except OSError as e:
-                return f"설계사무소를 열 수 없습니다: {e}"
+                return T("설계사무소를 열 수 없습니다: {e}", e=e)
             self.loaded = True
             self.ready = False
             self.lay.setCurrentWidget(self.box)          # '불러오는 중' 글자는 자리 위에 있다가 웹 화면에 덮인다
@@ -400,7 +479,7 @@ def make_page(parent=None):
                 self.web.setUrl(QUrl(u))
             except Exception as e:
                 log_exc("office: web view failed")
-                self._show_err(f"Hub 창 안에 설계사무소를 띄우지 못했습니다.\n({e})")
+                self._show_err(T("Hub 창 안에 설계사무소를 띄우지 못했습니다.") + f"\n({e})")
                 return ""
             log("office: load", u)
             self._timer.start()
@@ -425,8 +504,8 @@ def make_page(parent=None):
             if st == QWebViewLoadingInfo.LoadStatus.Succeeded:
                 self._show_web()
             elif st == QWebViewLoadingInfo.LoadStatus.Failed:
-                self._show_err("설계사무소 화면을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.\n"
-                               "(3D 화면 부품을 인터넷에서 받아 옵니다)\n\n" + (info.errorString() or ""))
+                self._show_err(T("설계사무소 화면을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.\n"
+                               "(3D 화면 부품을 인터넷에서 받아 옵니다)") + "\n\n" + (info.errorString() or ""))
 
         def _timeout(self):
             # 완료 신호를 못 받았어도 실제로는 열렸을 수 있다 → 페이지에 직접 물어본다
@@ -449,8 +528,8 @@ def make_page(parent=None):
         def _no_answer(self):
             if self.ready:
                 return
-            self._show_err("Hub 창 안의 웹 화면(Microsoft Edge WebView2)이 응답하지 않습니다.\n"
-                           "'별도 창으로 열기' 를 눌러 주세요. 문제 기록: " + log_path())
+            self._show_err(T("Hub 창 안의 웹 화면(Microsoft Edge WebView2)이 응답하지 않습니다.\n"
+                           "'별도 창으로 열기' 를 눌러 주세요. 문제 기록: ") + log_path())
 
         def _show_err(self, text_: str):
             self._timer.stop()

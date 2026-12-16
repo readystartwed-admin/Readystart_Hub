@@ -18,7 +18,7 @@ import threading
 import time
 
 from PySide6.QtCore import QEasingCurve, QEvent, QLineF, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF, QRadialGradient, QTextOption)
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTextBrowser,
@@ -29,6 +29,7 @@ from app.ui import icons
 from . import folderscan as fs
 from . import docpreview
 from .dashlang import T
+from PySide6.QtGui import QImage as _QImage, QStaticText  # noqa: E402 (세컨드 브레인 그리기 최적화)
 
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
@@ -364,7 +365,7 @@ class Canvas(QWidget):
 
 # 지도 보기 ---------------------------------------------------------------------
 class MapCanvas(Canvas):
-    """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
+    """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (오른쪽 버튼 · 휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
     SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
     SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
 
@@ -381,17 +382,32 @@ class MapCanvas(Canvas):
         except (TypeError, ValueError):
             self.speed = 1.0
         self._rot = None          # 회전 끌기 중: (시작 위치, yaw, pitch)
+        self._rot_btn = Qt.NoButton
+        self._rot_moved = False
+        self._eat_menu = False    # 오른쪽 끌기 직후 메뉴 막기
         self._desc: list[list[int]] = []
         self._radius = 300.0
         self._centers = None
+        # 빠르게 그리기 (파일 · 폴더가 수천 개여도 끊기지 않게)
+        self._ver = 0             # 선 · 점 · 이름표가 바뀔 때마다 올림 (아래 판 캐시 열쇠)
+        self._groups = []         # 분류별 (파일 id, 폴더 id, 선 [자식, 부모, ...]) — 데이터 · 검색이 바뀔 때만 다시 나눔
+        self._groups_for = None
+        self._layer = None        # 배경 · 무리 · 선 · 점 · 이름표를 미리 그려 둔 판 (돌거나 움직일 때만 다시 그림)
+        self._layer_key = None
+        self._layer_ms = 0.0      # 판 그리기에 걸린 시간 (느린 PC 면 회전 간격을 늘림)
+        self._last_tick = 0.0
+        self._sprites = {}        # 점 모양 그림 캐시
+        self._lbl = {}            # 이름표 글자 캐시: (id, 크기) -> (QStaticText, 너비, 높이)
 
     def set_data(self, d: fs.FolderData):
         self.data = d
         self.sel = self.hover = None
         self._desc = [[c.node] + fs._descendants(d, c.node) for c in d.cats]
+        self._groups_for = None
+        self._lbl = {}
         self._radius = max([math.sqrt(n.bx ** 2 + n.by ** 2 + n.bz ** 2) for n in d.nodes] + [100.0])
         self.project()
-        QTimer.singleShot(0, lambda: self.fit(animate=False))
+        QTimer.singleShot(0, self, lambda: self.fit(animate=False))   # 화면이 지워지면(언어 바꾸기 등) 부르지 않음
 
     def set_speed(self, v: float):
         self.speed = min(self.SPEED_MAX, max(self.SPEED_MIN, v))
@@ -426,6 +442,7 @@ class MapCanvas(Canvas):
 
     def invalidate(self):
         self._cache = None
+        self._ver += 1
         self.update()
 
     def bounds(self) -> QRectF:
@@ -433,13 +450,32 @@ class MapCanvas(Canvas):
         return QRectF(-r, -r, 2 * r, 2 * r)
 
     def _tick(self):
-        self._pulse = (self._pulse + 0.06) % (2 * math.pi)
+        now = time.perf_counter()
+        dt = min(0.25, now - self._last_tick) if self._last_tick else 0.05
+        self._last_tick = now
+        k = dt / 0.05                      # 간격이 늘어도 도는 속도 · 맥박은 그대로
+        self._pulse = (self._pulse + 0.06 * k) % (2 * math.pi)
         # 고른 것이 있거나 끄는 중이면 멈춘다 (보던 것이 돌아가 버리지 않게)
         if self.spin and self._rot is None and self._drag is None and self.sel is None and self.data:
-            self.yaw = (self.yaw + self.SPIN * self.speed) % (2 * math.pi)
+            self.yaw = (self.yaw + self.SPIN * self.speed * k) % (2 * math.pi)
             self.project()
         else:
-            self.update()
+            self._pulse_update()           # 멈춰 있으면 깜빡이는 부분만 다시 그림 (판은 그대로)
+        # 판 그리기가 오래 걸리는 PC 에서는 간격을 늘려 마우스 · 다른 화면이 버벅이지 않게
+        want = int(min(150, max(50, self._layer_ms * 2.5)))
+        if abs(want - self._timer.interval()) >= 10:
+            self._timer.setInterval(want)
+
+    def _pulse_update(self):
+        d = self.data
+        if not d:
+            return
+        rp = self.to_screen(d.root.x, d.root.y)
+        self.update(int(rp.x()) - 52, int(rp.y()) - 52, 104, 104)
+        if self.sel is not None:
+            n = d.nodes[self.sel]
+            q = self.to_screen(n.x, n.y)
+            self.update(int(q.x()) - 16, int(q.y()) - 16, 32, 32)
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -449,12 +485,15 @@ class MapCanvas(Canvas):
         super().hideEvent(e)
         self._timer.stop()
 
-    # 회전 끌기: 휠 버튼(가운데 버튼) 또는 Shift + 왼쪽 버튼
+    # 회전 끌기: 오른쪽 버튼 · 휠 버튼(가운데 버튼) · Shift + 왼쪽 버튼
     def mousePressEvent(self, e):
-        if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ShiftModifier):
+        if e.button() in (Qt.RightButton, Qt.MiddleButton) or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ShiftModifier):
             self._anim.stop()
             self._rot = (e.position(), self.yaw, self.pitch)
-            self.setCursor(Qt.SizeAllCursor)
+            self._rot_btn = e.button()
+            self._rot_moved = False
+            if e.button() != Qt.RightButton:      # 오른쪽은 실제로 끌 때만 커서를 바꾼다
+                self.setCursor(Qt.SizeAllCursor)
             return
         super().mousePressEvent(e)
 
@@ -462,18 +501,34 @@ class MapCanvas(Canvas):
         if self._rot is not None:
             p0, yaw, pitch = self._rot
             d = e.position() - p0
-            self.yaw = yaw + d.x() * 0.008
-            self.pitch = max(-1.45, min(1.45, pitch + d.y() * 0.008))
-            self.project()
+            if not self._rot_moved and abs(d.x()) + abs(d.y()) > 3:
+                self._rot_moved = True
+                self.setCursor(Qt.SizeAllCursor)
+            if self._rot_moved or self._rot_btn != Qt.RightButton:
+                self.yaw = yaw + d.x() * 0.008
+                self.pitch = max(-1.45, min(1.45, pitch + d.y() * 0.008))
+                self.project()
             return
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e):
         if self._rot is not None:
+            if e.button() != self._rot_btn:     # 끄는 중 다른 버튼을 뗀 것은 무시
+                return
             self._rot = None
+            # 오른쪽 버튼으로 끌어서 돌렸으면 곧이어 오는 오른쪽 메뉴는 띄우지 않는다
+            self._eat_menu = self._rot_btn == Qt.RightButton and self._rot_moved
             self.setCursor(Qt.ArrowCursor)
             return
         super().mouseReleaseEvent(e)
+
+    def contextMenuEvent(self, e):
+        # 오른쪽 끌기 회전 중 · 직후에는 메뉴를 막는다 (Windows 는 버튼을 뗄 때 메뉴 이벤트가 온다)
+        if self._eat_menu or (self._rot is not None and self._rot_btn == Qt.RightButton):
+            self._eat_menu = False
+            e.accept()
+            return
+        super().contextMenuEvent(e)
 
     def hit(self, pos):
         if not self.data:
@@ -493,44 +548,90 @@ class MapCanvas(Canvas):
                 best, bd = n.id, d
         return best
 
-    def _build(self):
+    def _split(self):
+        """분류별로 파일 · 폴더 · 선을 나눠 둔다 (검색 결과가 있으면 밝은 것 / 흐린 것). 데이터 · 검색이 바뀔 때만."""
         d = self.data
-        dim_on = bool(self.matches)
-        cats = []
-        for ci, c in enumerate(d.cats):
-            lines, files, dirs, files_dim, dirs_dim = [], QPolygonF(), [], QPolygonF(), []
+        m = self.matches
+        out = []
+        for ci in range(len(d.cats)):
+            files, dirs, files_dim, dirs_dim, pairs = [], [], [], [], []
             for nid in self._desc[ci]:
                 n = d.nodes[nid]
                 if n.parent is not None and n.parent != 0:
-                    pn = d.nodes[n.parent]
-                    lines.append((n.x, n.y, pn.x, pn.y))
+                    pairs.append(nid)
+                    pairs.append(n.parent)
                 if n.kind == "cat":
                     continue
-                lit = not dim_on or nid in self.matches
+                lit = not m or nid in m
                 if n.kind == "file":
-                    (files if lit else files_dim).append(QPointF(n.x, n.y))
+                    (files if lit else files_dim).append(nid)
                 else:
-                    (dirs if lit else dirs_dim).append(QPointF(n.x, n.y))
-            cats.append((lines, files, dirs, files_dim, dirs_dim))
-        self._cache = cats
+                    (dirs if lit else dirs_dim).append(nid)
+            out.append((pairs, files, dirs, files_dim, dirs_dim))
+        self._groups = out
+        self._groups_for = (id(d), frozenset(m))
 
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        self.paint_bg(p)
+    def _build(self):
+        """지금 회전으로 바뀐 위치에서 분류별 선 · 점 묶음을 만든다 (점 하나당 QPointF 한 번만)."""
         d = self.data
-        if not d or not d.cats:
-            return
+        key = (id(d), frozenset(self.matches))
+        if self._groups_for != key:
+            self._split()
+        P = [QPointF(n.x, n.y) for n in d.nodes]
+        self._cache = [[P[i] for i in g[0]] for g in self._groups]
+
+    def _sprite(self, col: str, kind: str, dot: float, dpr: float):
+        """점 하나 모양을 작은 그림으로 미리 그려 둔다 (수천 개를 펜으로 그리는 것보다 3~4배 빠름)."""
+        dot = round(dot * 4) / 4
+        key = (col, kind, dot, dpr)
+        hit = self._sprites.get(key)
+        if hit is not None:
+            return hit
+        r = math.ceil(dot * 1.3) + 2
+        pm = QPixmap(max(1, math.ceil(2 * r * dpr)), max(1, math.ceil(2 * r * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        q = QPainter(pm)
+        q.setRenderHint(QPainter.Antialiasing)
+        q.setPen(Qt.NoPen)
+        c = QPointF(r, r)
+        if kind == "file":                 # 은은한 빛 + 또렷한 점
+            q.setBrush(qc(col, 70))
+            q.drawEllipse(c, dot * 1.3, dot * 1.3)
+            q.setBrush(qc(col, 235))
+            q.drawEllipse(c, dot / 2, dot / 2)
+        elif kind == "file_dim":
+            q.setBrush(qc(col, 40))
+            q.drawEllipse(c, dot / 2, dot / 2)
+        else:                              # 폴더: 네모
+            h = dot * 0.95
+            q.setBrush(qc(col, 255 if kind == "dir" else 60))
+            q.drawRect(QRectF(r - h, r - h, 2 * h, 2 * h))
+        q.end()
+        if len(self._sprites) > 400:
+            self._sprites.clear()
+        self._sprites[key] = (pm, r)
+        return pm, r
+
+    def _paint_layer(self, p: QPainter):
+        """움직일 때만 바뀌는 바탕 판: 배경 · 무리 빛 · 길잡이 선 · 폴더 안 선 · 점 · 이름표."""
+        d = self.data
         if self._cache is None:
             self._build()
         s = self.scale
         dim_on = bool(self.matches)
-        hi = self._focus_set()
-        # 1) 분류 무리의 은은한 빛
-        for ci, c in self._ordered():
+        order = self._ordered()
+        # 배경 + 1) 분류 무리의 은은한 빛: 흐릿한 빛이라 1/4 크기로 그려서 늘린다 (큰 원 그라데이션이 가장 느림)
+        q = 4
+        W, H = self.width(), self.height()
+        img = _QImage(max(1, math.ceil(W / q)), max(1, math.ceil(H / q)), _QImage.Format_ARGB32_Premultiplied)
+        bp = QPainter(img)
+        bp.setRenderHint(QPainter.Antialiasing)
+        bp.scale(1 / q, 1 / q)
+        self.paint_bg(bp)
+        for ci, c in order:
             if not self.visible_cat(ci):
                 continue
-            n = d.nodes[c.node]
             cen = self.to_screen(*self._cluster_center(ci))
             rad = c.radius * s * 1.25
             g = QRadialGradient(cen, max(rad, 1))
@@ -538,13 +639,17 @@ class MapCanvas(Canvas):
             g.setColorAt(0, qc(tone(c.color), a))
             g.setColorAt(0.6, qc(tone(c.color), a // 3))
             g.setColorAt(1, qc(tone(c.color), 0))
-            p.setPen(Qt.NoPen)
-            p.setBrush(g)
-            p.drawEllipse(cen, rad, rad)
-        root = d.root
-        rp = self.to_screen(root.x, root.y)
+            bp.setPen(Qt.NoPen)
+            bp.setBrush(g)
+            bp.drawEllipse(cen, rad, rad)
+        bp.end()
+        p.save()
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QRectF(0, 0, W, H), img)
+        p.restore()
+        rp = self.to_screen(d.root.x, d.root.y)
         # 2) 길잡이 → 분류 선 (긴 곡선)
-        for ci, c in self._ordered():
+        for ci, c in order:
             if not self.visible_cat(ci):
                 continue
             n = d.nodes[c.node]
@@ -563,30 +668,167 @@ class MapCanvas(Canvas):
         p.scale(s, s)
         p.translate(-self.cx, -self.cy)
         dot = max(1.6, min(2.4 * s, 7))
-        for ci, c in self._ordered():
+        many = len(d.nodes) > 2500
+        dpr = p.device().devicePixelRatioF()
+        nodes = d.nodes
+        W, H = self.width(), self.height()
+        mx, my, cx, cy = self.mid(), H / 2, self.cx, self.cy
+        for ci, c in order:
             if not self.visible_cat(ci):
                 continue
-            lines, files, dirs, files_dim, dirs_dim = self._cache[ci]
-            pen = QPen(qc(tone(c.color), 22 if dim_on else 40), 0.8)
-            pen.setCosmetic(True)
-            p.setPen(pen)
+            lines = self._cache[ci]
+            _pairs, files, dirs, files_dim, dirs_dim = self._groups[ci]
             if lines:
-                p.drawLines([QLineF(*l) for l in lines])
-            for pts, alpha, w in ((files_dim, 40, dot), (files, 70, dot * 2.6), (files, 235, dot)):
-                if pts.isEmpty():
+                pen = QPen(qc(tone(c.color), 22 if dim_on else 40), 0.8)
+                pen.setCosmetic(True)
+                p.setPen(pen)
+                # 선은 아주 많고 가늘어서 매끈하게(안티에일리어싱) 그리지 않아도 거의 티가 안 난다 → 많을 때는 끔
+                p.setRenderHint(QPainter.Antialiasing, not many)
+                p.drawLines(lines)
+                p.setRenderHint(QPainter.Antialiasing, True)
+            # 점은 화면 좌표로: 미리 그린 모양을 찍고, 화면 밖은 건너뜀
+            p.save()
+            p.resetTransform()
+            for ids, kind in ((files_dim, "file_dim"), (files, "file"), (dirs_dim, "dir_dim"), (dirs, "dir")):
+                if not ids:
                     continue
-                pn = QPen(qc(tone(c.color), alpha), w, Qt.SolidLine, Qt.RoundCap)
-                pn.setCosmetic(True)
-                p.setPen(pn)
-                p.drawPoints(pts)
-            for pts, alpha in ((dirs_dim, 60), (dirs, 255)):
-                if not pts:
-                    continue
-                pn = QPen(qc(tone(c.color), alpha), dot * 1.9, Qt.SolidLine, Qt.SquareCap)
-                pn.setCosmetic(True)
-                p.setPen(pn)
-                p.drawPoints(QPolygonF(pts))
+                pm, r = self._sprite(tone(c.color), kind, dot, dpr)
+                ox, oy = mx - r, my - r
+                dp = p.drawPixmap
+                for i in ids:
+                    n = nodes[i]
+                    x = (n.x - cx) * s + ox
+                    if x < -2 * r or x > W:
+                        continue
+                    y = (n.y - cy) * s + oy
+                    if y < -2 * r or y > H:
+                        continue
+                    dp(QPointF(x, y), pm)
+            p.restore()
         p.restore()
+        # 7-1) 확대하면 폴더 · 파일 이름표 (겹치지 않는 것만, 큰 폴더 · 앞쪽 먼저)
+        if s > 1.3:
+            self._paint_names(p, s, order)
+
+    LABEL_CELL = 48
+
+    def _paint_names(self, p: QPainter, s: float, order):
+        d = self.data
+        W, H = self.width(), self.height()
+        mx, my = self.mid(), H / 2
+        cx, cy = self.cx, self.cy
+        show_files = s >= 3.2
+        hidden = self.hidden
+        cand = []
+        for n in d.nodes:
+            k = n.kind
+            if k == "file":
+                if not show_files:
+                    continue
+            elif k != "dir":
+                continue
+            if n.cat in hidden:
+                continue
+            x = (n.x - cx) * s + mx
+            if x < -10 or x > W:
+                continue
+            y = (n.y - cy) * s + my
+            if y < -10 or y > H + 10:
+                continue
+            cand.append((k == "file", -n.files, -n.depth, n.id, x, y))
+        if not cand:
+            return
+        cand.sort()
+        # 이미 자리를 차지한 것: 길잡이 · 분류 이름 (오버레이에서 그림)
+        cell = self.LABEL_CELL
+        grid: dict = {}
+
+        def take(r: QRectF, test=True) -> bool:
+            x0, x1 = int(r.left() // cell), int(r.right() // cell)
+            y0, y1 = int(r.top() // cell), int(r.bottom() // cell)
+            if test:
+                for gx in range(x0, x1 + 1):
+                    for gy in range(y0, y1 + 1):
+                        for o in grid.get((gx, gy), ()):
+                            if o.intersects(r):
+                                return False
+            for gx in range(x0, x1 + 1):
+                for gy in range(y0, y1 + 1):
+                    grid.setdefault((gx, gy), []).append(r)
+            return True
+
+        rp = self.to_screen(d.root.x, d.root.y)
+        take(QRectF(rp.x() - 70, rp.y() - 16, 140, 52), False)
+        for ci, c in order:
+            if self.visible_cat(ci):
+                q = self.to_screen(d.nodes[c.node].x, d.nodes[c.node].y)
+                take(QRectF(q.x() - 8, q.y() - 10, 190, 20), False)
+        f = self._name_font()
+        p.setFont(f)
+        ink, shadow = QColor(C["mut"]), qc(C["shadow"], 160)
+        budget = max(30, min(300, int(W * H / 5200)))     # 화면 크기에 맞춘 최대 개수
+        placed = []
+        for _f, _n, _dp, nid, x, y in cand:
+            st, w, h = self._name_text(nid, f)
+            r = QRectF(x + 5, y - h / 2, w + 4, h)
+            if not take(r):
+                continue
+            placed.append((st, x + 6, y - h / 2))
+            if len(placed) >= budget:
+                break
+        p.setPen(shadow)
+        for st, x, y in placed:
+            p.drawStaticText(QPointF(x + 0.8, y + 0.8), st)
+        p.setPen(ink)
+        for st, x, y in placed:
+            p.drawStaticText(QPointF(x, y), st)
+
+    def _name_font(self) -> QFont:
+        f = QFont(self.font())
+        f.setPointSizeF(7.5)
+        return f
+
+    def _name_text(self, nid: int, f: QFont):
+        t = self._lbl.get(nid)
+        if t is None:
+            fm = QFontMetricsF(f)
+            txt = fm.elidedText(self.data.nodes[nid].name, Qt.ElideMiddle, 220)
+            st = QStaticText(txt)
+            st.setTextFormat(Qt.PlainText)
+            st.prepare(font=f)
+            t = (st, fm.horizontalAdvance(txt), fm.height())
+            if len(self._lbl) > 20000:
+                self._lbl.clear()
+            self._lbl[nid] = t
+        return t
+
+    def paintEvent(self, e):
+        d = self.data
+        if not d or not d.cats:
+            p = QPainter(self)
+            self.paint_bg(p)
+            return
+        dpr = self.devicePixelRatioF()
+        key = (self._ver, self.cx, self.cy, self.scale, self.width(), self.height(), self.inset, self.sel, dpr)
+        if self._layer is None or self._layer_key != key:
+            t0 = time.perf_counter()
+            size = QSize(max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr)))
+            if self._layer is None or self._layer.size() != size:
+                self._layer = QPixmap(size)
+            self._layer.setDevicePixelRatio(dpr)
+            lp = QPainter(self._layer)
+            lp.setRenderHint(QPainter.Antialiasing)
+            self._paint_layer(lp)
+            lp.end()
+            self._layer_key = key
+            ms = (time.perf_counter() - t0) * 1000
+            self._layer_ms = ms if not self._layer_ms else self._layer_ms * 0.7 + ms * 0.3
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._layer)
+        p.setRenderHint(QPainter.Antialiasing)
+        hi = self._focus_set()
+        root = d.root
+        rp = self.to_screen(root.x, root.y)
         # 4) 고른 노드와 이어진 선을 밝게
         if self.sel is not None and self.sel != 0:
             n = d.nodes[self.sel]
@@ -642,20 +884,6 @@ class MapCanvas(Canvas):
             n = d.nodes[c.node]
             q = self.to_screen(n.x, n.y)
             self.label(p, QPointF(q.x() + 11, q.y()), c.name, bold=True, size=8.5)
-        if s > 1.3:
-            area = QRectF(self.rect())
-            limit = 400
-            for n in d.nodes:
-                if n.kind not in ("dir", "file") or not self.visible_cat(n.cat):
-                    continue
-                if n.kind == "file" and s < 3.2:
-                    continue
-                q = self.to_screen(n.x, n.y)
-                if area.contains(q):
-                    self.label(p, QPointF(q.x() + 6, q.y()), n.name, col=C["mut"], size=7.5)
-                    limit -= 1
-                    if limit <= 0:
-                        break
         for nid in list(hi)[:40]:
             n = d.nodes[nid]
             if not self.visible_cat(n.cat):
@@ -734,7 +962,7 @@ class TreeCanvas(Canvas):
         self.expanded = {0}
         self.sel = self.hover = None
         self.relayout()
-        QTimer.singleShot(0, lambda: self.fit(animate=False))
+        QTimer.singleShot(0, self, lambda: self.fit(animate=False))   # 화면이 지워지면(언어 바꾸기 등) 부르지 않음
 
     def relayout(self):
         self.pos = fs.layout_tree(self.data, self.expanded, self.W, self.H) if self.data else {}
@@ -1163,6 +1391,95 @@ class PathEdit(QPlainTextEdit):
             self.set_path(self.orig, not self.isReadOnly())       # Enter 없이 나가면 원래 경로로
 
 
+class ZoomImage(QScrollArea):
+    """미리보기 그림 (그림 파일 · PDF 쪽 · 문서 첫 쪽): 판 너비에 맞춘 것이 100%, 확대하면 끌어서 · 휠로 움직인다.
+    Ctrl+휠은 zoom_wheel 로 알린다 (글 미리보기와 같은 배율을 쓰도록 Preview 가 정한다)."""
+    zoom_wheel = Signal(int)
+    reset = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWidgetResizable(False)
+        self.setAlignment(Qt.AlignCenter)
+        self.setFrameShape(QFrame.NoFrame)
+        self.lbl = QLabel()
+        self.lbl.setAlignment(Qt.AlignCenter)
+        self.lbl.setStyleSheet("background:transparent; border:none;")
+        self.setWidget(self.lbl)
+        self.img: QImage | None = None
+        self.zoom = 1.0
+        self._drag = None
+        self.viewport().installEventFilter(self)
+        self.viewport().setCursor(Qt.OpenHandCursor)
+
+    def set_image(self, img: QImage | None, zoom: float = 1.0):
+        self.img = img
+        self.zoom = zoom
+        self.horizontalScrollBar().setValue(0)
+        self.verticalScrollBar().setValue(0)
+        self._render()
+
+    def set_zoom(self, zoom: float):
+        if self.img is None:
+            self.zoom = zoom
+            return
+        hs, vs = self.horizontalScrollBar(), self.verticalScrollBar()
+        fx = (hs.value() + self.viewport().width() / 2) / max(1, self.lbl.width())
+        fy = (vs.value() + self.viewport().height() / 2) / max(1, self.lbl.height())
+        self.zoom = zoom
+        self._render()
+        hs.setValue(int(fx * self.lbl.width() - self.viewport().width() / 2))       # 가운데를 그대로 두고 확대
+        vs.setValue(int(fy * self.lbl.height() - self.viewport().height() / 2))
+
+    def _render(self):
+        if self.img is None or self.img.isNull():
+            self.lbl.clear()
+            self.lbl.resize(10, 10)
+            return
+        vw, vh = max(50, self.viewport().width() - 4), max(50, self.viewport().height() - 4)
+        iw, ih = self.img.width(), self.img.height()
+        fit = min(vw / iw, vh / ih) if iw >= ih else vw / iw      # 가로 그림은 판 안에 다, 세로(문서 쪽)는 너비에 맞춤
+        sc = fit * self.zoom
+        dpr = self.devicePixelRatioF()
+        w, h = max(1, round(iw * sc)), max(1, round(ih * sc))
+        pm = QPixmap.fromImage(self.img.scaled(QSize(round(w * dpr), round(h * dpr)), Qt.KeepAspectRatio,
+                                               Qt.SmoothTransformation))
+        pm.setDevicePixelRatio(dpr)
+        self.lbl.setPixmap(pm)
+        self.lbl.resize(max(w, vw), max(h, vh))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._render()
+
+    def eventFilter(self, obj, e):
+        t = e.type()
+        if t == QEvent.Wheel and e.modifiers() & Qt.ControlModifier:
+            self.zoom_wheel.emit(1 if e.angleDelta().y() > 0 else -1)
+            return True
+        if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton:
+            self._drag = (e.position(), self.horizontalScrollBar().value(), self.verticalScrollBar().value())
+            self.viewport().setCursor(Qt.ClosedHandCursor)
+            return True
+        if t == QEvent.MouseMove and self._drag is not None:
+            p0, hx, vy = self._drag
+            d = e.position() - p0
+            self.horizontalScrollBar().setValue(int(hx - d.x()))
+            self.verticalScrollBar().setValue(int(vy - d.y()))
+            return True
+        if t == QEvent.MouseButtonRelease and self._drag is not None:
+            self._drag = None
+            self.viewport().setCursor(Qt.OpenHandCursor)
+            return True
+        if t == QEvent.MouseButtonDblClick:
+            self.reset.emit()
+            return True
+        return super().eventFilter(obj, e)
+
+
+ZOOMS = (0.5, 0.67, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0)
+
+
 class Preview(QFrame):
     """오른쪽 미리보기: 분류 · 종류 / 이름 / 경로 / 수정 · 크기 / 열기 · 폴더 · 경로 복사 / 내용 / 들어 있는 항목."""
     picked = Signal(int)
@@ -1229,14 +1546,21 @@ class Preview(QFrame):
         self.b_open.clicked.connect(lambda: self.node and self.opener(self.node.path))
         self.b_reveal.clicked.connect(lambda: self.node and reveal(self.node.path))
         self.b_copy.clicked.connect(self._copy)
-        self.image = QLabel()                       # 그림 · 문서 첫 쪽 (글보다 위)
-        self.image.setAlignment(Qt.AlignCenter)
+        v.addWidget(self._viewbar())                # 이전 · 다음 쪽 / 축소 · 배율 · 확대 · 맞춤
+        self.image = ZoomImage()                    # 그림 · 문서 쪽 (글보다 위)
         self.image.setMinimumHeight(120)
-        self.image.setStyleSheet(f"background:{C['bg2']}; border:1px solid {C['line']}; border-radius:10px;")
+        self.image.setStyleSheet(f"QScrollArea {{ background:{C['bg2']}; border:1px solid {C['line']}; border-radius:10px; }}"
+                                 f"QScrollArea > QWidget > QWidget {{ background:{C['bg2']}; }}")
+        self.image.zoom_wheel.connect(self._wheel_zoom)
+        self.image.reset.connect(lambda: self._set_zoom(1.0))
         v.addWidget(self.image, 4)
         self.body = QTextBrowser()
         self.body.setOpenLinks(False)
+        self.body.viewport().installEventFilter(self)
         v.addWidget(self.body, 3)
+        self.zoom = 1.0
+        self.page = 0
+        self._content = None                        # 글 미리보기 다시 그리기용: ("html", html, 그림들) · ("text", 글, md)
         self.list_t = QLabel()
         self.list_t.setStyleSheet(f"color:{C['sub']}; font-size:8pt; font-weight:bold;")
         v.addWidget(self.list_t)
@@ -1309,6 +1633,9 @@ class Preview(QFrame):
         self.body.hide()
         self.image.hide()
         self.image.setMinimumHeight(120)
+        self.vbar.hide()
+        self._content = None
+        self.zoom, self.page = 1.0, 0
         # 내용 미리보기
         if is_root:
             self._show_text(fs.guide_markdown(d, depth=1), md=True)
@@ -1420,12 +1747,124 @@ class Preview(QFrame):
 
     def _show_text(self, txt, md=False):
         self.body.show()
-        if md:
-            self.body.setMarkdown(txt)
+        self._content = ("text", txt, md)
+        self._render_body()
+        self.body.verticalScrollBar().setValue(0)
+
+    # 보기 막대: 쪽 넘기기 · 확대 / 축소 -------------------------------------------------
+    def _viewbar(self):
+        self.vbar = QWidget()
+        h = QHBoxLayout(self.vbar)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(2)
+        self.b_prev = _btn("", T("이전 쪽 (Ctrl+PgUp)"), "chevron_l")
+        self.b_next = _btn("", T("다음 쪽 (Ctrl+PgDn)"), "chevron_r")
+        self.page_l = QLabel()
+        self.page_l.setStyleSheet(f"color:{C['sub']}; font-size:8.5pt;")
+        self.page_l.setAlignment(Qt.AlignCenter)
+        self.page_l.setMinimumWidth(56)
+        self.b_prev.clicked.connect(lambda: self._go_page(self.page - 1))
+        self.b_next.clicked.connect(lambda: self._go_page(self.page + 1))
+        for w in (self.b_prev, self.page_l, self.b_next):
+            h.addWidget(w)
+        h.addStretch(1)
+        self.b_zout = _btn("−", T("축소 (Ctrl+휠 아래 · Ctrl+−)"))
+        self.b_zin = _btn("+", T("확대 (Ctrl+휠 위 · Ctrl++)"))
+        for b in (self.b_zout, self.b_zin):
+            b.setStyleSheet(b.styleSheet() + "QToolButton { font-size:11pt; padding:0 8px; }")
+        self.zoom_l = QToolButton()
+        self.zoom_l.setToolTip(T("눌러서 맞춤 (100%)"))
+        self.zoom_l.setCursor(Qt.PointingHandCursor)
+        self.zoom_l.setStyleSheet(f"QToolButton {{ background:transparent; color:{C['sub']}; border:none; font-size:8.5pt;"
+                                  f" min-width:40px; }} QToolButton:hover {{ color:{C['ink']}; }}")
+        self.b_fit = _btn(T("맞춤"), T("판 너비에 맞춤 (Ctrl+0)"))
+        self.b_zout.clicked.connect(lambda: self._step_zoom(-1))
+        self.b_zin.clicked.connect(lambda: self._step_zoom(1))
+        self.zoom_l.clicked.connect(lambda: self._set_zoom(1.0))
+        self.b_fit.clicked.connect(lambda: self._set_zoom(1.0))
+        for w in (self.b_zout, self.zoom_l, self.b_zin, self.b_fit):
+            h.addWidget(w)
+        from PySide6.QtGui import QKeySequence, QShortcut
+        for keys, fn in ((("Ctrl++", "Ctrl+="), lambda: self._step_zoom(1)), (("Ctrl+-",), lambda: self._step_zoom(-1)),
+                         (("Ctrl+0",), lambda: self._set_zoom(1.0)), (("Ctrl+PgUp",), lambda: self._go_page(self.page - 1)),
+                         (("Ctrl+PgDown",), lambda: self._go_page(self.page + 1))):
+            for k in keys:
+                sc = QShortcut(QKeySequence(k), self)
+                sc.setContext(Qt.WidgetWithChildrenShortcut)
+                sc.activated.connect(fn)
+        self.vbar.hide()
+        return self.vbar
+
+    def _update_vbar(self, pages: int = 0, unit: str = ""):
+        multi = pages > 1
+        for w in (self.b_prev, self.page_l, self.b_next):
+            w.setVisible(multi)
+        if multi:
+            self.page_l.setText(f"{self.page + 1} / {pages}")
+            self.page_l.setToolTip(T("전체 {n}{u}", n=pages, u=unit))
+            self.b_prev.setEnabled(self.page > 0)
+            self.b_next.setEnabled(self.page < pages - 1)
+        self.zoom_l.setText(f"{round(self.zoom * 100)}%")
+        self.vbar.show()
+
+    def _step_zoom(self, d: int):
+        if not self.vbar.isVisible():
+            return
+        i = min(range(len(ZOOMS)), key=lambda k: abs(ZOOMS[k] - self.zoom))
+        self._set_zoom(ZOOMS[max(0, min(len(ZOOMS) - 1, i + d))])
+
+    def _wheel_zoom(self, d: int):
+        self._step_zoom(d)
+
+    def _set_zoom(self, z: float):
+        if not self.vbar.isVisible() or abs(z - self.zoom) < 1e-6:
+            return
+        self.zoom = z
+        self.zoom_l.setText(f"{round(z * 100)}%")
+        if self.image.isVisible():
+            self.image.set_zoom(z)
+        if self.body.isVisible() and self._content is not None:
+            sb = self.body.verticalScrollBar()
+            frac = sb.value() / max(1, sb.maximum())
+            self._render_body()
+            sb.setValue(int(frac * sb.maximum()))
+
+    def _go_page(self, p: int):
+        n = getattr(self, "_doc_node", None)
+        if n is None or not self.b_next.isVisible():
+            return
+        pages = getattr(self, "_pages", 0)
+        if not 0 <= p < pages or p == self.page:
+            return
+        self.page = p
+        self._show_doc(n)
+
+    def eventFilter(self, obj, e):
+        if obj is self.body.viewport() and e.type() == QEvent.Wheel and e.modifiers() & Qt.ControlModifier:
+            if self.vbar.isVisible():
+                self._step_zoom(1 if e.angleDelta().y() > 0 else -1)
+            return True                              # QTextBrowser 기본 Ctrl+휠 글꼴 바꾸기는 쓰지 않음
+        return super().eventFilter(obj, e)
+
+    def _render_body(self):
+        """저장해 둔 글 미리보기를 지금 배율로 다시 그린다."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QTextDocument
+        kind, a, b = self._content
+        doc = self.body.document()
+        if kind == "html":
+            for name, img in b.items():
+                doc.addResource(QTextDocument.ImageResource, QUrl(name), img)
+            self.body.setHtml(a)
+            for name, img in b.items():        # setHtml 이 비우는 판도 있어 다시 넣는다
+                doc.addResource(QTextDocument.ImageResource, QUrl(name), img)
+        elif b:
+            self.body.setMarkdown(a)
             self._tame_headings()
         else:
-            self.body.setPlainText(txt)
-        self.body.verticalScrollBar().setValue(0)
+            self.body.setPlainText(a)
+        if abs(self.zoom - 1.0) > 1e-6:
+            _scale_doc(doc, self.zoom, self.body.font().pointSizeF())
 
     def _tame_headings(self):
         """마크다운 제목이 좁은 판에서 너무 크지 않게."""
@@ -1445,42 +1884,100 @@ class Preview(QFrame):
 
     def _show_file(self, n: fs.Node):
         ext = n.ext
-        if ext in fs.IMAGE_EXTS and n.size < 30_000_000:
-            pm = QPixmap(n.path)
-            if not pm.isNull():
-                self.image.setPixmap(pm.scaled(QSize(296, 220), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        if ext in fs.IMAGE_EXTS and n.size < 60_000_000:
+            from PySide6.QtGui import QImageReader
+            r = QImageReader(n.path)
+            r.setAutoTransform(True)
+            sz = r.size()
+            if sz.isValid() and max(sz.width(), sz.height()) > 4000:     # 아주 큰 그림은 줄여서 읽는다
+                k = 4000 / max(sz.width(), sz.height())
+                r.setScaledSize(QSize(int(sz.width() * k), int(sz.height() * k)))
+            img = r.read()
+            if not img.isNull():
+                self.image.setMinimumHeight(260)
                 self.image.show()
+                self.image.set_image(img, self.zoom)
+                self._update_vbar()
                 return
         if ext in docpreview.DOC_EXTS and n.size < 200_000_000:
-            pv = docpreview.preview(n.path, ext, n.mtime)
-            if pv is not None:
-                if pv.image is not None:
-                    pm = QPixmap.fromImage(pv.image)
-                    self.image.setMinimumHeight(250)
-                    self.image.setPixmap(pm.scaled(QSize(max(200, self.width() - 44), 240), Qt.KeepAspectRatio,
-                                                   Qt.SmoothTransformation))
-                    self.image.show()
-                if pv.html:
-                    self.body.show()
-                    head = ""
-                    if pv.pages > 1:
-                        unit = T("슬라이드") if ext == ".pptx" else (T("시트") if ext in (".xlsx", ".xlsm") else T("쪽"))
-                        head = (f"<p style='color:{C['sub']};font-size:8pt;margin:0 0 6px 0'>"
-                                + T("전체 {n}{u}", n=pv.pages, u=unit) + "</p>")
-                    self.body.setHtml(f"<div style='font-size:8.8pt'>{head}{pv.html}</div>")
-                    self.body.verticalScrollBar().setValue(0)
+            if self._show_doc(n):
                 return
         if ext in fs.TEXT_EXTS:
             try:
                 with open(n.path, "r", encoding="utf-8", errors="replace") as f:
                     txt = f.read(30000)
                 self._show_text(txt, md=ext == ".md")
+                self._update_vbar()
                 return
             except OSError:
                 pass
         self.body.show()
         self.body.setHtml(f"<div style='color:{C['sub']};padding:18px 6px;text-align:center'>"
                           + T("이 형식({t})은 미리보기가 없습니다.<br>두 번 누르거나 <b>열기</b>로 여세요.", t=n.type_name()) + "</div>")
+
+    def _show_doc(self, n: fs.Node) -> bool:
+        """문서 한 쪽(self.page)을 보여 준다. 못 만들면 False."""
+        ext = n.ext
+        pv = docpreview.preview(n.path, ext, n.mtime, self.page)
+        if pv is None:
+            return False
+        self.page = pv.page
+        self._pages = pv.pages
+        self._doc_node = n
+        if pv.image is not None:
+            self.image.setMinimumHeight(250)
+            self.image.show()
+            self.image.set_image(pv.image, self.zoom)
+        else:
+            self.image.hide()
+            self.image.set_image(None)
+        if pv.html:
+            self.body.show()
+            self._content = ("html", f"<div style='font-size:8.8pt'>{pv.html}</div>", pv.images)
+            self._render_body()
+            self.body.verticalScrollBar().setValue(0)
+        else:
+            self.body.hide()
+            self._content = None
+        unit = T("슬라이드") if ext == ".pptx" else (T("시트") if ext in (".xlsx", ".xlsm") else T("쪽"))
+        self._update_vbar(pv.pages, unit)
+        return True
+
+
+def _scale_doc(doc, z: float, base_pt: float):
+    """글 미리보기 확대 · 축소: 글자 크기와 그림 크기에 배율을 곱한다."""
+    from PySide6.QtGui import QTextCharFormat, QTextCursor
+    f = doc.defaultFont()
+    f.setPointSizeF(max(4.0, (base_pt if base_pt > 0 else 9.0) * z))
+    doc.setDefaultFont(f)
+    frags = []
+    b = doc.begin()
+    while b.isValid():
+        it = b.begin()
+        while not it.atEnd():
+            fr = it.fragment()
+            if fr.isValid():
+                frags.append((fr.position(), fr.length(), fr.charFormat()))
+            it += 1
+        b = b.next()
+    cur = QTextCursor(doc)
+    cur.beginEditBlock()
+    for pos, ln, fmt in frags:
+        cur.setPosition(pos)
+        cur.setPosition(pos + ln, QTextCursor.KeepAnchor)
+        if fmt.isImageFormat():
+            im = fmt.toImageFormat()
+            if im.width() > 0:
+                im.setWidth(im.width() * z)
+            if im.height() > 0:
+                im.setHeight(im.height() * z)
+            cur.setCharFormat(im)
+        else:
+            ps = fmt.fontPointSize()
+            nf = QTextCharFormat()
+            nf.setFontPointSize(max(4.0, (ps if ps > 0 else (base_pt if base_pt > 0 else 9.0)) * z))
+            cur.mergeCharFormat(nf)
+    cur.endEditBlock()
 
 
 # 길잡이 전체 ------------------------------------------------------------------
@@ -1632,7 +2129,7 @@ class FolderGuide(QFrame):
         self.bar_btn.clicked.connect(lambda: self._set_bar(not self.bar_shown))
         h.addWidget(self.bar_btn)
         self.bar_items = []
-        self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다"),
+        self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  오른쪽 버튼(또는 휠 버튼 · Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다"),
                              checkable=True)
         self.spin_btn.clicked.connect(self._toggle_spin)
         h.addWidget(self.spin_btn)

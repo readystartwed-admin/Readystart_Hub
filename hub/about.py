@@ -20,6 +20,7 @@ from app.ui.spectrum import AppTile
 
 from .version import CHANGELOG, VERSION
 from .widgets import pal
+from .dashlang import T
 
 
 class AboutPanel(QWidget):
@@ -51,7 +52,7 @@ class AboutPanel(QWidget):
         name.setStyleSheet(f"color:{k['ink']};background:transparent;")
         col.addWidget(name)
         date = next((d for ver, d, _ in CHANGELOG if ver == VERSION), "")
-        ver = QLabel(f"버전 <b>{VERSION}</b>" + (f"  ·  {date}" if date else ""))
+        ver = QLabel(T("버전 <b>{v}</b>", v=VERSION) + (f"  ·  {date}" if date else ""))
         ver.setStyleSheet(f"color:{k['sub']};background:transparent;font-size:9.5pt;")
         col.addWidget(ver)
         col.addStretch(1)
@@ -67,11 +68,11 @@ class AboutPanel(QWidget):
         rl.setContentsMargins(0, 10, 12, 10)
         rl.setSpacing(12)
         model = getattr(win, "model", None)
-        items = [("홈 · 앱 · 업데이트 관리", VERSION), ("설치 · 업데이트 관리자", VERSION)]
+        items = [(T("홈 · 앱 · 업데이트 관리"), VERSION), (T("설치 · 업데이트 관리자"), VERSION)]
         for p in APPS:
             inst = model.installed.get(p.id) if model else None
-            items.append((p.name, inst["version"] if inst and inst.get("version") else "설치되지 않음"))
-        items += [("계정 · 로그인 (온라인 회원)", VERSION),
+            items.append((p.name, inst["version"] if inst and inst.get("version") else T("설치되지 않음")))
+        items += [(T("계정 · 로그인 (온라인 회원)"), VERSION),
                   ("Python", platform.python_version()),
                   ("Qt for Python (PySide6)", PYSIDE_VERSION),
                   _os_row()]
@@ -90,8 +91,8 @@ class AboutPanel(QWidget):
         v.addWidget(self._line())
         v.addSpacing(14)
 
-        cp = QLabel("© 2026 Readystart. All rights reserved.<br>Readystart Hub 와 Readystart 앱, 그림과 로고의 "
-                    "저작권은 Readystart 에 있습니다.")
+        cp = QLabel("© 2026 Readystart. All rights reserved.<br>" +
+                    T("Readystart Hub 와 Readystart 앱, 그림과 로고의 저작권은 Readystart 에 있습니다."))
         cp.setWordWrap(True)
         cp.setStyleSheet(f"color:{k['ink']};background:transparent;font-size:9pt;")
         v.addWidget(cp)

@@ -17,6 +17,8 @@ from app.ui.spectrum import AppTile, ThinBar
 
 from .catalog import FAQ, INFO
 from .widgets import Link, Spinner, clear, icon_label, pal, text
+from .dashlang import T
+from .dashlang import T, en as is_en
 
 
 class PopPanel(QWidget):
@@ -137,10 +139,11 @@ class SearchPopup(QWidget):
         win, m = self.win, self.win.model
         clear(self.v)
         ql = q.strip().lower()
-        apps = [p for p in APPS if not ql or ql in (p.name + p.desc + p.summary + " ".join(p.credits)).lower()]
-        self.v.addWidget(self._section("앱 및 서비스"))
+        apps = [p for p in APPS if not ql or ql in (p.name + p.desc + p.summary + " ".join(p.credits) + T(p.desc)
+                                                    + " ".join(T(c) for c in p.credits)).lower()]
+        self.v.addWidget(self._section(T("앱 및 서비스")))
         if not apps:
-            self.v.addWidget(self._pad(text(f"'{q}' 와(과) 일치하는 앱이 없습니다.", "p")))
+            self.v.addWidget(self._pad(text(T("'{q}' 와(과) 일치하는 앱이 없습니다.", q=q), "p")))
         for p in apps:
             row = _Row()
             h = QHBoxLayout(row)
@@ -150,41 +153,43 @@ class SearchPopup(QWidget):
             col = QVBoxLayout()
             col.setSpacing(0)
             col.addWidget(text(p.name, "ink"))
-            col.addWidget(text(INFO[p.id].ko if p.id in INFO and INFO[p.id].ko else p.desc, "sub"))
+            i = INFO.get(p.id)
+            col.addWidget(text((i.en if is_en() else i.ko) if i and i.ko else T(p.desc), "sub"))
             h.addLayout(col, 1)
             can_run = bool(m.installed.get(p.id)) and m.can_use(p.id)
-            h.addWidget(text("실행" if can_run else "자세히 알아보기", "small"), 0, Qt.AlignTop)
+            h.addWidget(text(T("실행") if can_run else T("자세히 알아보기"), "small"), 0, Qt.AlignTop)
             row.clicked.connect(lambda pid=p.id, r=can_run: self._go(lambda: win.do(pid, "open" if r else "detail")))
             self.v.addWidget(row)
-        faq = [f for f in FAQ if ql and ql in (f[0] + f[1]).lower()][:3]
+        faq = [f for f in FAQ if ql and ql in (f[0] + f[1] + T(f[0]) + T(f[1])).lower()][:3]
         if faq:
             self.v.addWidget(self._line())
-            self.v.addWidget(self._section("도움말"))
+            self.v.addWidget(self._section(T("도움말")))
             for qq, _ in faq:
                 row = _Row()
                 h = QHBoxLayout(row)
                 h.setContentsMargins(10, 6, 10, 6)
                 h.setSpacing(12)
                 h.addWidget(icon_label("help", 18, k["mut"]))
-                h.addWidget(text(qq, "ink"), 1)
+                h.addWidget(text(T(qq), "ink"), 1)
                 row.clicked.connect(lambda qq=qq: self._go(lambda: win.show_help(qq)))
                 self.v.addWidget(row)
         self.v.addWidget(self._line())
         head = QHBoxLayout()
         head.setContentsMargins(10, 4, 10, 2)
-        head.addWidget(text("Readystart Hub 빠른 작업", "sub"))
+        head.addWidget(text(T("Readystart Hub 빠른 작업"), "sub"))
         head.addStretch(1)
-        more = Link("모든 앱 보기", bold=False, color=k["link"], size=8.5)
+        more = Link(T("모든 앱 보기"), bold=False, color=k["link"], size=8.5)
         more.clicked.connect(lambda: self._go(lambda: win.go("apps")))
         head.addWidget(more)
         self.v.addLayout(head)
         tiles = QHBoxLayout()
         tiles.setContentsMargins(10, 6, 10, 0)
         tiles.setSpacing(10)
-        for ic, label, fn in (("update", "업데이트 확인", win.check_updates),
-                              ("folder", "다운로드 폴더", win.open_downloads),
-                              ("download", "앱 설치", lambda: win.go("apps")),
-                              ("help", "도움말", win.show_help)):
+        # 영어는 칸이 좁아 짧은 이름으로 (Check for updates → Updates, Downloads folder → Downloads)
+        for ic, label, fn in (("update", "Updates" if is_en() else T("업데이트 확인"), win.check_updates),
+                              ("folder", "Downloads" if is_en() else T("다운로드 폴더"), win.open_downloads),
+                              ("download", T("앱 설치"), lambda: win.go("apps")),
+                              ("help", T("도움말"), win.show_help)):
             b = QPushButton(label)
             b.setFocusPolicy(Qt.NoFocus)
             b.setIcon(icons.icon(ic, k["ink"], 22))
@@ -244,7 +249,7 @@ class ActivityPanel(PopPanel):
         self.bars = {}
         m = self.win.model
         head = QHBoxLayout()
-        head.addWidget(text("활동", "h3"))
+        head.addWidget(text(T("활동"), "h3"))
         head.addStretch(1)
         self.body.addLayout(head)
         if m.jobs:
@@ -258,7 +263,7 @@ class ActivityPanel(PopPanel):
                 t = QHBoxLayout()
                 t.addWidget(text(p.name, "h3"), 1)
                 if job.can_cancel():
-                    c = Link("취소", bold=False, size=8.5)
+                    c = Link(T("취소"), bold=False, size=8.5)
                     c.clicked.connect(lambda pid=pid: self.win.do(pid, "cancel"))
                     t.addWidget(c)
                 col.addLayout(t)
@@ -278,14 +283,14 @@ class ActivityPanel(PopPanel):
             e = QHBoxLayout()
             e.setSpacing(10)
             e.addWidget(icon_label("check_circle", 20, k["ok"]))
-            e.addWidget(text("진행 중인 설치나 업데이트가 없습니다.", "p"), 1)
+            e.addWidget(text(T("진행 중인 설치나 업데이트가 없습니다."), "p"), 1)
             self.body.addLayout(e)
         if m.history:
             line = QFrame()
             line.setFixedHeight(1)
             line.setStyleSheet(f"background:{k['line']};border:none;")
             self.body.addWidget(line)
-            self.body.addWidget(text("최근 활동", "sub"))
+            self.body.addWidget(text(T("최근 활동"), "sub"))
             for ts, name, msg, ok in list(reversed(m.history))[:5]:
                 r = QHBoxLayout()
                 r.setSpacing(10)
@@ -299,8 +304,8 @@ class ActivityPanel(PopPanel):
         line.setStyleSheet(f"background:{k['line']};border:none;")
         self.body.addWidget(line)
         f = QHBoxLayout()
-        f.addWidget(text(f"업데이트 {ups}개 사용 가능" if ups else "모든 앱이 최신 상태입니다", "small"), 1)
-        lk = Link("업데이트 관리", bold=False, color=k["link"], size=8.5)
+        f.addWidget(text(T("업데이트 {n}개 사용 가능", n=ups) if ups else T("모든 앱이 최신 상태입니다"), "small"), 1)
+        lk = Link(T("업데이트 관리"), bold=False, color=k["link"], size=8.5)
         lk.clicked.connect(lambda: (self.close(), self.win.go("updates")))
         f.addWidget(lk)
         self.body.addLayout(f)
@@ -348,11 +353,11 @@ class HelpPanel(PopPanel):
         right = QVBoxLayout()
         right.setContentsMargins(18, 22, 18, 22)
         right.setSpacing(4)
-        right.addWidget(text("무엇을 도와 드릴까요?", "h3"))
+        right.addWidget(text(T("무엇을 도와 드릴까요?"), "h3"))
         right.addSpacing(6)
         self.items = {}
         for qq, aa in FAQ:
-            b = QPushButton(qq)
+            b = QPushButton(T(qq))
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             b.setStyleSheet(f"QPushButton{{text-align:left;border:1px solid transparent;border-radius:6px;"
@@ -364,7 +369,7 @@ class HelpPanel(PopPanel):
             self.items[qq] = (b, aa)
         if self.extra:
             right.addSpacing(12)
-            right.addWidget(text("기타 리소스", "h3"))
+            right.addWidget(text(T("기타 리소스"), "h3"))
             for name, fn in self.extra:
                 lk = Link(name, bold=False, color=k["link"], size=9.5)
                 lk.clicked.connect(lambda fn=fn: (self.close(), fn()))
@@ -377,5 +382,5 @@ class HelpPanel(PopPanel):
     def select(self, qq):
         for name, (b, _) in self.items.items():
             b.setChecked(name == qq)
-        self.q.setText(qq)
-        self.a.setText(self.items[qq][1])
+        self.q.setText(T(qq))
+        self.a.setText(T(self.items[qq][1]))

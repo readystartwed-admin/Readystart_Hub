@@ -7,12 +7,14 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from . import style
 from .widgets import pal, pill
+from .dashlang import T
 
 
 class ConfirmCard(QDialog):
     """제목 · 안내 · 항목 목록 · '취소' / 확인 버튼. exec() 가 Accepted 면 확인."""
 
-    def __init__(self, parent, title: str, body: str, items: list[str], ok_text="계속", width=480):
+    def __init__(self, parent, title: str, body: str, items: list[str], ok_text=None, width=480):
+        ok_text = ok_text or T("계속")
         super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setModal(True)
@@ -47,7 +49,7 @@ class ConfirmCard(QDialog):
         row = QHBoxLayout()
         row.setSpacing(12)
         row.addStretch(1)
-        no = pill("취소", "outline", small=False)
+        no = pill(T("취소"), "outline", small=False)
         no.clicked.connect(self.reject)
         ok = pill(ok_text, "outline", small=False)
         ok.clicked.connect(self.accept)
@@ -77,9 +79,9 @@ class ConfirmCard(QDialog):
 
 def confirm_logout(parent, apps: list[str]) -> bool:
     names = ", ".join(apps) if apps else "Nexus, VectorFlow"
-    dlg = ConfirmCard(parent, "로그아웃",
-                      "다시 로그인하기 전까지 다음 항목 또는 기능이 비활성화된다는 점을 참고하십시오.",
-                      [f"설치된 모든 Readystart 앱 ({names})",
-                       "한 번 로그인으로 모든 앱을 쓰는 자동 로그인",
-                       "앱 설치 · 업데이트 및 업데이트 알림"])
+    dlg = ConfirmCard(parent, T("로그아웃"),
+                      T("다시 로그인하기 전까지 다음 항목 또는 기능이 비활성화된다는 점을 참고하십시오."),
+                      [T("설치된 모든 Readystart 앱 ({names})", names=names),
+                       T("한 번 로그인으로 모든 앱을 쓰는 자동 로그인"),
+                       T("앱 설치 · 업데이트 및 업데이트 알림")])
     return dlg.exec() == QDialog.Accepted
