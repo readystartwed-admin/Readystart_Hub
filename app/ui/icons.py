@@ -703,3 +703,13 @@ def _dots9(p, c):           # 9점 격자 (모든 종류)
 
 
 _ICONS.update({"dots9": _dots9})
+
+
+def _eye(p, c):             # 보기 (파일 열어 보기)
+    eye = QPainterPath()
+    eye.moveTo(2.5, 12); eye.quadTo(12, 3, 21.5, 12); eye.quadTo(12, 21, 2.5, 12)
+    p.drawPath(eye)
+    p.drawEllipse(QPointF(12, 12), 3.2, 3.2)
+
+
+_ICONS["eye"] = _eye

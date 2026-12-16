@@ -402,7 +402,8 @@ class HomePage(QWidget):
 
 
 class _FoldHandle(QWidget):
-    """최근 파일 패널 왼쪽의 세로 손잡이. 펼침: '>' (접기) / 접힘: '<' + 세로 글씨 '최근 파일' (펼치기)."""
+    """접힌 최근 파일 패널 자리의 세로 손잡이: '<' + 세로 글씨 '최근 파일' (누르면 펼침).
+    펼친 상태에서는 숨기고, 접기는 패널 머리글의 '>' 버튼이 맡는다."""
 
     clicked = Signal()
 
@@ -488,6 +489,7 @@ class RecentDock(QWidget):
         self.clip.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         h.addWidget(self.clip)
         self.panel = RecentPanel(win)
+        self.panel.fold = lambda: self.set_open(False)   # 패널 머리글의 '>' 버튼으로 접는다
         self.panel.setParent(self.clip)
         self.clip.resizeEvent = lambda e: self._place()
         self.anim = QVariantAnimation(self)
@@ -496,6 +498,7 @@ class RecentDock(QWidget):
         self.anim.valueChanged.connect(self._set_w)
         self.anim.finished.connect(self._done)
         self.handle.set_open(open_)
+        self.handle.setVisible(not open_)    # 손잡이는 접혔을 때만 보인다 (펼치기 전용)
         self._set_w(self.WIDTH if open_ else 0)
         self.panel.setVisible(open_)
 
@@ -515,6 +518,7 @@ class RecentDock(QWidget):
             return
         self.open = on
         self.handle.set_open(on)
+        self.handle.setVisible(not on)
         self.panel.setVisible(True)
         self.anim.stop()
         self.anim.setStartValue(self.clip.width())
@@ -531,6 +535,7 @@ class RecentPanel(Card):
         self.win = win
         self.filter = "모두"
         self.as_list = False
+        self.fold = None                    # RecentDock 이 넣어 주는 접기 함수
         self.setFixedWidth(292)
         self.v = QVBoxLayout(self)
         self.v.setContentsMargins(20, 18, 16, 16)
@@ -542,9 +547,12 @@ class RecentPanel(Card):
         head = QHBoxLayout()
         head.addWidget(text("최근 파일", "h2"))
         head.addStretch(1)
-        add = _icon_btn("plus", "파일 열기")
-        add.clicked.connect(self._open_file)
-        head.addWidget(add)
+        fold = _icon_btn("chevron_r", "최근 파일 접기")
+        fold.clicked.connect(lambda: self.fold and self.fold())
+        head.addWidget(fold)
+        view = _icon_btn("eye", "파일 열어 보기")
+        view.clicked.connect(self._open_file)
+        head.addWidget(view)
         self.v.addLayout(head)
         tools = QHBoxLayout()
         tools.setSpacing(4)
