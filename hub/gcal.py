@@ -4,6 +4,8 @@
   로그인 · 앱 등록이 필요 없고, 구글 캘린더를 바꾸지 않는다 (읽기만).
 - 주소는 비밀번호처럼 다룬다: Windows 계정으로 암호화(DPAPI)해서 이 PC 의 QSettings 'gcal/urls' 에만 저장.
 - 마지막으로 받은 일정은 'gcal/cache' 에 두어, 인터넷이 없을 때도 보인다.
+- 또는 'Google 로그인' (gcal_google.py): 구글 계정으로 허용하면 캘린더 목록이 나오고, 체크한 캘린더만 읽는다.
+  refresh token 은 DPAPI 로 암호화해 'gcal/google', 고른 캘린더는 'gcal/gcals'. 두 방식을 같이 써도 된다.
 - 반복 일정(RRULE: 매일 · 매주(요일) · 매월(날짜 · n째 요일) · 매년, INTERVAL · COUNT · UNTIL · EXDATE)은 오늘 앞뒤로 펼친다.
 """
 from __future__ import annotations
@@ -19,6 +21,7 @@ from dataclasses import asdict, dataclass
 
 from PySide6.QtCore import QObject, QSettings, Signal
 
+from . import gcal_google as gg
 from .dashlang import T
 from .mailbox import _protect, _unprotect
 
@@ -296,15 +299,83 @@ class GCal(QObject):
         except Exception:
             return []
 
+    # Google 로그인 ----------------------------------------------------------
+    def _gacct(self) -> dict:
+        s = self.st.value(KEY + "google", "") or ""
+        if not s:
+            return {}
+        try:
+            return json.loads(_unprotect(s).decode())
+        except Exception:
+            return {}
+
+    def google_email(self) -> str:
+        return self._gacct().get("email", "")
+
+    def google_connected(self) -> bool:
+        return bool(self._gacct().get("refresh_token"))
+
+    def google_expired(self) -> bool:
+        return bool(self._gacct().get("expired"))
+
+    def google_calendars(self) -> list[dict]:
+        """고른 캘린더 [{'id', 'name', 'color'}]."""
+        try:
+            return json.loads(self.st.value(KEY + "gcals", "[]") or "[]")
+        except (ValueError, TypeError):
+            return []
+
+    def google_save(self, tok: dict, email: str = ""):
+        self._access = (tok.get("access_token", ""), tok.get("expires", 0.0))
+        acct = {"refresh_token": tok["refresh_token"], "email": email}
+        self.st.setValue(KEY + "google", _protect(json.dumps(acct).encode()))
+        self.error = ""
+
+    def google_set_calendars(self, cals: list[dict]):
+        keep = [{"id": c["id"], "name": c.get("name", ""), "color": c.get("color", "")} for c in cals]
+        self.st.setValue(KEY + "gcals", json.dumps(keep, ensure_ascii=False))
+
+    def google_token(self) -> str:
+        """쓸 수 있는 access token (필요하면 refresh). 만료 · 취소면 gg.AuthExpired."""
+        tok, exp = getattr(self, "_access", ("", 0.0))
+        if tok and time.time() < exp:
+            return tok
+        acct = self._gacct()
+        if not acct.get("refresh_token"):
+            raise gg.AuthExpired("not signed in")
+        try:
+            tok, exp = gg.refresh(acct["refresh_token"])
+        except gg.AuthExpired:
+            acct["expired"] = True
+            self.st.setValue(KEY + "google", _protect(json.dumps(acct).encode()))
+            raise
+        if acct.pop("expired", None):
+            self.st.setValue(KEY + "google", _protect(json.dumps(acct).encode()))
+        self._access = (tok, exp)
+        return tok
+
+    def google_disconnect(self):
+        acct = self._gacct()
+        if acct.get("refresh_token"):
+            threading.Thread(target=gg.revoke, args=(acct["refresh_token"],), daemon=True).start()
+        for k in ("google", "gcals"):
+            self.st.remove(KEY + k)
+        self._access = ("", 0.0)
+
+    # 공통 ------------------------------------------------------------------
     def connected(self) -> bool:
-        return bool(self.urls())
+        return bool(self.urls()) or self.google_connected()
 
     def save(self, urls: list[str]):
         urls = [clean_url(u) for u in urls if u.strip()]
-        self.st.setValue(KEY + "urls", _protect("\n".join(urls).encode()))
+        if urls:
+            self.st.setValue(KEY + "urls", _protect("\n".join(urls).encode()))
+        else:
+            self.st.remove(KEY + "urls")
         self.error = ""
 
     def disconnect(self):
+        self.google_disconnect()
         for k in ("urls", "cache"):
             self.st.remove(KEY + k)
         self.events, self.error = [], ""
@@ -330,6 +401,7 @@ class GCal(QObject):
             return
         self.busy = True
         urls = self.urls()
+        gcals = self.google_calendars() if self.google_connected() else []
 
         def work():
             evs, err = [], ""
@@ -338,7 +410,26 @@ class GCal(QObject):
                     evs += parse_ics(download(u))
                 except Exception as e:
                     err = T("구글 캘린더를 받지 못했습니다: {e}", e=e)
+            if gcals:
+                today = dt.date.today()
+                lo, hi = today - dt.timedelta(days=BACK), today + dt.timedelta(days=AHEAD)
+                try:
+                    tok = self.google_token()
+                    for c in gcals:
+                        for x in gg.events(tok, c["id"], lo, hi):
+                            x["title"] = x["title"] or T("(제목 없음)")
+                            evs.append(Event(**x))
+                except gg.AuthExpired:
+                    err = T("구글 로그인이 만료되었습니다. '구글 캘린더 연결' 에서 다시 로그인해 주세요.")
+                except Exception as e:
+                    err = T("구글 캘린더를 받지 못했습니다: {e}", e=e)
             if evs or not err:
+                seen, uniq = set(), []          # 같은 캘린더를 두 방식으로 넣었을 때 한 번만
+                for x in evs:
+                    if (x.key, x.title) not in seen:
+                        seen.add((x.key, x.title))
+                        uniq.append(x)
+                evs = uniq
                 evs.sort(key=lambda x: (x.start, x.title))
                 self.events = evs
                 self.st.setValue(KEY + "cache", json.dumps([asdict(x) for x in evs], ensure_ascii=False))

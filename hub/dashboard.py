@@ -603,7 +603,7 @@ class CalendarSection(Section):
             mm = _tool("more", T("더 보기"))
             menu = QMenu(mm)
             menu.addAction(T("구글 캘린더 열기"), lambda: QDesktopServices.openUrl(QUrl(WEB_URL)))
-            menu.addAction(T("캘린더 주소 바꾸기"), self.connect_dialog)
+            menu.addAction(T("연결할 캘린더 바꾸기"), self.connect_dialog)
             menu.addSeparator()
             menu.addAction(T("연결 해제"), gc.disconnect)
             mm.setMenu(menu)
@@ -614,8 +614,8 @@ class CalendarSection(Section):
             e = text(gc.error, "small", wrap=True)
             e.setStyleSheet(f"color:{k['neg']}; font-size:8pt;")
             self.body.addWidget(e)
-        if not gc.connected():
-            c = pill(T("구글 캘린더 연결"), "outline")
+        if not gc.connected() or gc.google_expired():
+            c = pill(T("다시 로그인") if gc.google_expired() else T("구글 캘린더 연결"), "outline")
             c.clicked.connect(self.connect_dialog)
             self.body.addWidget(c, 0, Qt.AlignLeft)
 
@@ -626,34 +626,95 @@ class CalendarSection(Section):
 
 
 class GCalDialog(QDialog):
+    """구글 캘린더 연결: 'Google 로그인' (캘린더 목록에서 체크) + iCal 비공개 주소 (예비 방법)."""
+    _signed = Signal(object, object, str)     # (토큰 dict 또는 None, 캘린더 목록, 오류)
+    _listed = Signal(object, str)             # (캘린더 목록, 오류)
+
     def __init__(self, parent, gc: GCal):
         super().__init__(parent)
-        self.gc = gc
+        import threading
+        from . import gcal_google as gg
+        self.gc, self.gg = gc, gg
+        self._cancel = threading.Event()
+        self._cals: list[dict] | None = None   # 구글에서 받은 캘린더 목록 (아직 안 받았으면 None)
+        self._checks: dict[str, QCheckBox] = {}
+        self._signed.connect(self._on_signed)
+        self._listed.connect(self._on_listed)
         self.setWindowTitle(T("구글 캘린더 연결"))
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(500)
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 18, 20, 16)
         v.setSpacing(10)
         v.addWidget(text(T("구글 캘린더 연결"), "h2"))
-        v.addWidget(text(T("구글 캘린더의 'iCal 형식의 비공개 주소' 를 넣으면 일정이 대시보드 캘린더와 할 일(오늘 · 마감 기한)에 "
-                           "나옵니다. 로그인 없이 읽기만 하며, 주소는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
+        k = pal()
+
+        # Google 로그인 ---------------------------------------------------------
+        self.gbox = QWidget()
+        g = QVBoxLayout(self.gbox)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setSpacing(8)
+        g.addWidget(text(T("구글 계정으로 로그인하고 허용만 하면 캘린더 목록이 나옵니다. 대시보드에 보일 캘린더를 체크하세요. "
+                           "일정은 읽기만 하며, 로그인 정보는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
                          "p", wrap=True))
+        row = QHBoxLayout()
+        self.who = text("", "p")
+        self.login_btn = pill(T("Google 로그인"), "primary")
+        self.login_btn.clicked.connect(self._login)
+        self.logout_btn = pill(T("로그아웃"), "outline")
+        self.logout_btn.clicked.connect(self._logout)
+        row.addWidget(self.who)
+        row.addWidget(self.login_btn)
+        row.addStretch(1)
+        row.addWidget(self.logout_btn)
+        g.addLayout(row)
+        self.cal_area = QScrollArea()
+        self.cal_area.setWidgetResizable(True)
+        self.cal_area.setFrameShape(QFrame.NoFrame)
+        self.cal_area.setMaximumHeight(220)
+        self.cal_area.setStyleSheet("QScrollArea { background:transparent; }")
+        g.addWidget(self.cal_area)
+        self.gmsg = text("", "small", wrap=True)
+        g.addWidget(self.gmsg)
+        v.addWidget(self.gbox)
+        self.gbox.setVisible(gg.available())
+
+        # iCal 주소 (예비) -------------------------------------------------------
+        self.ical_toggle = QToolButton()
+        self.ical_toggle.setCheckable(True)
+        self.ical_toggle.setStyleSheet(f"QToolButton {{ border:none; background:transparent; color:{k['mut']};"
+                                       f" font-size:9pt; padding:4px 0; }}")
+        self.ical_toggle.toggled.connect(self._show_ical)
+        v.addWidget(self.ical_toggle, 0, Qt.AlignLeft)
+        self.ical = QWidget()
+        iv = QVBoxLayout(self.ical)
+        iv.setContentsMargins(0, 0, 0, 0)
+        iv.setSpacing(10)
+        iv.addWidget(text(T("구글 캘린더의 'iCal 형식의 비공개 주소' 를 넣으면 일정이 대시보드 캘린더와 할 일(오늘 · 마감 기한)에 "
+                            "나옵니다. 로그인 없이 읽기만 하며, 주소는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
+                          "p", wrap=True))
         steps = QLabel(T("1. 구글 캘린더 설정을 엽니다 (아래 단추)<br>2. 왼쪽 '내 캘린더의 설정' 에서 캘린더를 고릅니다<br>"
                          "3. '캘린더 통합' 의 <b>iCal 형식의 비공개 주소</b> 를 복사합니다<br>"
                          "4. 아래 칸에 붙여 넣습니다 (캘린더가 여럿이면 한 줄에 하나씩)"))
         steps.setWordWrap(True)
         steps.setStyleSheet("font-size:9pt;")
-        v.addWidget(steps)
+        iv.addWidget(steps)
         op = pill(T("구글 캘린더 설정 열기"), "outline")
         op.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(SETTINGS_URL)))
-        v.addWidget(op, 0, Qt.AlignLeft)
+        iv.addWidget(op, 0, Qt.AlignLeft)
         from PySide6.QtWidgets import QPlainTextEdit
         self.urls = QPlainTextEdit("\n".join(gc.urls()))
         self.urls.setPlaceholderText("https://calendar.google.com/calendar/ical/…/private-…/basic.ics")
         self.urls.setFixedHeight(80)
-        v.addWidget(self.urls)
+        iv.addWidget(self.urls)
+        v.addWidget(self.ical)
+        if not gg.available():                 # 구글 앱 등록 전: 예전처럼 주소 방식만
+            self.ical_toggle.hide()
+        self.ical_toggle.setChecked(bool(gc.urls()) or not gg.available())
+        self._show_ical(self.ical_toggle.isChecked())
+
         self.msg = text("", "small", wrap=True)
         v.addWidget(self.msg)
+        v.addStretch(1)
         btns = QHBoxLayout()
         btns.addStretch(1)
         cancel = pill(T("취소"), "outline")
@@ -663,19 +724,149 @@ class GCalDialog(QDialog):
         btns.addWidget(cancel)
         btns.addWidget(ok)
         v.addLayout(btns)
+        self._google_ui()
+        if gg.available() and gc.google_connected() and not gc.google_expired():
+            self._load_calendars()
 
+    # 화면 ----------------------------------------------------------------------
+    def _show_ical(self, on):
+        self.ical.setVisible(on)
+        self.ical_toggle.setText(("▾ " if on else "▸ ") + T("iCal 주소로 연결 (로그인 없이)"))
+        self.adjustSize()
+
+    def _google_ui(self, busy=False):
+        on = self.gc.google_connected() and not self.gc.google_expired()
+        email = self.gc.google_email()
+        if busy:
+            self.who.setText(T("브라우저에서 구글 계정을 고르고 '허용' 을 눌러 주세요…"))
+        elif on:
+            self.who.setText(T("연결된 계정: {e}", e=email) if email else T("구글 계정에 연결됨"))
+        elif self.gc.google_expired():
+            self.who.setText(T("로그인이 만료되었습니다. 다시 로그인해 주세요."))
+        else:
+            self.who.setText("")
+        self.who.setVisible(bool(self.who.text()))
+        self.login_btn.setText(T("다시 로그인") if self.gc.google_expired() else T("Google 로그인"))
+        self.login_btn.setVisible(not on)
+        self.login_btn.setEnabled(not busy)
+        self.logout_btn.setVisible(on and not busy)
+        self.cal_area.setVisible(on and not busy)
+
+    def _fill_calendars(self):
+        k = pal()
+        w = QWidget()
+        w.setStyleSheet("background:transparent;")
+        lv = QVBoxLayout(w)
+        lv.setContentsMargins(2, 2, 2, 2)
+        lv.setSpacing(4)
+        saved = {c["id"] for c in self.gc.google_calendars()}
+        self._checks = {}
+        for c in self._cals or []:
+            cb = QCheckBox(c["name"])
+            col = c.get("color") or ACCENT
+            cb.setStyleSheet(f"QCheckBox {{ font-size:9.5pt; spacing:8px; }}"
+                             f"QCheckBox::indicator {{ width:15px; height:15px; border-radius:4px;"
+                             f" border:1.5px solid {col}; background:{k['card']}; }}"
+                             f"QCheckBox::indicator:checked {{ background:{col}; border-color:{col}; }}")
+            cb.setChecked(c["id"] in saved if saved else (c.get("selected") or c.get("primary")))
+            self._checks[c["id"]] = cb
+            lv.addWidget(cb)
+        if not self._cals:
+            lv.addWidget(text(T("캘린더가 없습니다."), "sub"))
+        lv.addStretch(1)
+        self.cal_area.setWidget(w)
+        self.adjustSize()
+
+    # 구글 ----------------------------------------------------------------------
+    def _login(self):
+        import threading
+        self._cancel.clear()
+        self.gmsg.setText("")
+        self._google_ui(busy=True)
+
+        def work():
+            try:
+                tok = self.gg.login(self._cancel, open_url=lambda u: QDesktopServices.openUrl(QUrl(u)))
+                cals = self.gg.calendars(tok["access_token"])
+                self._signed.emit(tok, cals, "")
+            except Exception as e:
+                self._signed.emit(None, None, "" if self._cancel.is_set() else str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_signed(self, tok, cals, err):
+        if tok is None:
+            if err:
+                self.gmsg.setText(T("구글 로그인에 실패했습니다: {e}", e=err))
+            self._google_ui()
+            return
+        email = next((c["id"] for c in cals if c.get("primary")), "")
+        self.gc.st.remove("gcal/gcals")         # 새 계정이면 예전 선택은 버린다
+        self.gc.google_save(tok, email)
+        self._cals = cals
+        self._google_ui()
+        self._fill_calendars()
+
+    def _load_calendars(self):
+        import threading
+        self.gmsg.setText(T("캘린더 목록을 불러오는 중…"))
+
+        def work():
+            try:
+                self._listed.emit(self.gg.calendars(self.gc.google_token()), "")
+            except self.gg.AuthExpired:
+                self._listed.emit(None, "expired")
+            except Exception as e:
+                self._listed.emit(None, str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_listed(self, cals, err):
+        if cals is None:
+            if err == "expired":
+                self.gmsg.setText("")
+                self._google_ui()
+            else:                                # 인터넷이 없으면 저장된 선택만 보여 준다
+                self.gmsg.setText(T("캘린더 목록을 불러오지 못했습니다: {e}", e=err))
+                self._cals = [dict(c, selected=True) for c in self.gc.google_calendars()]
+                self._fill_calendars()
+            return
+        self.gmsg.setText("")
+        self._cals = cals
+        self._fill_calendars()
+
+    def _logout(self):
+        self.gc.google_disconnect()
+        self._cals, self._checks = None, {}
+        self.cal_area.takeWidget()
+        self._google_ui()
+
+    def reject(self):
+        self._cancel.set()
+        super().reject()
+
+    # 저장 ----------------------------------------------------------------------
     def _ok(self):
+        google_on = self.gc.google_connected() and not self.gc.google_expired()
+        picked = [c for c in (self._cals or []) if c["id"] in self._checks and self._checks[c["id"]].isChecked()]
         urls = [u.strip() for u in self.urls.toPlainText().splitlines() if u.strip()]
-        if not urls:
-            self.msg.setText(T("캘린더 주소를 넣어 주세요."))
+        if google_on and self._cals is not None and not picked and not urls:
+            self.msg.setText(T("대시보드에 보일 캘린더를 하나 이상 체크해 주세요."))
             return
-        self.msg.setText(T("연결을 확인하는 중…"))
-        QGuiApplication.processEvents()
-        err = self.gc.test(urls)
-        if err:
-            self.msg.setText(err)
+        if not google_on and not urls:
+            self.msg.setText(T("Google 로그인을 하거나 캘린더 주소를 넣어 주세요.") if self.gg.available()
+                             else T("캘린더 주소를 넣어 주세요."))
             return
+        if urls:
+            self.msg.setText(T("연결을 확인하는 중…"))
+            QGuiApplication.processEvents()
+            err = self.gc.test(urls)
+            if err:
+                self.msg.setText(err)
+                return
         self.gc.save(urls)
+        if google_on and self._cals is not None:
+            self.gc.google_set_calendars(picked)
         self.accept()
 
 
