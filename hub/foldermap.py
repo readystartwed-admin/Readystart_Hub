@@ -29,7 +29,7 @@ from app.ui import icons
 from . import folderscan as fs
 from . import docpreview
 from .dashlang import T
-from PySide6.QtGui import QImage, QStaticText  # noqa: E402 (세컨드 브레인 이름표 캐시)
+from PySide6.QtGui import QImage as _QImage, QStaticText  # noqa: E402 (세컨드 브레인 그리기 최적화)
 
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
@@ -624,7 +624,7 @@ class MapCanvas(Canvas):
         # 배경 + 1) 분류 무리의 은은한 빛: 흐릿한 빛이라 1/4 크기로 그려서 늘린다 (큰 원 그라데이션이 가장 느림)
         q = 4
         W, H = self.width(), self.height()
-        img = QImage(max(1, math.ceil(W / q)), max(1, math.ceil(H / q)), QImage.Format_ARGB32_Premultiplied)
+        img = _QImage(max(1, math.ceil(W / q)), max(1, math.ceil(H / q)), _QImage.Format_ARGB32_Premultiplied)
         bp = QPainter(img)
         bp.setRenderHint(QPainter.Antialiasing)
         bp.scale(1 / q, 1 / q)
