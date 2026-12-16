@@ -290,14 +290,11 @@ def _dday(due: str) -> tuple[str, str]:
 
 
 def due_menu(parent, current: str | None, pick) -> QMenu:
-    """마감 기한 고르기: 오늘 · 내일 · 이번 주 금요일 · 다음 주 월요일 · 날짜 고르기 · 기한 없음."""
+    """마감 기한 고르기: 오늘 · 내일 · 날짜 고르기 · 기한 없음."""
     from PySide6.QtWidgets import QCalendarWidget, QWidgetAction
     today = dt.date.today()
-    fri = today + dt.timedelta(days=(4 - today.weekday()) % 7)
-    mon = today + dt.timedelta(days=7 - today.weekday())
     m = QMenu(parent)
-    for label, d in ((T("오늘"), today), (T("내일"), today + dt.timedelta(days=1)),
-                     (T("이번 주 금요일"), fri), (T("다음 주 월요일"), mon)):
+    for label, d in ((T("오늘"), today), (T("내일"), today + dt.timedelta(days=1))):
         m.addAction(f"{label}   ·   {d:%m/%d}", lambda d=d: pick(d.isoformat()))
     m.addSeparator()
     cal = QCalendarWidget()
@@ -361,14 +358,13 @@ class TodoSection(Section):
         row = QHBoxLayout()
         row.setSpacing(4)
         self.input = QLineEdit()
-        self.input.setPlaceholderText(T("할 일을 적고 Enter"))
+        self.input.setPlaceholderText(T("할 일을 입력해 주세요"))
         self.input.setMinimumWidth(10)
         self.input.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.input.setStyleSheet(f"QLineEdit {{ background:{k['card2']}; border:1px solid {k['line']}; border-radius:8px;"
                                  f" padding:6px 10px; color:{k['ink']}; font-size:9pt; }}"
                                  f"QLineEdit:focus {{ border-color:{ACCENT}; }}")
         self.input.returnPressed.connect(self._add)
-        row.addWidget(self.input, 1)
         db = QToolButton()
         db.setCursor(Qt.PointingHandCursor)
         db.setToolTip(T("마감 기한 정하기 (정하지 않으면 오늘 할 일)"))
@@ -382,7 +378,8 @@ class TodoSection(Section):
                          "QToolButton::menu-indicator { image:none; width:0; }")
         db.setMenu(due_menu(db, self.new_due, self._pick_new_due))
         db.setPopupMode(QToolButton.InstantPopup)
-        row.addWidget(db)
+        row.addWidget(db)               # 달력 단추가 먼저, 그다음 입력 칸
+        row.addWidget(self.input, 1)
         self.body.addLayout(row)
         gc = self.page.gcal
         gdone = set(json.loads(self.page.settings.value(GDONE, "[]") or "[]"))
@@ -391,8 +388,8 @@ class TodoSection(Section):
         g_due = [{"gcal": e, "text": e.title, "done": e.key in gdone, "ts": 0, "due": e.day}
                  for e in gc.events if today < e.day <= horizon]
         if not items and not g_today and not g_due:
-            self.body.addWidget(text(T("오늘 할 일을 적어 두세요. 끝내면 체크합니다. 달력 단추로 마감 기한을 정하면 "
-                                       "아래 '마감 기한' 에 D-day 와 함께 모입니다."), "sub", wrap=True))
+            self.body.addWidget(text(T("마감 기한을 고르고 할 일을 적어 주세요. 기한을 고르지 않으면 오늘 할 일이 되고, "
+                                       "고르면 아래 '마감 기한' 에 D-day 와 함께 모입니다."), "sub", wrap=True))
             return
         lst = self.list_area(2, 30)
         key = lambda t: (t.get("done", False), -t.get("ts", 0))

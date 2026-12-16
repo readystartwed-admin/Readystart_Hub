@@ -46,14 +46,14 @@ EN: dict[str, str] = {
     "대시보드": "Dashboard", "좋은 아침입니다": "Good morning", "좋은 오후입니다": "Good afternoon",
     "오늘도 수고하셨습니다": "Good evening",
     # 할 일
-    "할 일": "To-do", "할 일을 적고 Enter": "Type a task and press Enter", "{n}개 남음": "{n} left",
+    "할 일": "To-do", "할 일을 입력해 주세요": "Enter a task", "{n}개 남음": "{n} left",
     "끝낸 일 지우기": "Clear completed",
-    "{n}일 지남": "{n}d overdue", "오늘": "Today", "내일": "Tomorrow", "이번 주 금요일": "This Friday",
-    "다음 주 월요일": "Next Monday", "기한 없음 (오늘 할 일)": "No deadline (today)", "마감 {n}": "{n} due",
+    "{n}일 지남": "{n}d overdue", "오늘": "Today", "내일": "Tomorrow",
+    "기한 없음 (오늘 할 일)": "No deadline (today)", "마감 {n}": "{n} due",
     "마감 기한 정하기 (정하지 않으면 오늘 할 일)": "Set a deadline (none = today's task)",
-    "오늘 할 일을 적어 두세요. 끝내면 체크합니다. 달력 단추로 마감 기한을 정하면 아래 '마감 기한' 에 D-day 와 함께 모입니다.":
-        "Write down today's tasks and tick them off when done. Set a deadline with the calendar button and the task "
-        "is listed under 'Deadlines' with a D-day count.",
+    "마감 기한을 고르고 할 일을 적어 주세요. 기한을 고르지 않으면 오늘 할 일이 되고, 고르면 아래 '마감 기한' 에 D-day 와 함께 모입니다.":
+        "Pick a deadline, then type the task. With no deadline it goes under today; with one it is listed "
+        "under 'Deadlines' with a D-day count.",
     "마감 기한": "Deadlines", "오늘 할 일이 없습니다.": "Nothing for today.", "기한이 있는 일이 없습니다.": "No tasks with a deadline.",
     "마감 {d}": "Due {d}",
     "종일": "All day", "구글 캘린더": "Google Calendar", "구글 캘린더 일정": "Google Calendar event",
