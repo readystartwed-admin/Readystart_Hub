@@ -2911,7 +2911,7 @@ function skinify(root, skip, margin) {
 }
 { const croots = new Set(CHARS.map(C => C.root));
   CHARS.forEach(C => skinify(C.body, new Set(), .6));
-  [DYN, F2D].forEach(G => G.children.slice().forEach(o => { if (!croots.has(o)) skinify(o, croots, 2.5); })); }
+  [DYN, F2D].forEach(G => G.children.slice().forEach(o => { if (!croots.has(o) && !CARS.some(K => K.g === o)) skinify(o, croots, 2.5); })); }   /* 차·버스는 아래 mergeCar가 따로 합침 (같이 하면 정점 색이 사라져 검게 나옴) */
 
 /* =================== 구역 이름표 · 상태 이름표 =================== */
 const LABELS = ZONE_LABELS
