@@ -364,7 +364,7 @@ class Canvas(QWidget):
 
 # 지도 보기 ---------------------------------------------------------------------
 class MapCanvas(Canvas):
-    """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
+    """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (오른쪽 버튼 · 휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
     SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
     SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
 
@@ -381,6 +381,9 @@ class MapCanvas(Canvas):
         except (TypeError, ValueError):
             self.speed = 1.0
         self._rot = None          # 회전 끌기 중: (시작 위치, yaw, pitch)
+        self._rot_btn = Qt.NoButton
+        self._rot_moved = False
+        self._eat_menu = False    # 오른쪽 끌기 직후 메뉴 막기
         self._desc: list[list[int]] = []
         self._radius = 300.0
         self._centers = None
@@ -449,12 +452,15 @@ class MapCanvas(Canvas):
         super().hideEvent(e)
         self._timer.stop()
 
-    # 회전 끌기: 휠 버튼(가운데 버튼) 또는 Shift + 왼쪽 버튼
+    # 회전 끌기: 오른쪽 버튼 · 휠 버튼(가운데 버튼) · Shift + 왼쪽 버튼
     def mousePressEvent(self, e):
-        if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ShiftModifier):
+        if e.button() in (Qt.RightButton, Qt.MiddleButton) or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ShiftModifier):
             self._anim.stop()
             self._rot = (e.position(), self.yaw, self.pitch)
-            self.setCursor(Qt.SizeAllCursor)
+            self._rot_btn = e.button()
+            self._rot_moved = False
+            if e.button() != Qt.RightButton:      # 오른쪽은 실제로 끌 때만 커서를 바꾼다
+                self.setCursor(Qt.SizeAllCursor)
             return
         super().mousePressEvent(e)
 
@@ -462,18 +468,34 @@ class MapCanvas(Canvas):
         if self._rot is not None:
             p0, yaw, pitch = self._rot
             d = e.position() - p0
-            self.yaw = yaw + d.x() * 0.008
-            self.pitch = max(-1.45, min(1.45, pitch + d.y() * 0.008))
-            self.project()
+            if not self._rot_moved and abs(d.x()) + abs(d.y()) > 3:
+                self._rot_moved = True
+                self.setCursor(Qt.SizeAllCursor)
+            if self._rot_moved or self._rot_btn != Qt.RightButton:
+                self.yaw = yaw + d.x() * 0.008
+                self.pitch = max(-1.45, min(1.45, pitch + d.y() * 0.008))
+                self.project()
             return
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e):
         if self._rot is not None:
+            if e.button() != self._rot_btn:     # 끄는 중 다른 버튼을 뗀 것은 무시
+                return
             self._rot = None
+            # 오른쪽 버튼으로 끌어서 돌렸으면 곧이어 오는 오른쪽 메뉴는 띄우지 않는다
+            self._eat_menu = self._rot_btn == Qt.RightButton and self._rot_moved
             self.setCursor(Qt.ArrowCursor)
             return
         super().mouseReleaseEvent(e)
+
+    def contextMenuEvent(self, e):
+        # 오른쪽 끌기 회전 중 · 직후에는 메뉴를 막는다 (Windows 는 버튼을 뗄 때 메뉴 이벤트가 온다)
+        if self._eat_menu or (self._rot is not None and self._rot_btn == Qt.RightButton):
+            self._eat_menu = False
+            e.accept()
+            return
+        super().contextMenuEvent(e)
 
     def hit(self, pos):
         if not self.data:
@@ -1632,7 +1654,7 @@ class FolderGuide(QFrame):
         self.bar_btn.clicked.connect(lambda: self._set_bar(not self.bar_shown))
         h.addWidget(self.bar_btn)
         self.bar_items = []
-        self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  휠 버튼(또는 Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다"),
+        self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  오른쪽 버튼(또는 휠 버튼 · Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다"),
                              checkable=True)
         self.spin_btn.clicked.connect(self._toggle_spin)
         h.addWidget(self.spin_btn)
