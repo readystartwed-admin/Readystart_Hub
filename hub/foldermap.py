@@ -18,7 +18,7 @@ import threading
 import time
 
 from PySide6.QtCore import QEasingCurve, QEvent, QLineF, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF, QRadialGradient, QTextOption)
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTextBrowser,
@@ -1391,6 +1391,95 @@ class PathEdit(QPlainTextEdit):
             self.set_path(self.orig, not self.isReadOnly())       # Enter 없이 나가면 원래 경로로
 
 
+class ZoomImage(QScrollArea):
+    """미리보기 그림 (그림 파일 · PDF 쪽 · 문서 첫 쪽): 판 너비에 맞춘 것이 100%, 확대하면 끌어서 · 휠로 움직인다.
+    Ctrl+휠은 zoom_wheel 로 알린다 (글 미리보기와 같은 배율을 쓰도록 Preview 가 정한다)."""
+    zoom_wheel = Signal(int)
+    reset = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWidgetResizable(False)
+        self.setAlignment(Qt.AlignCenter)
+        self.setFrameShape(QFrame.NoFrame)
+        self.lbl = QLabel()
+        self.lbl.setAlignment(Qt.AlignCenter)
+        self.lbl.setStyleSheet("background:transparent; border:none;")
+        self.setWidget(self.lbl)
+        self.img: QImage | None = None
+        self.zoom = 1.0
+        self._drag = None
+        self.viewport().installEventFilter(self)
+        self.viewport().setCursor(Qt.OpenHandCursor)
+
+    def set_image(self, img: QImage | None, zoom: float = 1.0):
+        self.img = img
+        self.zoom = zoom
+        self.horizontalScrollBar().setValue(0)
+        self.verticalScrollBar().setValue(0)
+        self._render()
+
+    def set_zoom(self, zoom: float):
+        if self.img is None:
+            self.zoom = zoom
+            return
+        hs, vs = self.horizontalScrollBar(), self.verticalScrollBar()
+        fx = (hs.value() + self.viewport().width() / 2) / max(1, self.lbl.width())
+        fy = (vs.value() + self.viewport().height() / 2) / max(1, self.lbl.height())
+        self.zoom = zoom
+        self._render()
+        hs.setValue(int(fx * self.lbl.width() - self.viewport().width() / 2))       # 가운데를 그대로 두고 확대
+        vs.setValue(int(fy * self.lbl.height() - self.viewport().height() / 2))
+
+    def _render(self):
+        if self.img is None or self.img.isNull():
+            self.lbl.clear()
+            self.lbl.resize(10, 10)
+            return
+        vw, vh = max(50, self.viewport().width() - 4), max(50, self.viewport().height() - 4)
+        iw, ih = self.img.width(), self.img.height()
+        fit = min(vw / iw, vh / ih) if iw >= ih else vw / iw      # 가로 그림은 판 안에 다, 세로(문서 쪽)는 너비에 맞춤
+        sc = fit * self.zoom
+        dpr = self.devicePixelRatioF()
+        w, h = max(1, round(iw * sc)), max(1, round(ih * sc))
+        pm = QPixmap.fromImage(self.img.scaled(QSize(round(w * dpr), round(h * dpr)), Qt.KeepAspectRatio,
+                                               Qt.SmoothTransformation))
+        pm.setDevicePixelRatio(dpr)
+        self.lbl.setPixmap(pm)
+        self.lbl.resize(max(w, vw), max(h, vh))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._render()
+
+    def eventFilter(self, obj, e):
+        t = e.type()
+        if t == QEvent.Wheel and e.modifiers() & Qt.ControlModifier:
+            self.zoom_wheel.emit(1 if e.angleDelta().y() > 0 else -1)
+            return True
+        if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton:
+            self._drag = (e.position(), self.horizontalScrollBar().value(), self.verticalScrollBar().value())
+            self.viewport().setCursor(Qt.ClosedHandCursor)
+            return True
+        if t == QEvent.MouseMove and self._drag is not None:
+            p0, hx, vy = self._drag
+            d = e.position() - p0
+            self.horizontalScrollBar().setValue(int(hx - d.x()))
+            self.verticalScrollBar().setValue(int(vy - d.y()))
+            return True
+        if t == QEvent.MouseButtonRelease and self._drag is not None:
+            self._drag = None
+            self.viewport().setCursor(Qt.OpenHandCursor)
+            return True
+        if t == QEvent.MouseButtonDblClick:
+            self.reset.emit()
+            return True
+        return super().eventFilter(obj, e)
+
+
+ZOOMS = (0.5, 0.67, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0)
+
+
 class Preview(QFrame):
     """오른쪽 미리보기: 분류 · 종류 / 이름 / 경로 / 수정 · 크기 / 열기 · 폴더 · 경로 복사 / 내용 / 들어 있는 항목."""
     picked = Signal(int)
@@ -1457,14 +1546,21 @@ class Preview(QFrame):
         self.b_open.clicked.connect(lambda: self.node and self.opener(self.node.path))
         self.b_reveal.clicked.connect(lambda: self.node and reveal(self.node.path))
         self.b_copy.clicked.connect(self._copy)
-        self.image = QLabel()                       # 그림 · 문서 첫 쪽 (글보다 위)
-        self.image.setAlignment(Qt.AlignCenter)
+        v.addWidget(self._viewbar())                # 이전 · 다음 쪽 / 축소 · 배율 · 확대 · 맞춤
+        self.image = ZoomImage()                    # 그림 · 문서 쪽 (글보다 위)
         self.image.setMinimumHeight(120)
-        self.image.setStyleSheet(f"background:{C['bg2']}; border:1px solid {C['line']}; border-radius:10px;")
+        self.image.setStyleSheet(f"QScrollArea {{ background:{C['bg2']}; border:1px solid {C['line']}; border-radius:10px; }}"
+                                 f"QScrollArea > QWidget > QWidget {{ background:{C['bg2']}; }}")
+        self.image.zoom_wheel.connect(self._wheel_zoom)
+        self.image.reset.connect(lambda: self._set_zoom(1.0))
         v.addWidget(self.image, 4)
         self.body = QTextBrowser()
         self.body.setOpenLinks(False)
+        self.body.viewport().installEventFilter(self)
         v.addWidget(self.body, 3)
+        self.zoom = 1.0
+        self.page = 0
+        self._content = None                        # 글 미리보기 다시 그리기용: ("html", html, 그림들) · ("text", 글, md)
         self.list_t = QLabel()
         self.list_t.setStyleSheet(f"color:{C['sub']}; font-size:8pt; font-weight:bold;")
         v.addWidget(self.list_t)
@@ -1537,6 +1633,9 @@ class Preview(QFrame):
         self.body.hide()
         self.image.hide()
         self.image.setMinimumHeight(120)
+        self.vbar.hide()
+        self._content = None
+        self.zoom, self.page = 1.0, 0
         # 내용 미리보기
         if is_root:
             self._show_text(fs.guide_markdown(d, depth=1), md=True)
@@ -1648,12 +1747,124 @@ class Preview(QFrame):
 
     def _show_text(self, txt, md=False):
         self.body.show()
-        if md:
-            self.body.setMarkdown(txt)
+        self._content = ("text", txt, md)
+        self._render_body()
+        self.body.verticalScrollBar().setValue(0)
+
+    # 보기 막대: 쪽 넘기기 · 확대 / 축소 -------------------------------------------------
+    def _viewbar(self):
+        self.vbar = QWidget()
+        h = QHBoxLayout(self.vbar)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(2)
+        self.b_prev = _btn("", T("이전 쪽 (Ctrl+PgUp)"), "chevron_l")
+        self.b_next = _btn("", T("다음 쪽 (Ctrl+PgDn)"), "chevron_r")
+        self.page_l = QLabel()
+        self.page_l.setStyleSheet(f"color:{C['sub']}; font-size:8.5pt;")
+        self.page_l.setAlignment(Qt.AlignCenter)
+        self.page_l.setMinimumWidth(56)
+        self.b_prev.clicked.connect(lambda: self._go_page(self.page - 1))
+        self.b_next.clicked.connect(lambda: self._go_page(self.page + 1))
+        for w in (self.b_prev, self.page_l, self.b_next):
+            h.addWidget(w)
+        h.addStretch(1)
+        self.b_zout = _btn("−", T("축소 (Ctrl+휠 아래 · Ctrl+−)"))
+        self.b_zin = _btn("+", T("확대 (Ctrl+휠 위 · Ctrl++)"))
+        for b in (self.b_zout, self.b_zin):
+            b.setStyleSheet(b.styleSheet() + "QToolButton { font-size:11pt; padding:0 8px; }")
+        self.zoom_l = QToolButton()
+        self.zoom_l.setToolTip(T("눌러서 맞춤 (100%)"))
+        self.zoom_l.setCursor(Qt.PointingHandCursor)
+        self.zoom_l.setStyleSheet(f"QToolButton {{ background:transparent; color:{C['sub']}; border:none; font-size:8.5pt;"
+                                  f" min-width:40px; }} QToolButton:hover {{ color:{C['ink']}; }}")
+        self.b_fit = _btn(T("맞춤"), T("판 너비에 맞춤 (Ctrl+0)"))
+        self.b_zout.clicked.connect(lambda: self._step_zoom(-1))
+        self.b_zin.clicked.connect(lambda: self._step_zoom(1))
+        self.zoom_l.clicked.connect(lambda: self._set_zoom(1.0))
+        self.b_fit.clicked.connect(lambda: self._set_zoom(1.0))
+        for w in (self.b_zout, self.zoom_l, self.b_zin, self.b_fit):
+            h.addWidget(w)
+        from PySide6.QtGui import QKeySequence, QShortcut
+        for keys, fn in ((("Ctrl++", "Ctrl+="), lambda: self._step_zoom(1)), (("Ctrl+-",), lambda: self._step_zoom(-1)),
+                         (("Ctrl+0",), lambda: self._set_zoom(1.0)), (("Ctrl+PgUp",), lambda: self._go_page(self.page - 1)),
+                         (("Ctrl+PgDown",), lambda: self._go_page(self.page + 1))):
+            for k in keys:
+                sc = QShortcut(QKeySequence(k), self)
+                sc.setContext(Qt.WidgetWithChildrenShortcut)
+                sc.activated.connect(fn)
+        self.vbar.hide()
+        return self.vbar
+
+    def _update_vbar(self, pages: int = 0, unit: str = ""):
+        multi = pages > 1
+        for w in (self.b_prev, self.page_l, self.b_next):
+            w.setVisible(multi)
+        if multi:
+            self.page_l.setText(f"{self.page + 1} / {pages}")
+            self.page_l.setToolTip(T("전체 {n}{u}", n=pages, u=unit))
+            self.b_prev.setEnabled(self.page > 0)
+            self.b_next.setEnabled(self.page < pages - 1)
+        self.zoom_l.setText(f"{round(self.zoom * 100)}%")
+        self.vbar.show()
+
+    def _step_zoom(self, d: int):
+        if not self.vbar.isVisible():
+            return
+        i = min(range(len(ZOOMS)), key=lambda k: abs(ZOOMS[k] - self.zoom))
+        self._set_zoom(ZOOMS[max(0, min(len(ZOOMS) - 1, i + d))])
+
+    def _wheel_zoom(self, d: int):
+        self._step_zoom(d)
+
+    def _set_zoom(self, z: float):
+        if not self.vbar.isVisible() or abs(z - self.zoom) < 1e-6:
+            return
+        self.zoom = z
+        self.zoom_l.setText(f"{round(z * 100)}%")
+        if self.image.isVisible():
+            self.image.set_zoom(z)
+        if self.body.isVisible() and self._content is not None:
+            sb = self.body.verticalScrollBar()
+            frac = sb.value() / max(1, sb.maximum())
+            self._render_body()
+            sb.setValue(int(frac * sb.maximum()))
+
+    def _go_page(self, p: int):
+        n = getattr(self, "_doc_node", None)
+        if n is None or not self.b_next.isVisible():
+            return
+        pages = getattr(self, "_pages", 0)
+        if not 0 <= p < pages or p == self.page:
+            return
+        self.page = p
+        self._show_doc(n)
+
+    def eventFilter(self, obj, e):
+        if obj is self.body.viewport() and e.type() == QEvent.Wheel and e.modifiers() & Qt.ControlModifier:
+            if self.vbar.isVisible():
+                self._step_zoom(1 if e.angleDelta().y() > 0 else -1)
+            return True                              # QTextBrowser 기본 Ctrl+휠 글꼴 바꾸기는 쓰지 않음
+        return super().eventFilter(obj, e)
+
+    def _render_body(self):
+        """저장해 둔 글 미리보기를 지금 배율로 다시 그린다."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QTextDocument
+        kind, a, b = self._content
+        doc = self.body.document()
+        if kind == "html":
+            for name, img in b.items():
+                doc.addResource(QTextDocument.ImageResource, QUrl(name), img)
+            self.body.setHtml(a)
+            for name, img in b.items():        # setHtml 이 비우는 판도 있어 다시 넣는다
+                doc.addResource(QTextDocument.ImageResource, QUrl(name), img)
+        elif b:
+            self.body.setMarkdown(a)
             self._tame_headings()
         else:
-            self.body.setPlainText(txt)
-        self.body.verticalScrollBar().setValue(0)
+            self.body.setPlainText(a)
+        if abs(self.zoom - 1.0) > 1e-6:
+            _scale_doc(doc, self.zoom, self.body.font().pointSizeF())
 
     def _tame_headings(self):
         """마크다운 제목이 좁은 판에서 너무 크지 않게."""
@@ -1673,42 +1884,100 @@ class Preview(QFrame):
 
     def _show_file(self, n: fs.Node):
         ext = n.ext
-        if ext in fs.IMAGE_EXTS and n.size < 30_000_000:
-            pm = QPixmap(n.path)
-            if not pm.isNull():
-                self.image.setPixmap(pm.scaled(QSize(296, 220), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        if ext in fs.IMAGE_EXTS and n.size < 60_000_000:
+            from PySide6.QtGui import QImageReader
+            r = QImageReader(n.path)
+            r.setAutoTransform(True)
+            sz = r.size()
+            if sz.isValid() and max(sz.width(), sz.height()) > 4000:     # 아주 큰 그림은 줄여서 읽는다
+                k = 4000 / max(sz.width(), sz.height())
+                r.setScaledSize(QSize(int(sz.width() * k), int(sz.height() * k)))
+            img = r.read()
+            if not img.isNull():
+                self.image.setMinimumHeight(260)
                 self.image.show()
+                self.image.set_image(img, self.zoom)
+                self._update_vbar()
                 return
         if ext in docpreview.DOC_EXTS and n.size < 200_000_000:
-            pv = docpreview.preview(n.path, ext, n.mtime)
-            if pv is not None:
-                if pv.image is not None:
-                    pm = QPixmap.fromImage(pv.image)
-                    self.image.setMinimumHeight(250)
-                    self.image.setPixmap(pm.scaled(QSize(max(200, self.width() - 44), 240), Qt.KeepAspectRatio,
-                                                   Qt.SmoothTransformation))
-                    self.image.show()
-                if pv.html:
-                    self.body.show()
-                    head = ""
-                    if pv.pages > 1:
-                        unit = T("슬라이드") if ext == ".pptx" else (T("시트") if ext in (".xlsx", ".xlsm") else T("쪽"))
-                        head = (f"<p style='color:{C['sub']};font-size:8pt;margin:0 0 6px 0'>"
-                                + T("전체 {n}{u}", n=pv.pages, u=unit) + "</p>")
-                    self.body.setHtml(f"<div style='font-size:8.8pt'>{head}{pv.html}</div>")
-                    self.body.verticalScrollBar().setValue(0)
+            if self._show_doc(n):
                 return
         if ext in fs.TEXT_EXTS:
             try:
                 with open(n.path, "r", encoding="utf-8", errors="replace") as f:
                     txt = f.read(30000)
                 self._show_text(txt, md=ext == ".md")
+                self._update_vbar()
                 return
             except OSError:
                 pass
         self.body.show()
         self.body.setHtml(f"<div style='color:{C['sub']};padding:18px 6px;text-align:center'>"
                           + T("이 형식({t})은 미리보기가 없습니다.<br>두 번 누르거나 <b>열기</b>로 여세요.", t=n.type_name()) + "</div>")
+
+    def _show_doc(self, n: fs.Node) -> bool:
+        """문서 한 쪽(self.page)을 보여 준다. 못 만들면 False."""
+        ext = n.ext
+        pv = docpreview.preview(n.path, ext, n.mtime, self.page)
+        if pv is None:
+            return False
+        self.page = pv.page
+        self._pages = pv.pages
+        self._doc_node = n
+        if pv.image is not None:
+            self.image.setMinimumHeight(250)
+            self.image.show()
+            self.image.set_image(pv.image, self.zoom)
+        else:
+            self.image.hide()
+            self.image.set_image(None)
+        if pv.html:
+            self.body.show()
+            self._content = ("html", f"<div style='font-size:8.8pt'>{pv.html}</div>", pv.images)
+            self._render_body()
+            self.body.verticalScrollBar().setValue(0)
+        else:
+            self.body.hide()
+            self._content = None
+        unit = T("슬라이드") if ext == ".pptx" else (T("시트") if ext in (".xlsx", ".xlsm") else T("쪽"))
+        self._update_vbar(pv.pages, unit)
+        return True
+
+
+def _scale_doc(doc, z: float, base_pt: float):
+    """글 미리보기 확대 · 축소: 글자 크기와 그림 크기에 배율을 곱한다."""
+    from PySide6.QtGui import QTextCharFormat, QTextCursor
+    f = doc.defaultFont()
+    f.setPointSizeF(max(4.0, (base_pt if base_pt > 0 else 9.0) * z))
+    doc.setDefaultFont(f)
+    frags = []
+    b = doc.begin()
+    while b.isValid():
+        it = b.begin()
+        while not it.atEnd():
+            fr = it.fragment()
+            if fr.isValid():
+                frags.append((fr.position(), fr.length(), fr.charFormat()))
+            it += 1
+        b = b.next()
+    cur = QTextCursor(doc)
+    cur.beginEditBlock()
+    for pos, ln, fmt in frags:
+        cur.setPosition(pos)
+        cur.setPosition(pos + ln, QTextCursor.KeepAnchor)
+        if fmt.isImageFormat():
+            im = fmt.toImageFormat()
+            if im.width() > 0:
+                im.setWidth(im.width() * z)
+            if im.height() > 0:
+                im.setHeight(im.height() * z)
+            cur.setCharFormat(im)
+        else:
+            ps = fmt.fontPointSize()
+            nf = QTextCharFormat()
+            nf.setFontPointSize(max(4.0, (ps if ps > 0 else (base_pt if base_pt > 0 else 9.0)) * z))
+            cur.mergeCharFormat(nf)
+    cur.endEditBlock()
 
 
 # 길잡이 전체 ------------------------------------------------------------------
