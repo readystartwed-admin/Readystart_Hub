@@ -164,7 +164,7 @@ class HubWindow(QMainWindow):
             self.members_btn = self.rail.add("people", "회원", bottom=True)
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
         # 업데이트 바로 아래. 버튼 번호(RAIL)가 바뀌지 않게 맨 나중에 추가한다 (위쪽 버튼은 추가한 순서대로 쌓임).
-        self.office_btn = self.rail.add("building", "READY START")
+        self.office_btn = self.rail.add("building", "레디\n스타트")   # 두 줄로 써서 좁은 메뉴에서도 글자가 다 보이게
         # 대시보드: 버튼 번호가 바뀌지 않게 맨 나중에 추가하고, 보이는 자리만 '앱' 바로 아래로 옮긴다
         self.dash_btn = self.rail.add("dashboard", "대시보드")
         self.rail.lay.removeWidget(self.dash_btn)
