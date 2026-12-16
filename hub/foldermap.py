@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QEasingCurve, QLineF, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QLineF, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF, QRadialGradient)
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
@@ -92,8 +92,14 @@ def ago(t: float) -> str:
 
 
 def reveal(path: str):
-    """파일 탐색기에서 그 파일을 선택한 채로 연다."""
+    """파일 탐색기에서 보기: 폴더는 그 폴더 안을 열고, 파일은 들어 있는 폴더를 그 파일을 고른 채로 연다."""
     try:
+        if os.path.isdir(path):
+            if sys.platform.startswith("win"):
+                os.startfile(os.path.normpath(path))
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
+            return
         if sys.platform.startswith("win"):
             subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
         elif sys.platform == "darwin":
@@ -948,7 +954,7 @@ class ListView(QTreeWidget):
             return
         it.setData(1, Qt.UserRole, True)
         n = self.data.nodes[it.data(0, Qt.UserRole)]
-        kids = sorted((self.data.nodes[c] for c in n.children), key=lambda m: (m.kind == "file", m.name.lower()))
+        kids = sorted((self.data.nodes[c] for c in n.children), key=lambda m: (m.kind == "file", fs.nat_key(m.name)))
         for m in kids:
             it.addChild(self._item(m))
 
@@ -1069,7 +1075,7 @@ class Legend(QFrame):
             w = self.rows.takeAt(0).widget()
             if w:
                 w.deleteLater()
-        for ci, c in sorted(enumerate(d.cats), key=lambda t: -t[1].count):
+        for ci, c in sorted(enumerate(d.cats), key=lambda t: fs.nat_key(t[1].name)):
             b = QPushButton()
             b.setCursor(Qt.PointingHandCursor)
             b.setToolTip(T("누르면 잠시 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동\n늘 빼려면 '설정'(분류 설정)에서 끄세요"))
@@ -1102,7 +1108,9 @@ class Legend(QFrame):
 class Preview(QFrame):
     """오른쪽 미리보기: 분류 · 종류 / 이름 / 경로 / 수정 · 크기 / 열기 · 폴더 · 경로 복사 / 내용 / 들어 있는 항목."""
     picked = Signal(int)
+    picked_path = Signal(str)          # 지도에 없는(깊거나 생략된) 항목
     closed = Signal()
+    back = Signal()
 
     def __init__(self, opener, parent=None):
         super().__init__(parent)
@@ -1125,6 +1133,11 @@ class Preview(QFrame):
         v.setContentsMargins(16, 14, 14, 14)
         v.setSpacing(8)
         top = QHBoxLayout()
+        top.setSpacing(6)
+        self.back_btn = _btn("←", T("이전으로 (Backspace · Alt+← · 마우스 뒤로 단추)"))
+        self.back_btn.setStyleSheet(self.back_btn.styleSheet() + "QToolButton { font-size:11pt; padding:0 7px; }")
+        self.back_btn.clicked.connect(self.back.emit)
+        top.addWidget(self.back_btn)
         self.badge = QLabel()
         top.addWidget(self.badge)
         top.addStretch(1)
@@ -1175,10 +1188,44 @@ class Preview(QFrame):
         self.list.setIconSize(QSize(12, 12))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideMiddle)
-        self.list.itemClicked.connect(lambda it: self.picked.emit(it.data(Qt.UserRole)))
+        self.list.itemClicked.connect(self._list_clicked)
+        self.list.itemDoubleClicked.connect(self._list_double)
         v.addWidget(self.list, 2)
         self.node = None
         self.data = None
+
+    def _list_clicked(self, it):
+        v = it.data(Qt.UserRole)
+        if isinstance(v, int):
+            self.picked.emit(v)
+        elif isinstance(v, str):
+            self.picked_path.emit(v)                # 지도에 없는 항목: 미리보기만 (두 번 누르면 열기)
+
+    def _list_double(self, it):
+        v = it.data(Qt.UserRole)
+        path = self.data.nodes[v].path if isinstance(v, int) and self.data is not None else v
+        if isinstance(path, str) and path:
+            self.opener(path)
+
+    def show_path(self, d: fs.FolderData, path: str):
+        """지도에 없는 폴더 · 파일을 미리보기 (디스크에서 바로 읽음)."""
+        by_path = self._by_path(d)
+        cat, up = -1, os.path.dirname(path)
+        while up and up != os.path.dirname(up):
+            nid = by_path.get(fs.norm(up))
+            if nid is not None:
+                cat = d.nodes[nid].cat
+                break
+            up = os.path.dirname(up)
+        try:
+            st = os.stat(path)
+            size, mt = st.st_size, st.st_mtime
+        except OSError:
+            size, mt = 0, 0.0
+        isdir = os.path.isdir(path)
+        v = fs.Node(-1, os.path.basename(path.rstrip("\\/")) or path, path, "dir" if isdir else "file", None, cat, 0,
+                    0 if isdir else size, mt)
+        self.show_node(d, v)
 
     def _copy(self):
         if self.node:
@@ -1209,23 +1256,69 @@ class Preview(QFrame):
         # 내용 미리보기
         if is_root:
             self._show_text(fs.guide_markdown(d, depth=1), md=True)
-        elif n.is_dir:
+        elif n.is_dir and n.id >= 0:
             g = d.guide_file(n)
             if g:
                 self._show_file(g)
         else:
             self._show_file(n)
-        # 들어 있는 항목 / 같은 폴더
+        # 들어 있는 항목 / 같은 폴더 — 폴더는 디스크에서 바로 읽어 실제 폴더와 똑같이 보여 준다
+        #   (세컨드 브레인은 파일이 많으면 일부만 읽으므로, 지도에 없는 항목은 흐리게 · 누르면 바로 열기)
         self.list.clear()
+        loose = n.kind == "cat" and fs.norm(n.path) in {fs.norm(r) for r in d.roots}   # '낱개 파일' 분류
+        live_dir = None
+        if n.id < 0:                                # 지도에 없는 항목
+            live_dir = n.path if n.is_dir else os.path.dirname(n.path)
+        elif not is_root and not loose:
+            live_dir = n.path if n.is_dir else (d.nodes[n.parent].path if n.parent is not None
+                                                and d.nodes[n.parent].kind not in ("root",) else None)
+            if live_dir is not None and n.parent is not None and not n.is_dir:
+                par = d.nodes[n.parent]
+                if par.kind == "cat" and fs.norm(par.path) in {fs.norm(r) for r in d.roots}:
+                    live_dir = None
+        live = self._live(d, live_dir) if live_dir else None
+        if live is not None:
+            rows = [x for x in live if not (not n.is_dir and fs.norm(x[3]) == fs.norm(n.path))]
+            missing = sum(1 for x in rows if x[1] is None)
+            if n.is_dir:
+                self.list_t.setText(T("들어 있는 항목 {n}", n=len(rows)))
+                if n.id < 0:
+                    self.meta.setText(T("수정  {ago}     ·     파일 {f}개 · 폴더 {d}개 · {size}", ago=ago(n.mtime),
+                                        f=sum(1 for x in rows if not x[2]), d=sum(1 for x in rows if x[2]), size="—"))
+                else:                               # 폴더 수는 실제 폴더 기준 (깊은 곳은 지도에 없을 수 있음)
+                    self.meta.setText(T("수정  {ago}     ·     파일 {f}개 · 폴더 {d}개 · {size}", ago=ago(n.mtime),
+                                        f=f"{n.files:,}", d=sum(1 for x in rows if x[2]), size=human_size(n.size)))
+            else:
+                self.list_t.setText(T("같은 폴더") + f"  ·  {os.path.basename(live_dir.rstrip(chr(92) + '/'))}  ({len(rows)})")
+            if missing:
+                self.list_t.setText(self.list_t.text() + "  ·  " + T("지도에 없는 항목 {n}", n=missing))
+            for name, nid, is_dir, path, mt in rows[:300]:
+                if nid is not None:
+                    m = d.nodes[nid]
+                    icon = _dot_icon(tone(d.cats[m.cat].color) if m.cat >= 0 else C["acc"], m.is_dir)
+                else:
+                    icon = _dot_icon(C["mut"], is_dir)
+                it = QListWidgetItem(icon, name + ("/" if is_dir else ""))
+                it.setData(Qt.UserRole, nid if nid is not None else path)
+                tip = f"{name}\n{ago(mt)}"
+                if nid is None:
+                    it.setForeground(QColor(C["sub"]))
+                    tip += "\n" + T("지도에 없는 항목 (너무 깊거나 파일이 많음) · 두 번 누르면 엽니다")
+                it.setToolTip(tip)
+                self.list.addItem(it)
+            self.list_t.setVisible(bool(rows))
+            self.list.setVisible(bool(rows))
+            return
         if is_root:
-            ids = [c.node for c in sorted(d.cats, key=lambda c: -c.count)]
+            ids = [c.node for c in sorted(d.cats, key=lambda c: fs.nat_key(c.name))]
             self.list_t.setText(T("분류 {n}", n=len(ids)))
         elif n.is_dir:
-            ids = sorted(n.children, key=lambda i: (d.nodes[i].kind == "file", -d.nodes[i].mtime))
+            ids = sorted(n.children, key=lambda i: (d.nodes[i].kind == "file", fs.nat_key(d.nodes[i].name)))
             self.list_t.setText(T("들어 있는 항목 {n}", n=len(ids)))
         else:
             par = d.nodes[n.parent]
-            ids = [i for i in sorted(par.children, key=lambda i: -d.nodes[i].mtime) if i != n.id]
+            ids = [i for i in sorted(par.children, key=lambda i: (d.nodes[i].kind == "file", fs.nat_key(d.nodes[i].name)))
+                   if i != n.id]
             self.list_t.setText(T("같은 폴더") + f"  ·  {par.name}  ({len(ids)})")
         for i in ids[:200]:
             m = d.nodes[i]
@@ -1236,6 +1329,36 @@ class Preview(QFrame):
             self.list.addItem(it)
         self.list_t.setVisible(bool(ids))
         self.list.setVisible(bool(ids))
+
+    @staticmethod
+    def _by_path(d: fs.FolderData) -> dict:
+        by_path = getattr(d, "_by_path", None)
+        if by_path is None:
+            by_path = {fs.norm(m.path): m.id for m in d.nodes if m.kind in ("dir", "file")}
+            d._by_path = by_path
+        return by_path
+
+    @staticmethod
+    def _live(d: fs.FolderData, path: str):
+        """폴더 안 항목을 디스크에서 읽는다: [(이름, 노드 id | None, 폴더인가, 경로, 수정 시각)] (폴더 먼저, 사람 순서)."""
+        try:
+            with os.scandir(path) as it:
+                es = [e for e in it if not fs._hidden(e)]
+        except OSError:
+            return None
+        by_path = Preview._by_path(d)
+        out = []
+        for e in es:
+            try:
+                is_dir = e.is_dir(follow_symlinks=False)
+                if is_dir and e.name.lower() in fs.SKIP:
+                    continue
+                mt = e.stat(follow_symlinks=False).st_mtime
+            except OSError:
+                continue
+            out.append((e.name, by_path.get(fs.norm(e.path)), is_dir, e.path, mt))
+        out.sort(key=lambda x: (not x[2], fs.nat_key(x[0])))
+        return out
 
     def _show_text(self, txt, md=False):
         self.body.show()
@@ -1343,6 +1466,14 @@ class FolderGuide(QFrame):
         self.preview = Preview(self.opener, self)
         self.preview.picked.connect(self.pick)
         self.preview.closed.connect(self.close_preview)
+        self.preview.back.connect(self.go_back)
+        self.preview.picked_path.connect(self.pick_path)
+        self.hist: list[int] = []            # 이전에 본 노드 (뒤로)
+        self.fwd: list[int] = []             # 뒤로 간 뒤 앞으로
+        self.cur: int | str | None = None
+        for w in (self, self.map, self.tree, self.list.viewport(), self.preview, self.preview.list.viewport(),
+                  self.preview.body.viewport(), self.preview.image):
+            w.installEventFilter(self)       # 마우스 뒤로 · 앞으로 단추
         self.preview.hide()
         self.zoombar = self._zoombar()
         self.results = QListWidget(self)
@@ -1584,10 +1715,15 @@ class FolderGuide(QFrame):
             self.tree.reveal(self.preview.node.id)
         self.place_overlays()
 
-    def pick(self, nid):
+    def pick(self, nid, record=True):
         if self.data is None or nid is None:
             return
         n = self.data.nodes[nid]
+        if record and self.cur is not None and self.cur != nid and self.preview.isVisible():
+            self.hist.append(self.cur)
+            del self.hist[:-50]
+            self.fwd.clear()
+        self.cur = nid
         if n.cat >= 0 and n.cat in self.hidden:
             self.toggle_cat(n.cat)
         for w in (self.map, self.tree):
@@ -1596,9 +1732,73 @@ class FolderGuide(QFrame):
         if self.stack.currentIndex() == 1 and nid in self.tree.pos:
             self.tree.toggle(nid)
         self.preview.show_node(self.data, n)
+        self.preview.back_btn.setEnabled(bool(self.hist) or n.parent is not None)
         self.preview.show()
         self.preview.raise_()
         self.place_overlays()
+
+    def pick_path(self, path, record=True):
+        """지도에 없는 항목(깊은 폴더 · 생략된 파일)을 미리보기로 연다."""
+        if self.data is None:
+            return
+        if record and self.cur is not None and self.cur != path:
+            self.hist.append(self.cur)
+            del self.hist[:-50]
+            self.fwd.clear()
+        self.cur = path
+        self.preview.show_path(self.data, path)
+        self.preview.back_btn.setEnabled(True)
+        self.preview.show()
+        self.preview.raise_()
+        self.place_overlays()
+
+    def go_back(self):
+        """이전에 보던 곳으로. 기록이 없으면 한 단계 위 폴더로."""
+        if self.data is None or self.cur is None:
+            return
+        if self.hist:
+            nid = self.hist.pop()
+        elif isinstance(self.cur, str):            # 지도에 없는 곳: 위 폴더 (지도에 있으면 그 노드)
+            up = os.path.dirname(self.cur.rstrip("\\/"))
+            nid = Preview._by_path(self.data).get(fs.norm(up), up)
+        else:
+            nid = self.data.nodes[self.cur].parent
+            if nid is None:
+                return
+        self.fwd.append(self.cur)
+        self._jump(nid)
+
+    def go_forward(self):
+        if self.fwd and self.data is not None and self.cur is not None:
+            self.hist.append(self.cur)
+            self._jump(self.fwd.pop())
+
+    def _jump(self, nid):
+        if isinstance(nid, str):
+            self.pick_path(nid, record=False)
+            return
+        if nid >= len(self.data.nodes):
+            return
+        self.pick(nid, record=False)
+        if self.stack.currentIndex() == 0:
+            self.map.focus_node(nid)
+        elif self.stack.currentIndex() == 1:
+            self.tree.reveal(nid)
+
+    def _mouse_nav(self, ev) -> bool:
+        """마우스 뒤로 · 앞으로 단추."""
+        if ev.type() == QEvent.MouseButtonPress and ev.button() in (Qt.BackButton, Qt.ForwardButton):
+            (self.go_back if ev.button() == Qt.BackButton else self.go_forward)()
+            return True
+        return False
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Backspace or (e.key() == Qt.Key_Left and e.modifiers() & Qt.AltModifier):
+            self.go_back()
+        elif e.key() == Qt.Key_Right and e.modifiers() & Qt.AltModifier:
+            self.go_forward()
+        else:
+            super().keyPressEvent(e)
 
     def _choose(self, nid):
         """검색 결과 · 미리보기 목록에서 고름: 지도에서 그 자리로 날아간다."""
@@ -1616,6 +1816,9 @@ class FolderGuide(QFrame):
 
     def close_preview(self):
         self.preview.hide()
+        self.cur = None
+        self.hist.clear()
+        self.fwd.clear()
         for w in (self.map, self.tree):
             w.sel = None
             w.update()
@@ -1672,7 +1875,8 @@ class FolderGuide(QFrame):
                 return
 
     def eventFilter(self, obj, ev):
-        from PySide6.QtCore import QEvent
+        if self._mouse_nav(ev):
+            return True
         if obj is self.search and ev.type() == QEvent.KeyPress:
             if ev.key() == Qt.Key_Escape:
                 self.results.hide()
@@ -1754,6 +1958,10 @@ class FolderGuide(QFrame):
         super().showEvent(e)
         # 처음 보일 때는 아직 배치 전이라 분류 목록이 검색 줄 위로 겹칠 수 있다 → 배치 뒤 다시 놓기
         QTimer.singleShot(0, self.place_overlays)
+        # 대시보드로 돌아왔을 때 읽은 지 10분이 넘었으면 다시 읽는다 (그사이 바뀐 폴더 · 파일 반영)
+        d = self.st.data
+        if d is not None and not self.st.busy and time.time() - d.scanned_at > 600 and not self.preview.isVisible():
+            self.st.load(force=True)
 
     def place_overlays(self):
         top = self.stack.geometry().top()

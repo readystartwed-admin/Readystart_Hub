@@ -123,6 +123,9 @@ EN: dict[str, str] = {
     "수정  {ago}     ·     파일 {f}개 · 폴더 {d}개 · {size}": "Modified  {ago}     ·     {f} files · {d} folders · {size}",
     "수정  {ago}     ·     {size}": "Modified  {ago}     ·     {size}",
     "분류 {n}": "Categories {n}", "들어 있는 항목 {n}": "Contents {n}", "같은 폴더": "Same folder",
+    "지도에 없는 항목 {n}": "{n} not on the map",
+    "지도에 없는 항목 (너무 깊거나 파일이 많음) · 두 번 누르면 엽니다": "Not on the map (too deep or too many files) · double-click to open",
+    "이전으로 (Backspace · Alt+← · 마우스 뒤로 단추)": "Back (Backspace · Alt+← · mouse back button)",
     "슬라이드": " slides", "시트": " sheets", "쪽": " pages", "전체 {n}{u}": "{n}{u} in total",
     "슬라이드 {n}": "Slide {n}", "빈 시트입니다.": "The sheet is empty.", "시트 {n}개": "{n} sheets",
     "이 형식({t})은 미리보기가 없습니다.<br>두 번 누르거나 <b>열기</b>로 여세요.":

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from .dashlang import T
 
 MAX_FILES = 5000          # 이보다 많으면 나머지는 세기만 하고 그리지 않는다
-MAX_DEPTH = 6
+MAX_DEPTH = 9            # 더 깊은 폴더는 미리보기에서 디스크를 바로 읽어 보여 준다
 MAX_PER_DIR = 400
 BODY_EXTS = {".md", ".txt", ".csv", ".json", ".log"}
 BODY_MAX = 200_000        # 본문 검색용으로 읽는 파일 크기 한도 (바이트)
@@ -24,7 +24,7 @@ GUIDE_NAMES = ("길잡이.md", "readme.md", "agents.md", "claude.md", "index.md"
 
 SKIP = {"node_modules", "__pycache__", ".git", ".svn", ".venv", "venv", "env", "$recycle.bin", "appdata",
         "system volume information", "my music", "my pictures", "my videos", "내 음악", "내 사진", "내 비디오",
-        ".idea", ".vscode", "dist", "build", "obj", "bin", ".cache", "site-packages", "windowspowershell"}
+        ".idea", ".vscode", ".cache", "site-packages", "windowspowershell"}
 
 # 분류 색 (어두운 바탕에서 잘 보이는 밝은 색 12가지, 이웃한 색끼리 겹치지 않게 순서를 섞음)
 PALETTE = ["#5ab0ff", "#f2a65a", "#4fd1a5", "#ff7a85", "#a98bff", "#f5d061",
@@ -56,6 +56,7 @@ class Node:
     mtime: float = 0.0
     children: list[int] = field(default_factory=list)
     files: int = 0            # 아래에 든 파일 수 (하위 폴더 포함)
+    more: int = 0             # 파일이 많아 지도에 그리지 않았지만 실제로 있는 파일 수 (개수에는 넣는다)
     x: float = 0.0            # 지도 위치 (화면에 그릴 때의 2D 좌표: 3D 회전 · 원근을 반영해 매번 바뀜)
     y: float = 0.0
     bx: float = 0.0           # 3D 기본 위치 (회전 전)
@@ -140,6 +141,12 @@ class FolderData:
         return None
 
 
+def nat_key(name: str):
+    """사람이 보는 순서: '2. 폴더' 가 '10. 폴더' 보다 앞 (숫자는 수로, 글자는 대소문자 없이)."""
+    import re
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t.lower()) for t in re.split(r"(\d+)", name.strip()) if t != ""]
+
+
 # 폴더 고르기 ------------------------------------------------------------------
 def default_roots() -> list[str]:
     """처음 열 때 보여 줄 업무 폴더: 문서 · 바탕 화면 (OneDrive 로 옮겨진 경우 포함)."""
@@ -162,13 +169,20 @@ def _hidden(entry: os.DirEntry) -> bool:
     n = entry.name
     if n.startswith((".", "~$", "$")) or n.lower() in ("desktop.ini", "thumbs.db"):
         return True
+    try:
+        if entry.is_symlink() or (hasattr(entry, "is_junction") and entry.is_junction()):
+            return True                                   # 바로가기 연결 (같은 폴더를 두 번 세지 않게)
+    except OSError:
+        return False
     if sys.platform.startswith("win"):
         try:
             a = entry.stat(follow_symlinks=False).st_file_attributes
-            return bool(a & 0x2 or a & 0x4 or a & 0x400)     # 숨김 · 시스템 · 정션(바로가기 연결)
+            # 숨김 · 시스템만 뺀다. OneDrive '온라인 전용' 파일 · 폴더는 재분석 지점(0x400)이라
+            # 예전처럼 0x400 으로 거르면 실제로 있는 폴더가 통째로 빠졌다.
+            return bool(a & 0x2 or a & 0x4)
         except (OSError, AttributeError):
             return False
-    return entry.is_symlink()
+    return False
 
 
 def files_key(root: str) -> str:
@@ -188,7 +202,7 @@ def list_categories(root: str) -> list[tuple[str, str]]:
     except OSError:
         return []
     dirs = sorted((e for e in es if e.is_dir(follow_symlinks=False) and e.name.lower() not in SKIP),
-                  key=lambda e: e.name.lower())
+                  key=lambda e: nat_key(e.name))
     out = [(e.name, norm(e.path)) for e in dirs]
     if any(e.is_file(follow_symlinks=False) for e in es):
         base = os.path.basename(root.rstrip("\\/")) or root
@@ -216,13 +230,14 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
         except OSError:
             return [], []
         dirs = sorted((e for e in es if e.is_dir(follow_symlinks=False) and e.name.lower() not in SKIP),
-                      key=lambda e: e.name.lower())
-        files = sorted((e for e in es if e.is_file(follow_symlinks=False)), key=lambda e: e.name.lower())
+                      key=lambda e: nat_key(e.name))
+        files = sorted((e for e in es if e.is_file(follow_symlinks=False)), key=lambda e: nat_key(e.name))
         return dirs, files
 
     def add_file(e, parent, cat, depth):
         if state["files"] >= MAX_FILES:
             state["skipped"] += 1
+            nodes[parent].more += 1
             return
         try:
             st = e.stat(follow_symlinks=False)
@@ -246,6 +261,7 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
         for e in files[:MAX_PER_DIR]:
             add_file(e, parent, cat, depth)
         state["skipped"] += max(0, len(files) - MAX_PER_DIR)
+        nodes[parent].more += max(0, len(files) - MAX_PER_DIR)
         if depth >= MAX_DEPTH:
             return
         for e in dirs:
@@ -276,11 +292,15 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
             cats.append(Category(c.name, PALETTE[ci % len(PALETTE)], c.id))
             for e in files[:MAX_PER_DIR]:
                 add_file(e, c.id, ci, 2)
+            state["skipped"] += max(0, len(files) - MAX_PER_DIR)
+            c.more += max(0, len(files) - MAX_PER_DIR)
 
     # 파일 수 · 최근 수정 시각을 위로 모은다 (뒤에서부터: 자식 id 가 항상 부모보다 큼)
     for n in reversed(nodes):
         if n.kind == "file":
             n.files = 1
+        else:
+            n.files += n.more
         if n.parent is not None:
             p = nodes[n.parent]
             p.files += n.files
@@ -432,7 +452,7 @@ def guide_markdown(data: FolderData, depth=3) -> str:
            T("## 등록한 업무 폴더"), ""]
     out += [f"- `{r}`" for r in data.roots]
     out += ["", T("## 분류 한눈에 보기"), "", T("| 분류 | 파일 수 | 최근 수정 | 위치 |"), "|---|---:|---|---|"]
-    for c in sorted(data.cats, key=lambda c: -c.count):
+    for c in sorted(data.cats, key=lambda c: nat_key(c.name)):
         n = nodes[c.node]
         out.append(f"| {c.name} | {c.count:,} | {_when(n.mtime)} | `{n.path}` |")
     out += ["", T("## 분류별 폴더 구조"), ""]
@@ -446,7 +466,7 @@ def guide_markdown(data: FolderData, depth=3) -> str:
             if lvl + 1 < depth:
                 tree(d, lvl + 1)
 
-    for c in sorted(data.cats, key=lambda c: -c.count):
+    for c in sorted(data.cats, key=lambda c: nat_key(c.name)):
         n = nodes[c.node]
         out += [f"### {c.name}", "", T("위치: `{p}` · 파일 {n}개", p=n.path, n=f"{c.count:,}"), ""]
         g = data.guide_file(n)
