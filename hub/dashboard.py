@@ -2018,63 +2018,111 @@ def claude_tasks() -> list[dict]:
     return sorted(out, key=lambda t: -t["mtime"])
 
 
-def _claude_targets() -> list[list[str]]:
-    """Claude 데스크톱 앱을 여는 방법들 (먼저 되는 것을 쓴다)."""
+def _claude_targets() -> list[str]:
+    """Claude 데스크톱 앱 실행 파일 (설치 프로그램으로 깐 경우)."""
     out = []
     la = os.environ.get("LOCALAPPDATA", "")
     for p in (os.path.join(la, "AnthropicClaude", "claude.exe"), os.path.join(la, "Programs", "Claude", "Claude.exe"),
               os.path.join(la, "Programs", "claude", "Claude.exe")):
-        if la and os.path.isfile(p):
-            out.append([p])
+        if la and os.path.isfile(p) and p not in out:
+            out.append(p)
     return out
 
 
 def _claude_app_id() -> str:
-    """스토어(MSIX) 로 깔린 Claude 는 실행 파일을 직접 못 부르므로 시작 메뉴 앱 ID 로 연다."""
-    import subprocess
+    """스토어(MSIX) 로 깐 Claude 의 앱 ID (예: Claude_xxxx!Claude).
+    예전에는 PowerShell(Get-StartApps) 로 찾았는데, Hub 안에서 PowerShell 을 띄우면
+    'powershell.exe - 응용 프로그램 오류 (0xc0000142)' 창이 뜨는 PC 가 있어 레지스트리에서 직접 읽는다."""
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                            "(Get-StartApps | Where-Object { $_.Name -eq 'Claude' } | Select-Object -First 1).AppID"],
-                           capture_output=True, text=True, timeout=8,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return r.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+        import winreg
+    except ImportError:
         return ""
+    root = (r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion"
+            r"\AppModel\Repository\Packages")
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, root) as k:
+            i = 0
+            while True:
+                try:
+                    full = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                parts = full.split("_")
+                if len(parts) < 5 or not (parts[0].lower() == "claude" or "anthropic" in parts[0].lower()):
+                    continue
+                apps = []
+                try:
+                    with winreg.OpenKey(k, full) as pk:
+                        j = 0
+                        while True:
+                            try:
+                                apps.append(winreg.EnumKey(pk, j))
+                            except OSError:
+                                break
+                            j += 1
+                except OSError:
+                    continue
+                if not apps:
+                    continue
+                app = next((a for a in apps if a.lower() == "claude"), None) or \
+                    next((a for a in apps if a.lower() == "app"), apps[0])
+                return f"{parts[0]}_{parts[-1]}!{app}"
+    except OSError:
+        pass
+    return ""
+
+
+def _claude_url_registered() -> bool:
+    """claude:// 주소가 이 PC 에 등록돼 있는지 (등록 안 된 주소를 열면 아무 반응이 없다)."""
+    try:
+        import winreg
+    except ImportError:
+        return False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "claude") as k:
+            winreg.QueryValueEx(k, "URL Protocol")
+        return True
+    except OSError:
+        return False
 
 
 def open_claude_app(win):
     """'Claude 에서 예약 관리': Claude 데스크톱 앱을 연다.
-    예전에는 claude:// 주소만 열었는데, 주소가 등록되지 않은 PC 에서는 아무 반응이 없었다."""
-    import subprocess
+    PowerShell · 명령 창 같은 다른 프로그램은 띄우지 않는다 (0xc0000142 오류 창 방지).
+    순서: 설치 폴더의 Claude.exe → 스토어 앱 → claude:// 주소 → 못 찾으면 설치 페이지."""
+    ok_msg = T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요.")
     if not sys.platform.startswith("win"):
-        if not QDesktopServices.openUrl(QUrl("claude://")):
+        if QDesktopServices.openUrl(QUrl("claude://")):
+            win.toast(ok_msg)
+        else:
             win.toast(T("Claude 데스크톱 앱을 찾지 못했습니다."), error=True)
         return
-    QGuiApplication.setOverrideCursor(Qt.WaitCursor)
-    try:
-        for cmd in _claude_targets():
-            try:
-                subprocess.Popen(cmd, close_fds=True)
-                win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
-                return
-            except OSError:
-                pass
-        app_id = _claude_app_id()
-        if app_id:
-            try:
-                subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + app_id], close_fds=True)
-                win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
-                return
-            except OSError:
-                pass
+    import subprocess
+    from app import updates
+    for exe in _claude_targets():
         try:
-            os.startfile("claude://")
-            win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
+            subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True, env=updates.clean_env(),
+                             creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+            win.toast(ok_msg)
             return
         except OSError:
             pass
-    finally:
-        QGuiApplication.restoreOverrideCursor()
+    app_id = _claude_app_id()
+    if app_id:
+        try:
+            os.startfile("shell:AppsFolder\\" + app_id)
+            win.toast(ok_msg)
+            return
+        except OSError:
+            pass
+    if _claude_url_registered():
+        try:
+            os.startfile("claude://")
+            win.toast(ok_msg)
+            return
+        except OSError:
+            pass
     win.toast(T("이 PC 에서 Claude 데스크톱 앱을 찾지 못했습니다. 설치 페이지를 엽니다."), error=True)
     QDesktopServices.openUrl(QUrl("https://claude.ai/download"))
 
