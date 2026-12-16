@@ -18,6 +18,7 @@ import threading
 import urllib.parse
 
 from app.cloud import CloudError
+from .dashlang import T
 
 BUCKET = "user-files"
 AVATAR_KEY = "blob:avatar"
@@ -79,7 +80,7 @@ def state() -> dict:
 def kv_put(set_: dict, delete: list) -> None:
     sb = _cur()
     if sb is None:
-        raise CloudError("로그인되어 있지 않습니다.", 401)
+        raise CloudError(T("로그인되어 있지 않습니다."), 401)
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).isoformat()
     rows = [{"user_id": sb.user_id, "key": str(k), "value": str(v), "updated_at": now}
@@ -99,7 +100,7 @@ def kv_put(set_: dict, delete: list) -> None:
 def blob_put(key: str, ver: str, data: bytes) -> None:
     sb = _cur()
     if sb is None:
-        raise CloudError("로그인되어 있지 않습니다.", 401)
+        raise CloudError(T("로그인되어 있지 않습니다."), 401)
     sb._raw("POST", f"/storage/v1/object/{BUCKET}/{urllib.parse.quote(_path(sb, key))}", data,
             ctype="application/octet-stream", headers={"x-upsert": "true"}, timeout=120)
     kv_put({key: ver}, [])
@@ -108,7 +109,7 @@ def blob_put(key: str, ver: str, data: bytes) -> None:
 def blob_get(key: str) -> bytes:
     sb = _cur()
     if sb is None:
-        raise CloudError("로그인되어 있지 않습니다.", 401)
+        raise CloudError(T("로그인되어 있지 않습니다."), 401)
     return sb._raw("GET", f"/storage/v1/object/authenticated/{BUCKET}/{urllib.parse.quote(_path(sb, key))}",
                    timeout=120)
 
@@ -116,7 +117,7 @@ def blob_get(key: str) -> bytes:
 def blob_delete(key: str) -> None:
     sb = _cur()
     if sb is None:
-        raise CloudError("로그인되어 있지 않습니다.", 401)
+        raise CloudError(T("로그인되어 있지 않습니다."), 401)
     try:
         sb._raw("DELETE", f"/storage/v1/object/{BUCKET}/{urllib.parse.quote(_path(sb, key))}")
     except CloudError as e:

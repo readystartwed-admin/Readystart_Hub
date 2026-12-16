@@ -5,3 +5,4 @@ build/
 dist/
 data/
 *.db
+hub/_gcal_secret.py

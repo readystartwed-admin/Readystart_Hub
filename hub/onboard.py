@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
 from app import theme
 
 from .widgets import pal, pill, text
+from .dashlang import T
 
 
 class _Illust(QWidget):
@@ -119,12 +120,12 @@ class WelcomeDialog(Overlay):
         v = QVBoxLayout(card)
         v.setContentsMargins(40, 34, 40, 34)
         v.setSpacing(14)
-        v.addWidget(text("Readystart Hub 시작", "h2"))
+        v.addWidget(text(T("Readystart Hub 시작"), "h2"))
         v.addWidget(self._line())
         row = QHBoxLayout()
         row.setSpacing(40)
         row.addStretch(1)
-        for kind, label in (("apps", "내 앱 관리"), ("files", "파일 액세스")):
+        for kind, label in (("apps", T("내 앱 관리")), ("files", T("파일 액세스"))):
             col = QVBoxLayout()
             col.setSpacing(10)
             col.addWidget(_Illust(kind), 0, Qt.AlignHCenter)
@@ -137,11 +138,11 @@ class WelcomeDialog(Overlay):
         v.addLayout(row)
         v.addSpacing(6)
         v.addWidget(self._line())
-        v.addWidget(text("이는 데스크탑에서 실행 중인 Readystart Hub 입니다. 여기에서 Readystart 앱과 최근 파일, "
-                         "새로운 기능과 소식을 찾고 관리할 수 있습니다.", "ink", wrap=True))
-        v.addWidget(text("Readystart Hub 가 설치된 앱을 최신 상태로 유지하도록 새 버전을 알려 드립니다. "
-                         "'업데이트 관리'에서 언제든 확인할 수 있습니다.", "ink", wrap=True))
-        b = pill("완료", "primary", small=False)
+        v.addWidget(text(T("이는 데스크탑에서 실행 중인 Readystart Hub 입니다. 여기에서 Readystart 앱과 최근 파일, "
+                         "새로운 기능과 소식을 찾고 관리할 수 있습니다."), "ink", wrap=True))
+        v.addWidget(text(T("Readystart Hub 가 설치된 앱을 최신 상태로 유지하도록 새 버전을 알려 드립니다. "
+                         "'업데이트 관리'에서 언제든 확인할 수 있습니다."), "ink", wrap=True))
+        b = pill(T("완료"), "primary", small=False)
         b.clicked.connect(self._done)
         r = QHBoxLayout()
         r.addStretch(1)
@@ -272,14 +273,14 @@ class Tour:
         win.go("home")
         q = win.home.quick
         t = q.anchor if q else win.home
-        self.c = CoachMark(win.centralWidget(), t, "앱 실행하기", "1/2",
-                           "설치한 앱을 여기에서 바로 실행하세요. 앱을 설치하면 이 줄에 아이콘이 추가됩니다.", "다음")
+        self.c = CoachMark(win.centralWidget(), t, T("앱 실행하기"), "1/2",
+                           T("설치한 앱을 여기에서 바로 실행하세요. 앱을 설치하면 이 줄에 아이콘이 추가됩니다."), T("다음"))
         self.c.next.connect(self.step2)
 
     def step2(self):
         win = self.win
         btns = getattr(win.home, "tab_btns", {})
         t = next((b for n, b in btns.items() if n != "추천 항목"), None) or win.home
-        self.c = CoachMark(win.centralWidget(), t, "앱 탐색하기", "2/2",
-                           "앱을 선택하여 최신 기능을 살펴보고, 기능 소개를 보고, 바로 실행하세요.", "확인")
+        self.c = CoachMark(win.centralWidget(), t, T("앱 탐색하기"), "2/2",
+                           T("앱을 선택하여 최신 기능을 살펴보고, 기능 소개를 보고, 바로 실행하세요."), T("확인"))
         self.c.next.connect(self.done)

@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QRectF, QSettings, QSize, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
                                QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
@@ -21,6 +21,7 @@ from app.ui.spectrum import AppTile, paint_product
 from . import recent
 from .catalog import HOME_BANNER, INFO, desc_of
 from .widgets import ArtThumb, Card, Link, chip, clear, icon_label, pal, pill, text
+from .dashlang import T
 
 
 def product_icon(p, size=40) -> QIcon:
@@ -59,23 +60,28 @@ class QuickBar(Card):
         self.apps_row.setSpacing(14)
         h.addLayout(self.apps_row)
         h.addStretch(1)
-        more = _icon_btn("more", "더 보기")
+        more = _icon_btn("more", T("더 보기"))
         mm = QMenu(self)
-        mm.addAction("업데이트 확인", win.check_updates)
-        mm.addAction("다운로드 폴더 열기", win.open_downloads)
-        mm.addAction("모든 앱 보기", lambda: win.go("apps"))
+        mm.addAction(T("업데이트 확인"), win.check_updates)
+        mm.addAction(T("다운로드 폴더 열기"), win.open_downloads)
+        mm.addAction(T("모든 앱 보기"), lambda: win.go("apps"))
         home = getattr(win, "home", None)
         if home is not None and hasattr(home, "set_recent_visible"):
             shown = home.recent_visible()
             mm.addSeparator()
-            mm.addAction("최근 파일 접기" if shown else "최근 파일 펼치기",
+            mm.addAction(T("최근 파일 접기") if shown else T("최근 파일 펼치기"),
                          lambda: home.set_recent_visible(not shown))
         more.setMenu(mm)
         more.setPopupMode(QToolButton.InstantPopup)
         h.addWidget(more)
-        self.upd = pill("업데이트 관리", "soft")
+        self.upd = pill(T("업데이트 관리"), "soft")
         self.upd.clicked.connect(lambda: win.go("updates"))
         h.addWidget(self.upd)
+        if home is not None and hasattr(home, "set_recent_visible") and not home.recent_visible():
+            # 최근 파일을 접어 두었을 때만: 업데이트 관리 옆 '<' 버튼으로 다시 펼친다
+            reopen = _icon_btn("chevron_l", T("최근 파일 펼치기"))
+            reopen.clicked.connect(lambda: home.set_recent_visible(True))
+            h.addWidget(reopen)
         self.refresh()
 
     def refresh(self):
@@ -88,19 +94,19 @@ class QuickBar(Card):
             b.setIconSize(QSize(40, 40))
             b.setFixedSize(48, 48)
             b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip(f"{p.name} 열기")
+            b.setToolTip(T("{name} 열기", name=p.name))
             b.setStyleSheet(f"QToolButton{{border:none;border-radius:10px;background:transparent;}}"
                             f"QToolButton:hover{{background:{theme.t('hover')};}}")
             b.clicked.connect(lambda _=False, pid=p.id: self.win.do(pid, "open"))
             self.apps_row.addWidget(b)
         if not inst:
-            l = text("설치한 앱이 여기에 표시됩니다.", "p")
+            l = text(T("설치한 앱이 여기에 표시됩니다."), "p")
             self.apps_row.addWidget(l)
-            lk = Link("앱 둘러보기", size=9.5)
+            lk = Link(T("앱 둘러보기"), size=9.5)
             lk.clicked.connect(lambda: self.win.go("apps"))
             self.apps_row.addWidget(lk)
         n = len(m.updatable())
-        self.upd.setText(f"업데이트 관리 ({n})" if n else "업데이트 관리")
+        self.upd.setText(T("업데이트 관리 ({n})", n=n) if n else T("업데이트 관리"))
         self.anchor = self.apps_row.itemAt(0).widget() if self.apps_row.count() else self
 
 
@@ -141,7 +147,7 @@ class HomePage(QWidget):
         row.setSpacing(8)
         self.tab_btns = {}
         for name in ["추천 항목"] + [p.name for p in APPS]:
-            b = chip(name, name == self.tab)
+            b = chip(T(name), name == self.tab)
             b.clicked.connect(lambda _=False, n=name: self.set_tab(n))
             row.addWidget(b)
             self.tab_btns[name] = b
@@ -187,20 +193,20 @@ class HomePage(QWidget):
         hl.setContentsMargins(28, 24, 28, 48)   # 버튼이 그림 아래 끝에 붙지 않게
         hl.setSpacing(6)
         name = win.user.display or win.user.username
-        t = QLabel(f"안녕하세요, {name}님")
+        t = QLabel(T("안녕하세요, {name}님", name=name))
         t.setStyleSheet("color:white;background:transparent;font-size:18pt;font-weight:bold;")
         hl.addWidget(t)
-        d = QLabel("Readystart Hub 에서 앱을 설치하고, 항상 최신 상태로 유지하고,<br>바로 실행하세요.")
+        d = QLabel(T("Readystart Hub 에서 앱을 설치하고, 항상 최신 상태로 유지하고,<br>바로 실행하세요."))
         d.setStyleSheet("color:white;background:transparent;font-size:10pt;")
         hl.addWidget(d)
         hl.addStretch(1)
         br = QHBoxLayout()
         br.setSpacing(8)
-        b1 = pill("앱 둘러보기", "white", small=False)
+        b1 = pill(T("앱 둘러보기"), "white", small=False)
         b1.clicked.connect(lambda: win.go("apps"))
         br.addWidget(b1)
         n = len(win.model.updatable())
-        b2 = QPushButton(f"업데이트 {n}개 설치" if n else "업데이트 확인")
+        b2 = QPushButton(T("업데이트 {n}개 설치", n=n) if n else T("업데이트 확인"))
         b2.setCursor(Qt.PointingHandCursor)
         b2.setStyleSheet("QPushButton{background:transparent;color:white;border:2px solid white;border-radius:14px;"
                          "padding:4px 16px;font-weight:bold;} QPushButton:hover{background:rgba(255,255,255,40);}")
@@ -212,7 +218,7 @@ class HomePage(QWidget):
         wl = QVBoxLayout(wrap)
         wl.setContentsMargins(16, 14, 16, 16)
         wl.setSpacing(10)
-        wl.addWidget(text("Readystart 로 무엇이든 시작해 보세요", "h3"))
+        wl.addWidget(text(T("Readystart 로 무엇이든 시작해 보세요"), "h3"))
         wl.addWidget(hero)
         cv.addWidget(wrap)
 
@@ -221,21 +227,21 @@ class HomePage(QWidget):
         ql.setContentsMargins(16, 14, 16, 16)
         ql.setSpacing(10)
         head = QHBoxLayout()
-        head.addWidget(text("빠른 작업", "h3"))
+        head.addWidget(text(T("빠른 작업"), "h3"))
         head.addStretch(1)
-        more = Link("앱 모두 보기", bold=False)
+        more = Link(T("앱 모두 보기"), bold=False)
         more.clicked.connect(lambda: win.go("apps"))
         head.addWidget(more)
         ql.addLayout(head)
         g = QGridLayout()
         g.setSpacing(10)
-        acts = [("download", "앱 설치하기", lambda: win.go("apps")),
-                ("update", "업데이트 확인", win.check_updates),
-                ("folder", "다운로드 폴더 열기", win.open_downloads),
-                ("help", "도움말 보기", win.show_help),
-                ("sun" if theme.dark_mode else "moon", "라이트 모드" if theme.dark_mode else "다크 모드",
+        acts = [("download", T("앱 설치하기"), lambda: win.go("apps")),
+                ("update", T("업데이트 확인"), win.check_updates),
+                ("folder", T("다운로드 폴더 열기"), win.open_downloads),
+                ("help", T("도움말 보기"), win.show_help),
+                ("sun" if theme.dark_mode else "moon", T("라이트 모드") if theme.dark_mode else T("다크 모드"),
                  win.toggle_theme),
-                ("user", "계정 · 비밀번호", win.open_account)]
+                ("user", T("계정 · 비밀번호"), win.open_account)]
         for i, (ic, label, fn) in enumerate(acts):
             b = QPushButton(label)
             b.setIcon(icons.icon(ic, k["ink"], 18))
@@ -253,40 +259,40 @@ class HomePage(QWidget):
     # 제안됨 (Creative Cloud 홈의 '제안됨': 3열 카드, 아이콘 · 굵은 제목 · 짧은 설명 · 오른쪽 아래 동작 버튼)
     def _suggestions(self):
         win, m = self.win, self.win.model
-        out = [(HUB, "내 계정에서 사용할 수 있는 앱 보기",
-                "관리자가 승인한 Readystart 앱을 한곳에서 설치하고 항상 최신 버전으로 유지하세요.",
-                "앱 찾아보기", lambda: win.go("apps"))]
+        out = [(HUB, T("내 계정에서 사용할 수 있는 앱 보기"),
+                T("관리자가 승인한 Readystart 앱을 한곳에서 설치하고 항상 최신 버전으로 유지하세요."),
+                T("앱 찾아보기"), lambda: win.go("apps"))]
         ups = m.updatable()
         if ups:
-            out.append((ups[0], f"업데이트 {len(ups)}개를 설치하세요",
-                        ", ".join(p.name for p in ups) + " 의 새 버전을 사용할 수 있습니다.",
-                        "업데이트", lambda: win.go("updates")))
+            out.append((ups[0], T("업데이트 {n}개를 설치하세요", n=len(ups)),
+                        T("{names} 의 새 버전을 사용할 수 있습니다.", names=", ".join(p.name for p in ups)),
+                        T("업데이트"), lambda: win.go("updates")))
         for p in APPS:
             info = INFO.get(p.id)
             st = m.state(p)
             if not m.can_use(p.id):
                 req = m.requested(p.id)
                 if req:
-                    out.append((p, f"{p.name} 승인 기다리는 중",
-                                "관리자에게 요청했습니다. 승인되면 다시 로그인하지 않아도 바로 쓸 수 있습니다.",
-                                "자세히", lambda pid=p.id: win.show_detail(pid)))
+                    out.append((p, T("{name} 승인 기다리는 중", name=p.name),
+                                T("관리자에게 요청했습니다. 승인되면 다시 로그인하지 않아도 바로 쓸 수 있습니다."),
+                                T("자세히"), lambda pid=p.id: win.show_detail(pid)))
                 else:
-                    out.append((p, f"{p.name} 사용 승인 요청하기",
-                                f"관리자가 {p.name} 사용을 승인하면 바로 설치해서 쓸 수 있습니다.",
-                                "자세히" if req is None else "승인 요청",
+                    out.append((p, T("{name} 사용 승인 요청하기", name=p.name),
+                                T("관리자가 {name} 사용을 승인하면 바로 설치해서 쓸 수 있습니다.", name=p.name),
+                                T("자세히") if req is None else T("승인 요청"),
                                 (lambda pid=p.id: win.show_detail(pid)) if req is None
                                 else (lambda pid=p.id: win.do(pid, "request"))))
                 continue
             if st in ("installed", "update"):
-                out.append((p, f"{p.name} 에서 작업 이어서 하기", desc_of(p), f"{p.name} 열기",
+                out.append((p, T("{name} 에서 작업 이어서 하기", name=p.name), desc_of(p), T("{name} 열기", name=p.name),
                             lambda pid=p.id: win.do(pid, "open")))
             elif st != "busy":
-                out.append((p, f"{p.name} 시작하기", desc_of(p), "설치", lambda pid=p.id: win.do(pid, "install")))
+                out.append((p, T("{name} 시작하기", name=p.name), desc_of(p), T("설치"), lambda pid=p.id: win.do(pid, "install")))
             if info and info.uses:
                 t, d = info.uses[0]
-                out.append((p, f"{p.name} 로 {t}", d, "자세히 알아보기", lambda pid=p.id: win.show_detail(pid)))
-        out.append((HUB, "궁금한 점이 있으신가요?",
-                    "설치 · 계정 · 업데이트에 대해 자주 묻는 질문과 답을 확인하세요.", "도움말 보기", win.show_help))
+                out.append((p, T("{name} 로 {t}", name=p.name, t=T(t)), T(d), T("자세히 알아보기"), lambda pid=p.id: win.show_detail(pid)))
+        out.append((HUB, T("궁금한 점이 있으신가요?"),
+                    T("설치 · 계정 · 업데이트에 대해 자주 묻는 질문과 답을 확인하세요."), T("도움말 보기"), win.show_help))
         return out[:9]
 
     def _suggested(self, cv):
@@ -295,7 +301,7 @@ class HomePage(QWidget):
         bl = QVBoxLayout(box)
         bl.setContentsMargins(16, 14, 16, 16)
         bl.setSpacing(10)
-        bl.addWidget(text("제안됨", "h3"))
+        bl.addWidget(text(T("제안됨"), "h3"))
         g = QGridLayout()
         g.setSpacing(12)
         for i, (p, title, desc, btn, fn) in enumerate(self._suggestions()):
@@ -341,21 +347,21 @@ class HomePage(QWidget):
         r.setSpacing(8)
         if inst:
             r.addWidget(icon_label("monitor_ok", 20, k["ink"]))
-            r.addWidget(text(f"최근 설치됨 (v{inst['version']})", "ink"))
+            r.addWidget(text(T("최근 설치됨 (v{v})", v=inst["version"]), "ink"))
         else:
             r.addWidget(icon_label("desktop", 20, k["sub"]))
-            r.addWidget(text("이 기기에 설치되지 않음", "p"))
+            r.addWidget(text(T("이 기기에 설치되지 않음"), "p"))
         r.addStretch(1)
         left.addLayout(r)
         act = {"update": ("업데이트", "update"), "installed": ("열기", "open"), "none": ("설치", "install"),
                "busy": ("진행 상황 보기", "detail")}.get(st, ("자세히", "detail"))
-        b = pill(act[0], "primary", small=False)
+        b = pill(T(act[0]), "primary", small=False)
         b.clicked.connect(lambda: win.do(p.id, act[1]))
         left.addWidget(b, 0, Qt.AlignLeft)
         left.addSpacing(10)
         for ic, label, a in (("info", "제품 세부 정보 보기", "detail"), ("sparkle", "새로운 기능 보기", "notes"),
                              ("folder", "다운로드 폴더 열기", "downloads")):
-            g = QPushButton(label)
+            g = QPushButton(T(label))
             g.setProperty("kind", "ghost")
             g.setIcon(icons.icon(ic, k["ink"], 18))
             g.setCursor(Qt.PointingHandCursor)
@@ -374,9 +380,9 @@ class HomePage(QWidget):
         nl.setContentsMargins(16, 14, 16, 16)
         nl.setSpacing(10)
         head = QHBoxLayout()
-        head.addWidget(text("새로운 기능", "h3"))
+        head.addWidget(text(T("새로운 기능"), "h3"))
         head.addStretch(1)
-        more = Link("자세히 알아보기 ↗", bold=False)
+        more = Link(T("자세히 알아보기 ↗"), bold=False)
         more.clicked.connect(lambda: win.do(p.id, "notes"))
         head.addWidget(more)
         nl.addLayout(head)
@@ -384,7 +390,7 @@ class HomePage(QWidget):
         row.setSpacing(10)
         notes = [n.lstrip("-• ").strip() for n in (rel.notes.splitlines() if rel else []) if n.strip()][:3]
         if not notes:
-            notes = [c for c in p.credits[:3]]
+            notes = [T(c) for c in p.credits[:3]]
         for n in notes:
             c = Card("card", 10, False)
             c.setMinimumHeight(86)
@@ -393,7 +399,7 @@ class HomePage(QWidget):
             t = text(n, "ink", wrap=True)
             v.addWidget(t)
             v.addStretch(1)
-            v.addWidget(text(f"{rel.date} · v{rel.version}" if rel else "Nexus 기능", "sub"))
+            v.addWidget(text(f"{rel.date} · v{rel.version}" if rel else T("Nexus 기능"), "sub"))
             row.addWidget(c, 1)
         nl.addLayout(row)
         right.addWidget(news)
@@ -401,76 +407,9 @@ class HomePage(QWidget):
         cv.addLayout(body)
 
 
-class _FoldHandle(QWidget):
-    """최근 파일 패널 왼쪽의 세로 손잡이. 펼침: '>' (접기) / 접힘: '<' + 세로 글씨 '최근 파일' (펼치기)."""
-
-    clicked = Signal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.open = True
-        self.hover = False
-        self.setFixedWidth(22)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setAttribute(Qt.WA_Hover, True)
-        self._tip()
-
-    def set_open(self, on: bool):
-        self.open = on
-        self._tip()
-        self.update()
-
-    def _tip(self):
-        self.setToolTip("최근 파일 접기" if self.open else "최근 파일 펼치기")
-
-    def enterEvent(self, e):
-        self.hover = True
-        self.update()
-
-    def leaveEvent(self, e):
-        self.hover = False
-        self.update()
-
-    def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.clicked.emit()
-
-    def paintEvent(self, e):
-        k = pal()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 0, -1, 0)
-        path = QPainterPath()
-        path.addRoundedRect(r, 11, 11)
-        p.fillPath(path, QColor(k["line2"] if self.hover else (k["card"] if not self.open else k["chip"])))
-        if not self.open:
-            p.setPen(QPen(QColor(k["line"]), 1))
-            p.drawPath(path)
-        # 화살표: 펼친 상태는 '>' (오른쪽으로 밀어 넣기), 접힌 상태는 '<' (꺼내기)
-        cx, cy = r.center().x(), 40.0
-        pen = QPen(QColor(k["ink"]), 1.8)
-        pen.setCapStyle(Qt.RoundCap)
-        pen.setJoinStyle(Qt.RoundJoin)
-        p.setPen(pen)
-        d = 3.5 if self.open else -3.5
-        ch = QPainterPath()
-        ch.moveTo(cx - d, cy - 6)
-        ch.lineTo(cx + d, cy)
-        ch.lineTo(cx - d, cy + 6)
-        p.drawPath(ch)
-        if not self.open:
-            f = QFont(self.font())
-            f.setBold(True)
-            p.setFont(f)
-            p.setPen(QColor(k["ink"]))
-            y = cy + 18          # 한글은 눕히지 않고 한 글자씩 세로로 쌓는다
-            for ch_ in "최근파일":
-                p.drawText(QRectF(r.left(), y, r.width(), 18), Qt.AlignCenter, ch_)
-                y += 18
-
-
 class RecentDock(QWidget):
-    """오른쪽 '최근 파일' 영역: 세로 손잡이 + 옆으로 미끄러지며 접히고 펼쳐지는 패널."""
+    """오른쪽 '최근 파일' 영역: 옆으로 미끄러지며 접히고 펼쳐지는 패널.
+    접기 = 패널 머리글의 '>' 버튼, 펼치기 = 빠른 실행 줄 '업데이트 관리' 옆 '<' 버튼."""
 
     toggled = Signal(bool)
     WIDTH = 292
@@ -481,13 +420,11 @@ class RecentDock(QWidget):
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(6)
-        self.handle = _FoldHandle()
-        self.handle.clicked.connect(lambda: self.set_open(not self.open))
-        h.addWidget(self.handle)
         self.clip = QWidget()               # 패널을 잘라 보여 주는 창: 이 폭만 0 ↔ 292 로 움직인다
         self.clip.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         h.addWidget(self.clip)
         self.panel = RecentPanel(win)
+        self.panel.fold = lambda: self.set_open(False)   # 패널 머리글의 '>' 버튼으로 접는다
         self.panel.setParent(self.clip)
         self.clip.resizeEvent = lambda e: self._place()
         self.anim = QVariantAnimation(self)
@@ -495,9 +432,9 @@ class RecentDock(QWidget):
         self.anim.setEasingCurve(QEasingCurve.OutCubic)
         self.anim.valueChanged.connect(self._set_w)
         self.anim.finished.connect(self._done)
-        self.handle.set_open(open_)
         self._set_w(self.WIDTH if open_ else 0)
         self.panel.setVisible(open_)
+        self.setVisible(open_)              # 접힌 동안은 자리(여백)도 차지하지 않는다
 
     def _set_w(self, w):
         self.clip.setFixedWidth(int(w))
@@ -509,12 +446,13 @@ class RecentDock(QWidget):
 
     def _done(self):
         self.panel.setVisible(self.open)
+        self.setVisible(self.open)
 
     def set_open(self, on: bool):
         if on == self.open and self.anim.state() != QVariantAnimation.Running:
             return
         self.open = on
-        self.handle.set_open(on)
+        self.setVisible(True)
         self.panel.setVisible(True)
         self.anim.stop()
         self.anim.setStartValue(self.clip.width())
@@ -531,6 +469,7 @@ class RecentPanel(Card):
         self.win = win
         self.filter = "모두"
         self.as_list = False
+        self.fold = None                    # RecentDock 이 넣어 주는 접기 함수
         self.setFixedWidth(292)
         self.v = QVBoxLayout(self)
         self.v.setContentsMargins(20, 18, 16, 16)
@@ -540,16 +479,19 @@ class RecentPanel(Card):
         k = pal()
         clear(self.v)
         head = QHBoxLayout()
-        head.addWidget(text("최근 파일", "h2"))
+        head.addWidget(text(T("최근 파일"), "h2"))
         head.addStretch(1)
-        add = _icon_btn("plus", "파일 열기")
-        add.clicked.connect(self._open_file)
-        head.addWidget(add)
+        fold = _icon_btn("chevron_r", T("최근 파일 접기"))
+        fold.clicked.connect(lambda: self.fold and self.fold())
+        head.addWidget(fold)
+        view = _icon_btn("eye", T("파일 열어 보기"))
+        view.clicked.connect(self._open_file)
+        head.addWidget(view)
         self.v.addLayout(head)
         tools = QHBoxLayout()
         tools.setSpacing(4)
         # 분류 고르기: 9점 아이콘 + 이름 + 아래 화살표가 든 둥근 상자 (누르면 목록)
-        cb = QPushButton(self.filter)
+        cb = QPushButton(T(self.filter))
         cb.setIcon(icons.icon("dots9", k["ink"], 18))
         cb.setIconSize(QSize(18, 18))
         cb.setFixedSize(160, 32)
@@ -564,17 +506,17 @@ class RecentPanel(Card):
         arrow.move(160 - 26, 8)
         menu = QMenu(cb)
         for f in recent.FILTERS:
-            act = menu.addAction(f)
+            act = menu.addAction(T(f))
             act.setCheckable(True)
             act.setChecked(f == self.filter)
             act.triggered.connect(lambda _=False, f=f: self._set_filter(f))
         cb.clicked.connect(lambda: menu.exec(cb.mapToGlobal(cb.rect().bottomLeft())))
         tools.addWidget(cb)
         tools.addStretch(1)
-        lb = _icon_btn("grid" if self.as_list else "list", "격자로 보기" if self.as_list else "목록으로 보기")
+        lb = _icon_btn("grid" if self.as_list else "list", T("격자로 보기") if self.as_list else T("목록으로 보기"))
         lb.clicked.connect(self._toggle_view)
         tools.addWidget(lb)
-        fb = _icon_btn("folder", "문서 폴더 열기")
+        fb = _icon_btn("folder", T("문서 폴더 열기"))
         fb.clicked.connect(lambda: self.win.open_path(recent.documents_dir()))
         tools.addWidget(fb)
         self.v.addLayout(tools)
@@ -585,7 +527,7 @@ class RecentPanel(Card):
             ic.setPixmap(icons.pixmap("doc", k["sub"], 40))
             ic.setAlignment(Qt.AlignCenter)
             self.v.addWidget(ic)
-            e = text("최근에 연 엑셀 · PDF · 도면 파일이 여기에 표시됩니다.", "p", wrap=True)
+            e = text(T("최근에 연 엑셀 · PDF · 도면 파일이 여기에 표시됩니다."), "p", wrap=True)
             e.setAlignment(Qt.AlignCenter)
             self.v.addWidget(e)
             self.v.addStretch(2)
@@ -611,8 +553,9 @@ class RecentPanel(Card):
         self.refresh()
 
     def _open_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "파일 열기", recent.documents_dir(),
-                                              "업무 파일 (*.xlsx *.xls *.csv *.pdf *.dwg *.dxf *.docx *.hwp);;모든 파일 (*)")
+        path, _ = QFileDialog.getOpenFileName(self, T("파일 열기"), recent.documents_dir(),
+                                              T("업무 파일") + " (*.xlsx *.xls *.csv *.pdf *.dwg *.dxf *.docx *.hwp);;"
+                                              + T("모든 파일") + " (*)")
         if path:
             self.win.open_path(path)
 
@@ -671,7 +614,7 @@ class FileTile(QWidget):
         n = text(_elide(f.name, 15), "ink")
         n.setStyleSheet("font-weight:bold;")
         v.addWidget(n)
-        v.addWidget(text(f"{f.kind.upper()} · {f.when()}", "sub"))
+        v.addWidget(text(f"{T(f.kind).upper()} · {f.when()}", "sub"))
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self.f.path:
@@ -694,7 +637,7 @@ class FileRow(QFrame):
         col = QVBoxLayout()
         col.setSpacing(0)
         col.addWidget(text(_elide(f.name, 22), "ink"))
-        col.addWidget(text(f"{f.kind} · {f.when()}", "sub"))
+        col.addWidget(text(f"{T(f.kind)} · {f.when()}", "sub"))
         h.addLayout(col, 1)
 
     def mouseReleaseEvent(self, e):

@@ -36,7 +36,7 @@ from app import theme
 from app.ui import icons
 
 from . import folderscan as fs
-from . import docpreview, forms, recent
+from . import cadpreview, docpreview, forms, recent
 from .foldermap import FolderGuide, ago, human_size, reveal, store
 from .mailbox import PROVIDERS, Mailbox
 from .widgets import Card, clear, pal, pill, text
@@ -61,12 +61,18 @@ SCHEDULE = {
 
 LIBRARY = [
     ("2D 도면", "drawing", {".dwg", ".dxf", ".slddrw", ".idw"}),
-    ("3D 모델", "layers", {".step", ".stp", ".igs", ".iges", ".sldprt", ".sldasm", ".x_t", ".stl", ".obj", ".fbx",
-                          ".glb", ".3dm", ".ipt", ".iam", ".catpart", ".catproduct"}),
+    ("3D 모델", "layers", {".step", ".stp", ".igs", ".iges", ".prt", ".sldprt", ".sldasm", ".x_t", ".stl", ".obj",
+                          ".fbx", ".glb", ".3dm", ".ipt", ".iam", ".catpart", ".catproduct"}),
     ("문서", "doc", {".pdf", ".docx", ".doc", ".hwp", ".hwpx", ".xlsx", ".xls", ".pptx", ".ppt"}),
 ]
 
-TAGS = [("사용 중", "#3fbf7f"), ("검토 중", "#f0a23b"), ("승인", "#4b75ff"), ("보관", "#8f8f8f")]
+TAGS = [("검토 중", "#f0a23b"), ("승인", "#4b75ff")]     # + '직접 입력' 으로 적은 상태 (TAG_CUSTOM 색)
+TAG_CUSTOM = "#a78bfa"
+OLD_TAGS = {"사용 중": "#3fbf7f", "보관": "#8f8f8f"}       # 예전에 붙인 상태는 그 색으로 계속 보임
+
+
+def tag_color(tag: str) -> str:
+    return dict(TAGS).get(tag) or OLD_TAGS.get(tag) or TAG_CUSTOM
 
 # ----------------------------------------------------------------------------
 WEEK = ["일", "월", "화", "수", "목", "금", "토"]
@@ -290,14 +296,11 @@ def _dday(due: str) -> tuple[str, str]:
 
 
 def due_menu(parent, current: str | None, pick) -> QMenu:
-    """마감 기한 고르기: 오늘 · 내일 · 이번 주 금요일 · 다음 주 월요일 · 날짜 고르기 · 기한 없음."""
+    """마감 기한 고르기: 오늘 · 내일 · 날짜 고르기 · 기한 없음."""
     from PySide6.QtWidgets import QCalendarWidget, QWidgetAction
     today = dt.date.today()
-    fri = today + dt.timedelta(days=(4 - today.weekday()) % 7)
-    mon = today + dt.timedelta(days=7 - today.weekday())
     m = QMenu(parent)
-    for label, d in ((T("오늘"), today), (T("내일"), today + dt.timedelta(days=1)),
-                     (T("이번 주 금요일"), fri), (T("다음 주 월요일"), mon)):
+    for label, d in ((T("오늘"), today), (T("내일"), today + dt.timedelta(days=1))):
         m.addAction(f"{label}   ·   {d:%m/%d}", lambda d=d: pick(d.isoformat()))
     m.addSeparator()
     cal = QCalendarWidget()
@@ -361,14 +364,13 @@ class TodoSection(Section):
         row = QHBoxLayout()
         row.setSpacing(4)
         self.input = QLineEdit()
-        self.input.setPlaceholderText(T("할 일을 적고 Enter"))
+        self.input.setPlaceholderText(T("할 일을 입력해 주세요"))
         self.input.setMinimumWidth(10)
         self.input.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.input.setStyleSheet(f"QLineEdit {{ background:{k['card2']}; border:1px solid {k['line']}; border-radius:8px;"
                                  f" padding:6px 10px; color:{k['ink']}; font-size:9pt; }}"
                                  f"QLineEdit:focus {{ border-color:{ACCENT}; }}")
         self.input.returnPressed.connect(self._add)
-        row.addWidget(self.input, 1)
         db = QToolButton()
         db.setCursor(Qt.PointingHandCursor)
         db.setToolTip(T("마감 기한 정하기 (정하지 않으면 오늘 할 일)"))
@@ -382,7 +384,8 @@ class TodoSection(Section):
                          "QToolButton::menu-indicator { image:none; width:0; }")
         db.setMenu(due_menu(db, self.new_due, self._pick_new_due))
         db.setPopupMode(QToolButton.InstantPopup)
-        row.addWidget(db)
+        row.addWidget(db)               # 달력 단추가 먼저, 그다음 입력 칸
+        row.addWidget(self.input, 1)
         self.body.addLayout(row)
         gc = self.page.gcal
         gdone = set(json.loads(self.page.settings.value(GDONE, "[]") or "[]"))
@@ -391,8 +394,8 @@ class TodoSection(Section):
         g_due = [{"gcal": e, "text": e.title, "done": e.key in gdone, "ts": 0, "due": e.day}
                  for e in gc.events if today < e.day <= horizon]
         if not items and not g_today and not g_due:
-            self.body.addWidget(text(T("오늘 할 일을 적어 두세요. 끝내면 체크합니다. 달력 단추로 마감 기한을 정하면 "
-                                       "아래 '마감 기한' 에 D-day 와 함께 모입니다."), "sub", wrap=True))
+            self.body.addWidget(text(T("마감 기한을 고르고 할 일을 적어 주세요. 기한을 고르지 않으면 오늘 할 일이 되고, "
+                                       "고르면 아래 '마감 기한' 에 D-day 와 함께 모입니다."), "sub", wrap=True))
             return
         lst = self.list_area(2, 30)
         key = lambda t: (t.get("done", False), -t.get("ts", 0))
@@ -606,7 +609,7 @@ class CalendarSection(Section):
             mm = _tool("more", T("더 보기"))
             menu = QMenu(mm)
             menu.addAction(T("구글 캘린더 열기"), lambda: QDesktopServices.openUrl(QUrl(WEB_URL)))
-            menu.addAction(T("캘린더 주소 바꾸기"), self.connect_dialog)
+            menu.addAction(T("연결할 캘린더 바꾸기"), self.connect_dialog)
             menu.addSeparator()
             menu.addAction(T("연결 해제"), gc.disconnect)
             mm.setMenu(menu)
@@ -617,8 +620,8 @@ class CalendarSection(Section):
             e = text(gc.error, "small", wrap=True)
             e.setStyleSheet(f"color:{k['neg']}; font-size:8pt;")
             self.body.addWidget(e)
-        if not gc.connected():
-            c = pill(T("구글 캘린더 연결"), "outline")
+        if not gc.connected() or gc.google_expired():
+            c = pill(T("다시 로그인") if gc.google_expired() else T("구글 캘린더 연결"), "outline")
             c.clicked.connect(self.connect_dialog)
             self.body.addWidget(c, 0, Qt.AlignLeft)
 
@@ -629,34 +632,95 @@ class CalendarSection(Section):
 
 
 class GCalDialog(QDialog):
+    """구글 캘린더 연결: 'Google 로그인' (캘린더 목록에서 체크) + iCal 비공개 주소 (예비 방법)."""
+    _signed = Signal(object, object, str)     # (토큰 dict 또는 None, 캘린더 목록, 오류)
+    _listed = Signal(object, str)             # (캘린더 목록, 오류)
+
     def __init__(self, parent, gc: GCal):
         super().__init__(parent)
-        self.gc = gc
+        import threading
+        from . import gcal_google as gg
+        self.gc, self.gg = gc, gg
+        self._cancel = threading.Event()
+        self._cals: list[dict] | None = None   # 구글에서 받은 캘린더 목록 (아직 안 받았으면 None)
+        self._checks: dict[str, QCheckBox] = {}
+        self._signed.connect(self._on_signed)
+        self._listed.connect(self._on_listed)
         self.setWindowTitle(T("구글 캘린더 연결"))
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(500)
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 18, 20, 16)
         v.setSpacing(10)
         v.addWidget(text(T("구글 캘린더 연결"), "h2"))
-        v.addWidget(text(T("구글 캘린더의 'iCal 형식의 비공개 주소' 를 넣으면 일정이 대시보드 캘린더와 할 일(오늘 · 마감 기한)에 "
-                           "나옵니다. 로그인 없이 읽기만 하며, 주소는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
+        k = pal()
+
+        # Google 로그인 ---------------------------------------------------------
+        self.gbox = QWidget()
+        g = QVBoxLayout(self.gbox)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setSpacing(8)
+        g.addWidget(text(T("구글 계정으로 로그인하고 허용만 하면 캘린더 목록이 나옵니다. 대시보드에 보일 캘린더를 체크하세요. "
+                           "일정은 읽기만 하며, 로그인 정보는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
                          "p", wrap=True))
+        row = QHBoxLayout()
+        self.who = text("", "p")
+        self.login_btn = pill(T("Google 로그인"), "primary")
+        self.login_btn.clicked.connect(self._login)
+        self.logout_btn = pill(T("로그아웃"), "outline")
+        self.logout_btn.clicked.connect(self._logout)
+        row.addWidget(self.who)
+        row.addWidget(self.login_btn)
+        row.addStretch(1)
+        row.addWidget(self.logout_btn)
+        g.addLayout(row)
+        self.cal_area = QScrollArea()
+        self.cal_area.setWidgetResizable(True)
+        self.cal_area.setFrameShape(QFrame.NoFrame)
+        self.cal_area.setMaximumHeight(220)
+        self.cal_area.setStyleSheet("QScrollArea { background:transparent; }")
+        g.addWidget(self.cal_area)
+        self.gmsg = text("", "small", wrap=True)
+        g.addWidget(self.gmsg)
+        v.addWidget(self.gbox)
+        self.gbox.setVisible(gg.available())
+
+        # iCal 주소 (예비) -------------------------------------------------------
+        self.ical_toggle = QToolButton()
+        self.ical_toggle.setCheckable(True)
+        self.ical_toggle.setStyleSheet(f"QToolButton {{ border:none; background:transparent; color:{k['mut']};"
+                                       f" font-size:9pt; padding:4px 0; }}")
+        self.ical_toggle.toggled.connect(self._show_ical)
+        v.addWidget(self.ical_toggle, 0, Qt.AlignLeft)
+        self.ical = QWidget()
+        iv = QVBoxLayout(self.ical)
+        iv.setContentsMargins(0, 0, 0, 0)
+        iv.setSpacing(10)
+        iv.addWidget(text(T("구글 캘린더의 'iCal 형식의 비공개 주소' 를 넣으면 일정이 대시보드 캘린더와 할 일(오늘 · 마감 기한)에 "
+                            "나옵니다. 로그인 없이 읽기만 하며, 주소는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
+                          "p", wrap=True))
         steps = QLabel(T("1. 구글 캘린더 설정을 엽니다 (아래 단추)<br>2. 왼쪽 '내 캘린더의 설정' 에서 캘린더를 고릅니다<br>"
                          "3. '캘린더 통합' 의 <b>iCal 형식의 비공개 주소</b> 를 복사합니다<br>"
                          "4. 아래 칸에 붙여 넣습니다 (캘린더가 여럿이면 한 줄에 하나씩)"))
         steps.setWordWrap(True)
         steps.setStyleSheet("font-size:9pt;")
-        v.addWidget(steps)
+        iv.addWidget(steps)
         op = pill(T("구글 캘린더 설정 열기"), "outline")
         op.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(SETTINGS_URL)))
-        v.addWidget(op, 0, Qt.AlignLeft)
+        iv.addWidget(op, 0, Qt.AlignLeft)
         from PySide6.QtWidgets import QPlainTextEdit
         self.urls = QPlainTextEdit("\n".join(gc.urls()))
         self.urls.setPlaceholderText("https://calendar.google.com/calendar/ical/…/private-…/basic.ics")
         self.urls.setFixedHeight(80)
-        v.addWidget(self.urls)
+        iv.addWidget(self.urls)
+        v.addWidget(self.ical)
+        if not gg.available():                 # 구글 앱 등록 전: 예전처럼 주소 방식만
+            self.ical_toggle.hide()
+        self.ical_toggle.setChecked(bool(gc.urls()) or not gg.available())
+        self._show_ical(self.ical_toggle.isChecked())
+
         self.msg = text("", "small", wrap=True)
         v.addWidget(self.msg)
+        v.addStretch(1)
         btns = QHBoxLayout()
         btns.addStretch(1)
         cancel = pill(T("취소"), "outline")
@@ -666,19 +730,149 @@ class GCalDialog(QDialog):
         btns.addWidget(cancel)
         btns.addWidget(ok)
         v.addLayout(btns)
+        self._google_ui()
+        if gg.available() and gc.google_connected() and not gc.google_expired():
+            self._load_calendars()
 
+    # 화면 ----------------------------------------------------------------------
+    def _show_ical(self, on):
+        self.ical.setVisible(on)
+        self.ical_toggle.setText(("▾ " if on else "▸ ") + T("iCal 주소로 연결 (로그인 없이)"))
+        self.adjustSize()
+
+    def _google_ui(self, busy=False):
+        on = self.gc.google_connected() and not self.gc.google_expired()
+        email = self.gc.google_email()
+        if busy:
+            self.who.setText(T("브라우저에서 구글 계정을 고르고 '허용' 을 눌러 주세요…"))
+        elif on:
+            self.who.setText(T("연결된 계정: {e}", e=email) if email else T("구글 계정에 연결됨"))
+        elif self.gc.google_expired():
+            self.who.setText(T("로그인이 만료되었습니다. 다시 로그인해 주세요."))
+        else:
+            self.who.setText("")
+        self.who.setVisible(bool(self.who.text()))
+        self.login_btn.setText(T("다시 로그인") if self.gc.google_expired() else T("Google 로그인"))
+        self.login_btn.setVisible(not on)
+        self.login_btn.setEnabled(not busy)
+        self.logout_btn.setVisible(on and not busy)
+        self.cal_area.setVisible(on and not busy)
+
+    def _fill_calendars(self):
+        k = pal()
+        w = QWidget()
+        w.setStyleSheet("background:transparent;")
+        lv = QVBoxLayout(w)
+        lv.setContentsMargins(2, 2, 2, 2)
+        lv.setSpacing(4)
+        saved = {c["id"] for c in self.gc.google_calendars()}
+        self._checks = {}
+        for c in self._cals or []:
+            cb = QCheckBox(c["name"])
+            col = c.get("color") or ACCENT
+            cb.setStyleSheet(f"QCheckBox {{ font-size:9.5pt; spacing:8px; }}"
+                             f"QCheckBox::indicator {{ width:15px; height:15px; border-radius:4px;"
+                             f" border:1.5px solid {col}; background:{k['card']}; }}"
+                             f"QCheckBox::indicator:checked {{ background:{col}; border-color:{col}; }}")
+            cb.setChecked(c["id"] in saved if saved else (c.get("selected") or c.get("primary")))
+            self._checks[c["id"]] = cb
+            lv.addWidget(cb)
+        if not self._cals:
+            lv.addWidget(text(T("캘린더가 없습니다."), "sub"))
+        lv.addStretch(1)
+        self.cal_area.setWidget(w)
+        self.adjustSize()
+
+    # 구글 ----------------------------------------------------------------------
+    def _login(self):
+        import threading
+        self._cancel.clear()
+        self.gmsg.setText("")
+        self._google_ui(busy=True)
+
+        def work():
+            try:
+                tok = self.gg.login(self._cancel, open_url=lambda u: QDesktopServices.openUrl(QUrl(u)))
+                cals = self.gg.calendars(tok["access_token"])
+                self._signed.emit(tok, cals, "")
+            except Exception as e:
+                self._signed.emit(None, None, "" if self._cancel.is_set() else str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_signed(self, tok, cals, err):
+        if tok is None:
+            if err:
+                self.gmsg.setText(T("구글 로그인에 실패했습니다: {e}", e=err))
+            self._google_ui()
+            return
+        email = next((c["id"] for c in cals if c.get("primary")), "")
+        self.gc.st.remove("gcal/gcals")         # 새 계정이면 예전 선택은 버린다
+        self.gc.google_save(tok, email)
+        self._cals = cals
+        self._google_ui()
+        self._fill_calendars()
+
+    def _load_calendars(self):
+        import threading
+        self.gmsg.setText(T("캘린더 목록을 불러오는 중…"))
+
+        def work():
+            try:
+                self._listed.emit(self.gg.calendars(self.gc.google_token()), "")
+            except self.gg.AuthExpired:
+                self._listed.emit(None, "expired")
+            except Exception as e:
+                self._listed.emit(None, str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_listed(self, cals, err):
+        if cals is None:
+            if err == "expired":
+                self.gmsg.setText("")
+                self._google_ui()
+            else:                                # 인터넷이 없으면 저장된 선택만 보여 준다
+                self.gmsg.setText(T("캘린더 목록을 불러오지 못했습니다: {e}", e=err))
+                self._cals = [dict(c, selected=True) for c in self.gc.google_calendars()]
+                self._fill_calendars()
+            return
+        self.gmsg.setText("")
+        self._cals = cals
+        self._fill_calendars()
+
+    def _logout(self):
+        self.gc.google_disconnect()
+        self._cals, self._checks = None, {}
+        self.cal_area.takeWidget()
+        self._google_ui()
+
+    def reject(self):
+        self._cancel.set()
+        super().reject()
+
+    # 저장 ----------------------------------------------------------------------
     def _ok(self):
+        google_on = self.gc.google_connected() and not self.gc.google_expired()
+        picked = [c for c in (self._cals or []) if c["id"] in self._checks and self._checks[c["id"]].isChecked()]
         urls = [u.strip() for u in self.urls.toPlainText().splitlines() if u.strip()]
-        if not urls:
-            self.msg.setText(T("캘린더 주소를 넣어 주세요."))
+        if google_on and self._cals is not None and not picked and not urls:
+            self.msg.setText(T("대시보드에 보일 캘린더를 하나 이상 체크해 주세요."))
             return
-        self.msg.setText(T("연결을 확인하는 중…"))
-        QGuiApplication.processEvents()
-        err = self.gc.test(urls)
-        if err:
-            self.msg.setText(err)
+        if not google_on and not urls:
+            self.msg.setText(T("Google 로그인을 하거나 캘린더 주소를 넣어 주세요.") if self.gg.available()
+                             else T("캘린더 주소를 넣어 주세요."))
             return
+        if urls:
+            self.msg.setText(T("연결을 확인하는 중…"))
+            QGuiApplication.processEvents()
+            err = self.gc.test(urls)
+            if err:
+                self.msg.setText(err)
+                return
         self.gc.save(urls)
+        if google_on and self._cals is not None:
+            self.gc.google_set_calendars(picked)
         self.accept()
 
 
@@ -742,6 +936,8 @@ class LibItem:
 LIB_EXTRA = "library/extra"    # 직접 추가한 파일 경로 목록
 LIB_DIRS = "library/folders"   # 직접 추가한 폴더 (그 안의 도면 · 문서를 모두 넣음)
 LIB_HIDDEN = "library/hidden"  # 라이브러리에서 뺀 파일 (파일은 그대로 둠)
+LIB_BRAIN = "library/use_brain"  # 세컨드 브레인이 읽은 업무 폴더도 보일지 (기본: 아니오, 지정한 폴더만)
+_dir_cache: dict[str, tuple[float, list]] = {}   # 지정 폴더 → (읽은 시각, [(경로, 크기, 수정 시각)])
 
 
 def _jget(settings, key, default):
@@ -767,39 +963,61 @@ def _stat_item(path: str, cat: str) -> LibItem | None:
         st = os.stat(path)
     except OSError:
         return None
-    return LibItem(path, os.path.basename(path), os.path.splitext(path)[1].lower(), st.st_mtime, st.st_size, cat, True)
+    return LibItem(path, os.path.basename(path), cadpreview.lib_ext(path), st.st_mtime, st.st_size, cat, True)
 
 
-def lib_items(settings, kind: int | None = None) -> list[LibItem]:
-    """라이브러리 항목: 세컨드 브레인이 읽은 업무 폴더 + 직접 추가한 파일 · 폴더 − 뺀 파일. kind=None 이면 모두."""
+def lib_use_brain(settings) -> bool:
+    return str(settings.value(LIB_BRAIN, "false")).lower() in ("1", "true", "yes")
+
+
+def _scan_dir(root: str, fresh=False) -> list:
+    """지정 폴더(하위 폴더 포함) 안의 도면 · 3D 모델 · 문서. 1분 동안은 읽은 결과를 다시 쓴다."""
+    hit = _dir_cache.get(root)
+    if hit and not fresh and time.time() - hit[0] < 60:
+        return hit[1]
+    out = []
+    for dp, dns, fns in os.walk(root):
+        dns[:] = [x for x in dns if not x.startswith((".", "$", "~"))]
+        for f in fns:
+            if f.startswith("~$") or _kind_of(cadpreview.lib_ext(f)) < 0:
+                continue
+            p = os.path.join(dp, f)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            out.append((p, st.st_size, st.st_mtime))
+        if len(out) > 50000:
+            break
+    _dir_cache[root] = (time.time(), out)
+    return out
+
+
+def lib_dir_count(root: str) -> int:
+    return len(_scan_dir(root))
+
+
+def lib_items(settings, kind: int | None = None, fresh=False) -> list[LibItem]:
+    """라이브러리 항목: 지정한 폴더(하위 폴더 포함) + 직접 추가한 파일 − 뺀 파일. kind=None 이면 모두.
+    '세컨드 브레인이 읽은 업무 폴더도 같이 보기' 를 켜면 세컨드 브레인의 파일도 더한다 (기본은 끔)."""
     hidden = {fs.norm(p) for p in _jget(settings, LIB_HIDDEN, [])}
     out: dict[str, LibItem] = {}
-    d = store().data
-    if d is not None:
-        for n in d.nodes:
-            if n.kind == "file" and _kind_of(n.ext) >= 0:
-                out[fs.norm(n.path)] = LibItem(n.path, n.name, n.ext, n.mtime, n.size,
-                                               d.cats[n.cat].name if n.cat >= 0 else "")
+    for root in _jget(settings, LIB_DIRS, []):
+        base = os.path.dirname(root.rstrip("\\/")) or root
+        for p, size, mt in _scan_dir(root, fresh):
+            cat = os.path.relpath(os.path.dirname(p), base).replace("\\", " › ").replace("/", " › ")   # 분류: 폴더 › 하위 폴더
+            out.setdefault(fs.norm(p), LibItem(p, os.path.basename(p), cadpreview.lib_ext(p), mt, size, cat, True))
     mine = T("직접 추가")
     for p in _jget(settings, LIB_EXTRA, []):
         it = _stat_item(p, mine)
         if it:
             out.setdefault(fs.norm(p), it)
-    for root in _jget(settings, LIB_DIRS, []):
-        cnt = 0
-        for dp, dns, fns in os.walk(root):
-            dns[:] = [x for x in dns if not x.startswith((".", "$", "~"))]
-            for f in fns:
-                if _kind_of(os.path.splitext(f)[1].lower()) < 0 or f.startswith("~$"):
-                    continue
-                p = os.path.join(dp, f)
-                if fs.norm(p) not in out:
-                    it = _stat_item(p, os.path.basename(root.rstrip("\\/")) or root)
-                    if it:
-                        out[fs.norm(p)] = it
-                cnt += 1
-            if cnt > 3000:
-                break
+    d = store().data if lib_use_brain(settings) else None
+    if d is not None:
+        for n in d.nodes:
+            if n.kind == "file" and _kind_of(cadpreview.lib_ext(n.name)) >= 0:
+                out.setdefault(fs.norm(n.path), LibItem(n.path, n.name, cadpreview.lib_ext(n.name), n.mtime, n.size,
+                                                        d.cats[n.cat].name if n.cat >= 0 else ""))
     items = [it for k, it in out.items() if k not in hidden]
     if kind is not None:
         items = [it for it in items if _kind_of(it.ext) == kind]
@@ -814,17 +1032,42 @@ def file_menu(parent, win, n, settings, after) -> QMenu:
     m.addAction(T("경로 복사"), lambda: QGuiApplication.clipboard().setText(n.path))
     m.addSeparator()
     sub = m.addMenu(T("상태 정리"))
-    tags = _tags(settings)
-    for name, _col in TAGS:
-        a = sub.addAction(T(name))
-        a.setCheckable(True)
-        a.setChecked(tags.get(n.path) == name)
-        a.triggered.connect(lambda _=False, name=name: _set_tag(settings, n.path, name, after))
-    sub.addSeparator()
-    sub.addAction(T("상태 지우기"), lambda: _set_tag(settings, n.path, None, after))
+    tag_menu(sub, parent, settings, _tags(settings).get(n.path), lambda t: _set_tag(settings, n.path, t, after))
+    m.addSeparator()
+    from .libpanel import pick_custom_image             # 미리보기 그림 직접 넣기 (카드 그림 · 미리보기 칸에 먼저 쓰임)
+    m.addAction(T("미리보기 그림 넣기…"), lambda: pick_custom_image(parent, settings, n.path) and after())
+    if cadpreview.custom_image(settings, n.path):
+        m.addAction(T("미리보기 그림 지우기"), lambda: (cadpreview.clear_custom_image(settings, n.path), after()))
     m.addSeparator()
     m.addAction(T("라이브러리에서 빼기 (파일은 그대로)"), lambda: (lib_hide(settings, [n.path]), after()))
     return m
+
+
+def custom_tags(settings) -> list[str]:
+    """'직접 입력' 으로 적어 쓰고 있는 상태들 (많이 쓴 순, 최대 8개)."""
+    from collections import Counter
+    c = Counter(t for t in _tags(settings).values() if t and t not in dict(TAGS) and t not in OLD_TAGS)
+    return [t for t, _n in c.most_common(8)]
+
+
+def tag_menu(sub: QMenu, parent, settings, current, apply):
+    """상태 정리 메뉴: 검토 중 · 승인 · (직접 적어 쓴 상태들) · 직접 입력… · 상태 지우기."""
+    for name in [t for t, _c in TAGS] + custom_tags(settings):
+        a = sub.addAction(T(name))
+        a.setCheckable(True)
+        a.setChecked(current == name)
+        a.triggered.connect(lambda _=False, name=name: apply(name))
+    sub.addSeparator()
+
+    def ask():
+        from PySide6.QtWidgets import QInputDialog
+        t, ok = QInputDialog.getText(parent, T("상태 직접 입력"), T("상태 이름"),
+                                     text=current if current and current not in dict(TAGS) else "")
+        t = (t or "").strip()[:20]
+        if ok and t:
+            apply(t)
+    sub.addAction(T("직접 입력…"), ask)
+    sub.addAction(T("상태 지우기"), lambda: apply(None))
 
 
 def lib_hide(settings, paths):
@@ -848,81 +1091,49 @@ class Tile(QFrame):
 
 
 class LibrarySection(Section):
-    """세컨드 브레인이 읽은 업무 폴더에서 2D 도면 · 3D 모델 · 문서를 모아 보고, 상태(사용 중 · 검토 중 …)로 정리한다."""
+    """내가 지정한 폴더(라이브러리 폴더)의 2D 도면 · 3D 모델 · 문서를 모아 보고, 상태(검토 중 · 승인 · 직접 입력)로 정리한다."""
 
     def __init__(self, page):
         super().__init__(page, "bookmark", T("라이브러리"))
         self.kind = 0
 
     def fill(self):
+        """2D 도면 · 3D 모델 · 문서를 긴 가로 막대로 위에서 아래로. 막대를 누르면 그 종류로 라이브러리 창이 열린다."""
         k = pal()
         full = _tool("expand", T("라이브러리 전체 보기 · 정리"))
         full.clicked.connect(self.open_all)
         self.tools.addWidget(full)
-        loading = store().data is None
         self.sub.setText(T("도면 · 문서"))
-        tiles = QHBoxLayout()
-        tiles.setSpacing(6)
+        loading = lib_use_brain(self.page.settings) and store().data is None
+        items = [] if loading else lib_items(self.page.settings)
+        counts = [sum(1 for it in items if _kind_of(it.ext) == i) for i in range(len(LIBRARY))]
         for i, (name, ic, _exts) in enumerate(LIBRARY):
-            on = i == self.kind
             b = Tile(lambda i=i: self._kind(i))
-            b.setObjectName("libtile")
-            b.setFixedHeight(34)
+            b.setObjectName("libbar")
+            b.setFixedHeight(40)
             b.setToolTip(T("{name} 갤러리 열기 (추가 · 빼기 · 상태 정리)", name=T(name)))
-            b.setStyleSheet(f"QFrame#libtile {{ background:{k['sel'] if on else k['card2']}; border:1.5px solid "
-                            f"{ACCENT if on else k['line']}; border-radius:9px; }}"
-                            f"QFrame#libtile:hover {{ border-color:{ACCENT}; }}")
-            top = QHBoxLayout(b)
-            top.setContentsMargins(8, 0, 8, 0)
-            top.setSpacing(5)
-            top.addStretch(1)
-            il = QLabel()
-            il.setPixmap(icons.pixmap(ic, ACCENT if on else k["mut"], 14))
-            top.addWidget(il)
-            nm = QLabel({"2D 도면": "2D", "3D 모델": "3D", "문서": "Docs"}.get(name, name) if dashlang.en() else name)
-            nm.setStyleSheet(f"font-size:8.5pt; color:{k['ink'] if on else k['mut']};"
-                             f" font-weight:{'bold' if on else 'normal'};")
-            top.addWidget(nm)
-            top.addStretch(1)
-            tiles.addWidget(b, 1)
-        self.body.addLayout(tiles)
-        if loading:
-            self.body.addWidget(text(T("세컨드 브레인이 업무 폴더를 살펴보는 중입니다…"), "sub", wrap=True))
-            return
-        files = sorted(lib_items(self.page.settings, self.kind), key=lambda n: -n.mtime)[:12]
-        tags = _tags(self.page.settings)
-        if not files:
-            self.body.addWidget(text(T("업무 폴더에 {kind} 파일이 없습니다. 세컨드 브레인의 ⋯ 메뉴에서 도면 · 문서 폴더를 추가하세요.",
-                                       kind=T(LIBRARY[self.kind][0])), "sub", wrap=True))
-        lst = self.list_area(1) if files else None
-        for n in files:
-            b = _row_button()
-            b.setToolTip(n.path + "\n" + T("오른쪽 버튼: 폴더에서 보기 · 상태 정리"))
+            b.setStyleSheet(f"QFrame#libbar {{ background:{k['card2']}; border:1.5px solid {k['line']}; border-radius:10px; }}"
+                            f"QFrame#libbar:hover {{ border-color:{ACCENT}; }}")
             h = QHBoxLayout(b)
-            h.setContentsMargins(6, 0, 6, 0)
-            h.setSpacing(8)
-            h.addWidget(_badge(n.ext))
-            nm = QLabel(_short(n.name, 20))
-            nm.setStyleSheet("font-size:8.8pt;")
+            h.setContentsMargins(12, 0, 12, 0)
+            h.setSpacing(9)
+            il = QLabel()
+            il.setPixmap(icons.pixmap(ic, ACCENT, 16))
+            h.addWidget(il)
+            nm = QLabel(T(name))
+            nm.setStyleSheet(f"font-size:9.2pt; color:{k['ink']}; font-weight:bold;")
             h.addWidget(nm, 1)
-            tag = tags.get(n.path)
-            if tag:
-                col = dict(TAGS).get(tag, k["sub"])
-                tl = QLabel(T(tag))
-                tl.setStyleSheet(f"color:{col}; border:1px solid {col}; border-radius:7px; padding:0 5px; font-size:7pt;")
-                h.addWidget(tl)
-            else:
-                h.addWidget(text(ago(n.mtime), "sub"))
-            b.clicked.connect(lambda _=False, p=n.path: self.win.open_path(p))
-            b.setContextMenuPolicy(Qt.CustomContextMenu)
-            b.customContextMenuRequested.connect(
-                lambda pos, b=b, n=n: file_menu(b, self.win, n, self.page.settings, self.refresh).exec(b.mapToGlobal(pos)))
-            lst.addWidget(b)
-        if files:
-            lst.addStretch(1)
-        more = pill(T("전체 보기 · 정리"), "chip")
-        more.clicked.connect(self.open_all)
-        self.body.addWidget(more)
+            cnt = QLabel("…" if loading else f"{counts[i]:,}")
+            cnt.setStyleSheet(f"font-size:8.8pt; color:{k['sub']};")
+            h.addWidget(cnt)
+            ar = QLabel()
+            ar.setPixmap(icons.pixmap("chevron_r", k["mut"], 12))
+            h.addWidget(ar)
+            self.body.addWidget(b)
+        if not loading and not _jget(self.page.settings, LIB_DIRS, []) and not lib_use_brain(self.page.settings) \
+                and not items:
+            self.body.addWidget(text(T("라이브러리에 보일 폴더를 아직 고르지 않았습니다. 막대를 누른 뒤 '폴더 지정' 에서 고르세요."),
+                                     "sub", wrap=True))
 
     def open_all(self):
         LibraryDialog(self.win, self.kind, self.page).exec()
@@ -942,14 +1153,56 @@ class CardDelegate(QStyledItemDelegate):
         super().__init__(dlg)
         self.dlg = dlg
         self.thumbs: dict[str, QPixmap | None] = {}
+        self.bgs: dict[str, QColor] = {}
+        self.loader = cadpreview.Loader(self)           # DWG · PRT · STEP · Windows 썸네일은 백그라운드에서 만든다
+        self.loader.ready.connect(self._ready)
+        self.flags = {}
+        self.forget()
+
+    def forget(self, path: str | None = None):
+        """그림을 다시 만든다 (설정 · 직접 넣은 그림 · 3D 그림이 바뀌었을 때)."""
+        from .libpanel import flags
+        self.flags = flags(self.dlg.st)
+        if path is None:
+            self.thumbs.clear()
+            self.loader.forget()
+        else:
+            self.thumbs.pop(path, None)
+            self.loader.forget(path)
+
+    def _ready(self, path):
+        self.thumbs.pop(path, None)
+        self.dlg.grid.viewport().update()
 
     def sizeHint(self, _opt, _idx):
         return QSize(self.W + 14, self.H + 14)
 
+    def _fit(self, path, img, fill=False):
+        """카드 그림 칸에 맞춘다. 문서 · 사진은 칸을 채우고, 도면 · 모델 그림은 전체가 보이게 (남는 곳은 그림 가장자리 색)."""
+        if img is None or img.isNull():
+            return None
+        dpr = self.dlg.devicePixelRatioF()
+        box = QSize(round(self.W * dpr), round((self.TH - 6) * dpr))
+        img = img.scaled(box, Qt.KeepAspectRatioByExpanding if fill else Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self.bgs[path] = QColor(img.pixel(0, 0)) if not fill else QColor("#ffffff")
+        pm = QPixmap.fromImage(img)
+        pm.setDevicePixelRatio(dpr)
+        return pm
+
     def _thumb(self, path):
-        if path not in self.thumbs:
+        if path in self.thumbs:
+            return self.thumbs[path]
+        from PySide6.QtGui import QImage
+        f = self.flags
+        ext = cadpreview.lib_ext(path)
+        custom = cadpreview.custom_image(self.dlg.st, path)
+        pm = None
+        if custom:                                       # 직접 넣은 그림이 먼저
+            pm = self._fit(path, QImage(custom))
+        elif not f.get("library/pv_on", True):
             pm = None
-            if os.path.splitext(path)[1].lower() in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"):
+        elif ext in cadpreview.IMG_EXTS:
+            if f.get("library/pv_doc", True):
                 from PySide6.QtGui import QImageReader
                 r = QImageReader(path)
                 r.setAutoTransform(True)
@@ -957,20 +1210,23 @@ class CardDelegate(QStyledItemDelegate):
                 if sz.isValid() and sz.width() > 0:
                     sc = max(self.W / sz.width(), self.TH / sz.height())
                     r.setScaledSize(QSize(int(sz.width() * sc) + 1, int(sz.height() * sc) + 1))
-                    img = r.read()
-                    pm = QPixmap.fromImage(img) if not img.isNull() else None
-            elif os.path.splitext(path)[1].lower() in docpreview.DOC_EXTS:
+                    pm = self._fit(path, r.read(), fill=True)
+        elif ext in docpreview.DOC_EXTS:
+            if f.get("library/pv_doc", True):
                 try:
                     st = os.stat(path)
-                    pv = docpreview.preview(path, os.path.splitext(path)[1].lower(), st.st_mtime) \
-                        if st.st_size < 50_000_000 else None
+                    pv = docpreview.preview(path, ext, st.st_mtime) if st.st_size < 50_000_000 else None
                 except OSError:
                     pv = None
                 if pv is not None and pv.image is not None:
-                    img = pv.image.scaled(QSize(self.W, self.TH), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-                    pm = QPixmap.fromImage(img)
-            self.thumbs[path] = pm
-        return self.thumbs[path]
+                    pm = self._fit(path, pv.image, fill=True)
+        else:
+            img = self.loader.get(path, ext, f, QSize(self.W, self.TH))
+            if img is None and not self.loader.known(path):
+                return None                              # 만드는 중: 다 되면 _ready 가 다시 그린다
+            pm = self._fit(path, img)
+        self.thumbs[path] = pm
+        return pm
 
     def paint(self, p, opt, idx):
         it: LibItem = idx.data(Qt.UserRole)
@@ -996,9 +1252,10 @@ class CardDelegate(QStyledItemDelegate):
         kc = ["#0f6cbd", "#7a4cc2", "#6b7280"][max(0, _kind_of(it.ext))]     # 종류별 기본 색 (2D · 3D · 문서)
         label, tag_col = BADGE.get(it.ext, (it.ext[1:5].upper() or "?", kc))
         if pm is not None:
-            p.fillRect(tr, QColor("#ffffff"))
-            top = tr.top() if pm.height() > tr.height() and pm.height() > pm.width() * 0.9 else tr.center().y() - pm.height() / 2
-            p.drawPixmap(int(tr.center().x() - pm.width() / 2), int(top), pm)   # 세로 문서는 윗부분(제목)을 보여 줌
+            p.fillRect(tr, self.bgs.get(it.path, QColor("#ffffff")))
+            pw, ph = pm.width() / pm.devicePixelRatio(), pm.height() / pm.devicePixelRatio()
+            top = tr.top() if ph > tr.height() and ph > pw * 0.9 else tr.center().y() - ph / 2
+            p.drawPixmap(QPointF(tr.center().x() - pw / 2, top), pm)   # 세로 문서는 윗부분(제목)을 보여 줌
         else:
             g = QLinearGradient(tr.topLeft(), tr.bottomRight())
             base = QColor(tag_col)
@@ -1026,7 +1283,7 @@ class CardDelegate(QStyledItemDelegate):
         # 상태 표
         tag = self.dlg.tags.get(it.path)
         if tag:
-            col = QColor(dict(TAGS).get(tag, "#888"))
+            col = QColor(tag_color(tag))
             f = QFont(opt.font)
             f.setPointSizeF(7.5)
             f.setBold(True)
@@ -1071,7 +1328,9 @@ class LibraryDialog(QDialog):
         self.tags = _tags(self.st)
         k = pal()
         self.setWindowTitle(T("라이브러리 — 도면 · 문서 정리"))
-        self.resize(1080, 700)
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint
+                            | Qt.WindowCloseButtonHint)        # 제목 막대에 최소화 · 최대화 · 닫기
+        self.resize(1280 if cadpreview.opt(self.st, "library/pv_panel") else 1080, 720)
         self.setStyleSheet(f"QDialog {{ background:{k['stage']}; }}")
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 16, 20, 14)
@@ -1106,6 +1365,17 @@ class LibraryDialog(QDialog):
             self.kind_btns.append(b)
         head.addWidget(seg)
         head.addStretch(1)
+        b_dirs = pill(T("폴더 지정"), "chip")
+        b_dirs.setToolTip(T("라이브러리에 보일 폴더 고르기 · 빼기"))
+        b_dirs.clicked.connect(self.manage_folders)
+        head.addWidget(b_dirs)
+        b_pv = _tool("sliders", T("미리보기 설정"), 30)
+        b_pv.clicked.connect(self.preview_settings)
+        head.addWidget(b_pv)
+        self.b_panel = _tool("panel", T("미리보기 칸 보이기 · 숨기기"), 30)
+        self.b_panel.setCheckable(True)
+        self.b_panel.clicked.connect(self.toggle_panel)
+        head.addWidget(self.b_panel)
         self.view_btns = []
         for i, (ic, tip) in enumerate((("grid", T("격자로 보기")), ("list", T("목록으로 보기")))):
             b = _tool(ic, tip, 30)
@@ -1122,8 +1392,7 @@ class LibraryDialog(QDialog):
         self.q.setClearButtonEnabled(True)
         self.q.textChanged.connect(self.fill)
         bar.addWidget(self.q, 1)
-        self.tag_box = QComboBox()
-        self.tag_box.addItems([T("모든 상태")] + [T(t) for t, _ in TAGS] + [T("상태 없음")])
+        self.tag_box = QComboBox()                  # 항목 값: "" 모든 상태 · 상태 이름 · "\0" 상태 없음 (reload 에서 채움)
         self.tag_box.currentIndexChanged.connect(self.fill)
         bar.addWidget(self.tag_box)
         self.sort_box = QComboBox()
@@ -1147,7 +1416,8 @@ class LibraryDialog(QDialog):
         self.grid.setSpacing(0)
         self.grid.setMouseTracking(True)
         self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.grid.setItemDelegate(CardDelegate(self))
+        self.delegate = CardDelegate(self)
+        self.grid.setItemDelegate(self.delegate)
         self.grid.setStyleSheet("QListWidget { background:transparent; border:none; outline:0; }"
                                 "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover "
                                 "{ background:transparent; border:none; }")
@@ -1171,32 +1441,118 @@ class LibraryDialog(QDialog):
         self.tree.setStyleSheet(f"QTreeWidget {{ background:{k['card']}; color:{k['ink']}; border:1px solid {k['line']};"
                                 f" border-radius:10px; font-size:9pt; }} QTreeWidget::item {{ height:26px; }}")
         self.stack.addWidget(self.tree)
-        v.addWidget(self.stack, 1)
+        # 오른쪽 미리보기 칸 (DWG · PRT 그림, STEP 3D, 문서 쪽)
+        from PySide6.QtWidgets import QSplitter
+
+        from .libpanel import CadPanel
+        self.panel = CadPanel(self.st, lambda p: self.win.open_path(p))
+        self.panel.changed.connect(self._custom_changed)
+        split = QSplitter(Qt.Horizontal)
+        split.setChildrenCollapsible(False)
+        split.setHandleWidth(10)
+        split.setStyleSheet("QSplitter::handle { background:transparent; }")
+        split.addWidget(self.stack)
+        split.addWidget(self.panel)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        split.setSizes([800, 420])
+        v.addWidget(split, 1)
+        self.grid.itemSelectionChanged.connect(self._sel_changed)
+        self.tree.itemSelectionChanged.connect(self._sel_changed)
         self.empty = text("", "sub", wrap=True)
         self.empty.setAlignment(Qt.AlignCenter)
         v.addWidget(self.empty)
+        self.b_pick = pill(T("보일 폴더 고르기"), "primary")
+        self.b_pick.clicked.connect(self.manage_folders)
+        v.addWidget(self.b_pick, 0, Qt.AlignCenter)
         v.addWidget(text(T("두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  "
                            "Delete 키로 고른 항목 빼기 (파일은 지우지 않음)"), "sub"))
         from PySide6.QtGui import QKeySequence, QShortcut
         QShortcut(QKeySequence.Delete, self, activated=self._hide_selected)
+        QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self.close)       # Esc: 창 닫기
+        self.set_panel(cadpreview.opt(self.st, "library/pv_panel"))
         self.view = int(self.st.value("library/view", 0) or 0)
         self.reload()
         self.set_kind(kind)
         self.set_view(self.view)
 
     # 데이터 ----------------------------------------------------------------
-    def reload(self):
-        self.items = lib_items(self.st)
+    def reload(self, fresh=False):
+        self.items = lib_items(self.st, fresh=fresh)
         self.tags = _tags(self.st)
+        cur = self.tag_box.currentData()
+        self.tag_box.blockSignals(True)
+        self.tag_box.clear()
+        self.tag_box.addItem(T("모든 상태"), "")
+        for t in [t for t, _c in TAGS] + [t for t in custom_tags(self.st)] + \
+                sorted({t for t in self.tags.values() if t in OLD_TAGS}):
+            self.tag_box.addItem(T(t), t)
+        self.tag_box.addItem(T("상태 없음"), "\0")
+        i = self.tag_box.findData(cur) if cur is not None else 0
+        self.tag_box.setCurrentIndex(max(0, i))
+        self.tag_box.blockSignals(False)
         for i, b in enumerate(self.kind_btns):
             n = len(self.items) if i == len(LIBRARY) else sum(1 for x in self.items if _kind_of(x.ext) == i)
             name = LIBRARY[i][0] if i < len(LIBRARY) else "모두"
             b.setText(f"{T(name)}  {n:,}")
 
     def changed(self):
+        self.delegate.forget()
         self.reload()
         self.fill()
         self.page.refresh_section("library")
+        self._sel_changed()
+
+    # 미리보기 칸 · 폴더 · 설정 ---------------------------------------------------------------
+    def set_panel(self, on: bool):
+        self.panel.setVisible(on)
+        self.b_panel.setChecked(on)
+
+    def toggle_panel(self):
+        on = not self.panel.isVisible()
+        self.st.setValue("library/pv_panel", on)
+        self.set_panel(on)
+        if on:
+            self._sel_changed()
+
+    def _sel_changed(self):
+        if not self.panel.isVisible():
+            return
+        sel = self.selected()
+        it = sel[0] if len(sel) == 1 else None
+        if it is not self.panel.item:
+            self.panel.show_item(it)
+
+    def done(self, r):
+        from . import office
+        office.on_cad_thumb = None                     # 창을 닫으면 3D 그림 알림을 받을 곳이 없다
+        super().done(r)
+
+    def _custom_changed(self, path):
+        self.delegate.forget(path)
+        self.grid.viewport().update()
+        self.page.refresh_section("library")
+
+    def manage_folders(self):
+        from .libpanel import LibFoldersDialog
+        LibFoldersDialog(self, self.st, LIB_DIRS, LIB_BRAIN, lib_dir_count).exec()
+        self.reload(fresh=True)
+        self.fill()
+        self.page.refresh_section("library")
+
+    def preview_settings(self):
+        from .libpanel import PreviewSettingsDialog
+
+        def missing():
+            return [it.path for it in self.items if it.ext in cadpreview.STEP_EXTS and cadpreview.snapshot(it.path) is None
+                    and not cadpreview.custom_image(self.st, it.path)]
+        d = PreviewSettingsDialog(self, self.st, missing, self.panel)
+        d.exec()
+        self.delegate.forget()
+        self.set_panel(cadpreview.opt(self.st, "library/pv_panel"))
+        self.grid.viewport().update()
+        self.panel.item = None
+        self._sel_changed()
 
     def set_kind(self, i):
         self.kind = i
@@ -1213,8 +1569,8 @@ class LibraryDialog(QDialog):
 
     def shown(self) -> list[LibItem]:
         q = self.q.text().strip().lower()
-        ti = self.tag_box.currentIndex()            # 0 = 모든 상태, 끝 = 상태 없음, 그 사이 = TAGS (저장 값은 한국어)
-        tsel = TAGS[ti - 1][0] if 0 < ti <= len(TAGS) else ("" if ti == 0 else None)
+        tv = self.tag_box.currentData()             # "" = 모든 상태, "\0" = 상태 없음, 그 밖 = 상태 이름 (저장 값은 한국어)
+        tsel = None if tv == "\0" else (tv or "")
         out = []
         for it in self.items:
             if self.kind < len(LIBRARY) and _kind_of(it.ext) != self.kind:
@@ -1246,13 +1602,19 @@ class LibraryDialog(QDialog):
             ti.setData(0, Qt.UserRole, it)
             ti.setToolTip(0, it.path)
             if tag:
-                ti.setForeground(2, QColor(dict(TAGS).get(tag, "#888")))
+                ti.setForeground(2, QColor(tag_color(tag)))
             self.tree.addTopLevelItem(ti)
         self.count.setText(T("{n}개", n=f"{len(rows):,}"))
         self.empty.setVisible(not rows)
+        no_dirs = not _jget(self.st, LIB_DIRS, []) and not lib_use_brain(self.st)
+        self.b_pick.setVisible(not rows and no_dirs)
         if not rows:
-            self.empty.setText(T("항목이 없습니다. '＋ 추가' 로 파일이나 폴더를 넣거나, 세컨드 브레인에 업무 폴더를 추가하세요.")
-                               if not self.items else T("조건에 맞는 항목이 없습니다."))
+            if no_dirs:
+                self.empty.setText(T("라이브러리에 보일 폴더를 아직 고르지 않았습니다.") + "\n" +
+                                   T("폴더를 고르면 그 안의 도면 · 3D 모델 · 문서만 여기에 모입니다."))
+            else:
+                self.empty.setText(T("항목이 없습니다. '＋ 추가' 로 파일이나 폴더를 넣거나, 세컨드 브레인에 업무 폴더를 추가하세요.")
+                                   if not self.items else T("조건에 맞는 항목이 없습니다."))
 
     # 고르기 · 메뉴 --------------------------------------------------------------
     def selected(self) -> list[LibItem]:
@@ -1270,10 +1632,7 @@ class LibraryDialog(QDialog):
             return
         m = QMenu(w)
         sub = m.addMenu(T("상태 정리 ({n}개)", n=len(sel)))
-        for name, _c in TAGS:
-            sub.addAction(T(name), lambda name=name: self._tag_many(sel, name))
-        sub.addSeparator()
-        sub.addAction(T("상태 지우기"), lambda: self._tag_many(sel, None))
+        tag_menu(sub, w, self.st, None, lambda t: self._tag_many(sel, t))
         m.addAction(T("라이브러리에서 빼기 ({n}개, 파일은 그대로)", n=len(sel)), self._hide_selected)
         m.exec(gpos)
 
@@ -1774,6 +2133,13 @@ class SkillSection(Section):
         self.win.open_path(d)
 
     def use(self, name, path):
+        """기본 양식: 편집 창을 띄워 내용을 쓰고 저장 (hub/formeditor.py).
+        내 양식(회사 파일 .hwp · .docx …): 예전처럼 저장할 곳을 고르고 복사해 연다."""
+        if not path:
+            from .formeditor import open_form
+            open_form(self.win, name)
+            return
+        self.last_dir = self.page.settings.value("forms/last_dir", "") or self.last_dir
         ext = os.path.splitext(path)[1].lower() if path else ".xlsx"
         ext = {".dotx": ".docx", ".xltx": ".xlsx"}.get(ext, ext)
         start = os.path.join(self.last_dir, forms.new_name(T(name), ext))
@@ -1830,63 +2196,111 @@ def claude_tasks() -> list[dict]:
     return sorted(out, key=lambda t: -t["mtime"])
 
 
-def _claude_targets() -> list[list[str]]:
-    """Claude 데스크톱 앱을 여는 방법들 (먼저 되는 것을 쓴다)."""
+def _claude_targets() -> list[str]:
+    """Claude 데스크톱 앱 실행 파일 (설치 프로그램으로 깐 경우)."""
     out = []
     la = os.environ.get("LOCALAPPDATA", "")
     for p in (os.path.join(la, "AnthropicClaude", "claude.exe"), os.path.join(la, "Programs", "Claude", "Claude.exe"),
               os.path.join(la, "Programs", "claude", "Claude.exe")):
-        if la and os.path.isfile(p):
-            out.append([p])
+        if la and os.path.isfile(p) and p not in out:
+            out.append(p)
     return out
 
 
 def _claude_app_id() -> str:
-    """스토어(MSIX) 로 깔린 Claude 는 실행 파일을 직접 못 부르므로 시작 메뉴 앱 ID 로 연다."""
-    import subprocess
+    """스토어(MSIX) 로 깐 Claude 의 앱 ID (예: Claude_xxxx!Claude).
+    예전에는 PowerShell(Get-StartApps) 로 찾았는데, Hub 안에서 PowerShell 을 띄우면
+    'powershell.exe - 응용 프로그램 오류 (0xc0000142)' 창이 뜨는 PC 가 있어 레지스트리에서 직접 읽는다."""
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                            "(Get-StartApps | Where-Object { $_.Name -eq 'Claude' } | Select-Object -First 1).AppID"],
-                           capture_output=True, text=True, timeout=8,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return r.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+        import winreg
+    except ImportError:
         return ""
+    root = (r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion"
+            r"\AppModel\Repository\Packages")
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, root) as k:
+            i = 0
+            while True:
+                try:
+                    full = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                parts = full.split("_")
+                if len(parts) < 5 or not (parts[0].lower() == "claude" or "anthropic" in parts[0].lower()):
+                    continue
+                apps = []
+                try:
+                    with winreg.OpenKey(k, full) as pk:
+                        j = 0
+                        while True:
+                            try:
+                                apps.append(winreg.EnumKey(pk, j))
+                            except OSError:
+                                break
+                            j += 1
+                except OSError:
+                    continue
+                if not apps:
+                    continue
+                app = next((a for a in apps if a.lower() == "claude"), None) or \
+                    next((a for a in apps if a.lower() == "app"), apps[0])
+                return f"{parts[0]}_{parts[-1]}!{app}"
+    except OSError:
+        pass
+    return ""
+
+
+def _claude_url_registered() -> bool:
+    """claude:// 주소가 이 PC 에 등록돼 있는지 (등록 안 된 주소를 열면 아무 반응이 없다)."""
+    try:
+        import winreg
+    except ImportError:
+        return False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "claude") as k:
+            winreg.QueryValueEx(k, "URL Protocol")
+        return True
+    except OSError:
+        return False
 
 
 def open_claude_app(win):
     """'Claude 에서 예약 관리': Claude 데스크톱 앱을 연다.
-    예전에는 claude:// 주소만 열었는데, 주소가 등록되지 않은 PC 에서는 아무 반응이 없었다."""
-    import subprocess
+    PowerShell · 명령 창 같은 다른 프로그램은 띄우지 않는다 (0xc0000142 오류 창 방지).
+    순서: 설치 폴더의 Claude.exe → 스토어 앱 → claude:// 주소 → 못 찾으면 설치 페이지."""
+    ok_msg = T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요.")
     if not sys.platform.startswith("win"):
-        if not QDesktopServices.openUrl(QUrl("claude://")):
+        if QDesktopServices.openUrl(QUrl("claude://")):
+            win.toast(ok_msg)
+        else:
             win.toast(T("Claude 데스크톱 앱을 찾지 못했습니다."), error=True)
         return
-    QGuiApplication.setOverrideCursor(Qt.WaitCursor)
-    try:
-        for cmd in _claude_targets():
-            try:
-                subprocess.Popen(cmd, close_fds=True)
-                win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
-                return
-            except OSError:
-                pass
-        app_id = _claude_app_id()
-        if app_id:
-            try:
-                subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + app_id], close_fds=True)
-                win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
-                return
-            except OSError:
-                pass
+    import subprocess
+    from app import updates
+    for exe in _claude_targets():
         try:
-            os.startfile("claude://")
-            win.toast(T("Claude 를 엽니다 — 왼쪽 메뉴의 '예약됨(Scheduled)' 에서 관리하세요."))
+            subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True, env=updates.clean_env(),
+                             creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+            win.toast(ok_msg)
             return
         except OSError:
             pass
-    finally:
-        QGuiApplication.restoreOverrideCursor()
+    app_id = _claude_app_id()
+    if app_id:
+        try:
+            os.startfile("shell:AppsFolder\\" + app_id)
+            win.toast(ok_msg)
+            return
+        except OSError:
+            pass
+    if _claude_url_registered():
+        try:
+            os.startfile("claude://")
+            win.toast(ok_msg)
+            return
+        except OSError:
+            pass
     win.toast(T("이 PC 에서 Claude 데스크톱 앱을 찾지 못했습니다. 설치 페이지를 엽니다."), error=True)
     QDesktopServices.openUrl(QUrl("https://claude.ai/download"))
 
@@ -2109,8 +2523,28 @@ class DashboardPage(QWidget):
         dashlang.set_lang(code)
         self._build()
         self.refresh()
-        if not self.standalone and hasattr(self.win, "_fill_settings"):
-            self.win._fill_settings()         # 환경 설정 화면도 같은 언어로
+        win = self.win
+        # Hub 안 대시보드 ↔ 새 창 대시보드도 같은 언어로
+        main = getattr(win, "dash", None)
+        others = [main]
+        try:
+            wr = getattr(main, "window_ref", None)
+            if wr is not None:
+                wr.setWindowTitle("Readystart Hub · " + T("대시보드"))
+                others.append(wr.page)
+        except RuntimeError:                  # 닫혀서 지워진 창
+            pass
+        for d in others:
+            if d is not None and d is not self:
+                try:
+                    d._build()
+                    d.refresh()
+                except RuntimeError:
+                    pass
+        if hasattr(win, "retranslate"):
+            win.retranslate()                 # Hub 전체(왼쪽 메뉴 · 검색 · 홈 · 앱 · 환경 설정 …)도 같은 언어로
+        elif hasattr(win, "_fill_settings"):
+            win._fill_settings()
         store().load(force=True)          # 분류 이름 중 '내 업무 폴더 · 낱개 파일' 도 새 언어로
 
     def _gcal_updated(self):

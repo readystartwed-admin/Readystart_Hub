@@ -214,9 +214,69 @@ class _Sheet:
                 '</worksheet>')
 
 
-def _layout(form: str, writer: str, T) -> _Sheet:
-    """양식 한 장을 칸 단위로 배치한다."""
-    spec = next(f for f in FORMS if f[0] == form)
+def form_spec(form: str):
+    """(이름, 설명, 구성) — FORMS 에서 이름으로 찾는다."""
+    return next(f for f in FORMS if f[0] == form)
+
+
+AMOUNT_COLS = [("No", 1), ("품명 · 내역", 4), ("수량", 1), ("단가", 2), ("금액", 2)]
+
+
+def default_value(label: str, writer: str) -> str:
+    """기본 정보 칸에 미리 채우는 값 (오늘 날짜 · 작성자)."""
+    if any(k in label for k in DATE_KEYS):
+        return f"{dt.date.today():%Y-%m-%d}"
+    if any(k in label for k in WRITER_KEYS):
+        return writer
+    return ""
+
+
+def _wide(ch: str) -> int:
+    import unicodedata
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
+def wrap_lines(text: str, width: int = 86) -> list[str]:
+    """글 칸 한 줄에 들어갈 만큼씩 자른다 (한글은 2칸으로 셈). 빈 줄은 그대로 둔다."""
+    out = []
+    for line in (text or "").splitlines():
+        cur, w = "", 0
+        for ch in line:
+            cw = _wide(ch)
+            if w + cw > width and cur:
+                cut = cur.rfind(" ")
+                if cut > len(cur) // 2:
+                    out.append(cur[:cut])
+                    cur = cur[cut + 1:]
+                    w = sum(_wide(c) for c in cur)
+                else:
+                    out.append(cur)
+                    cur, w = "", 0
+            cur += ch
+            w += cw
+        out.append(cur)
+    while out and not out[-1].strip():
+        out.pop()
+    return out
+
+
+def _num(v):
+    """숫자로 읽히면 숫자 (쉼표 · 원 허용), 아니면 None."""
+    t = str(v).replace(",", "").replace("원", "").strip()
+    try:
+        f = float(t)
+    except ValueError:
+        return None
+    return int(f) if f == int(f) else f
+
+
+def _layout(form: str, writer: str, T, values: dict | None = None) -> _Sheet:
+    """양식 한 장을 칸 단위로 배치한다.
+    values: 편집 창에서 쓴 내용 {"info": {칸: 값}, "text": {제목: 글}, "table": {제목: [[칸...], ...]}}.
+    없으면 빈 양식 (날짜 · 작성자만 미리 채움). 글 · 표가 칸보다 길면 줄을 늘린다."""
+    vals = values or {}
+    vi, vt, vb = vals.get("info", {}), vals.get("text", {}), vals.get("table", {})
+    spec = form_spec(form)
     name, desc, blocks = spec
     sh = _Sheet()
     today = f"{dt.date.today():%Y-%m-%d}"
@@ -234,11 +294,7 @@ def _layout(form: str, writer: str, T) -> _Sheet:
     r = 6
 
     def value_for(label):
-        if any(k in label for k in DATE_KEYS):
-            return today
-        if any(k in label for k in WRITER_KEYS):
-            return writer
-        return ""
+        return vi[label] if label in vi else default_value(label, writer)
 
     for b in blocks:
         kind = b[0]
@@ -255,19 +311,25 @@ def _layout(form: str, writer: str, T) -> _Sheet:
                 r += 1
         elif kind == "text":
             _t, title, n = b
+            lines = wrap_lines(vt.get(title, ""))
+            n = max(n, len(lines))
             sh.put(r, 1, T(title), S_SEC, span=COLS)
             sh.heights[r] = 22
             r += 1
             for i in range(n):
-                sh.put(r, 1, "", S_LINE_END if i == n - 1 else S_LINE, span=COLS)
+                sh.put(r, 1, lines[i] if i < len(lines) else "", S_LINE_END if i == n - 1 else S_LINE, span=COLS)
                 sh.heights[r] = 21
                 r += 1
         elif kind in ("table", "amount"):
             if kind == "amount":
                 _t, title, n = b
-                cols, total = [("No", 1), ("품명 · 내역", 4), ("수량", 1), ("단가", 2), ("금액", 2)], 4
+                cols, total = AMOUNT_COLS, 4
             else:
                 _t, title, cols, n, total = b
+            data = [list(row) for row in vb.get(title, [])]
+            while data and not any(str(x).strip() for j, x in enumerate(data[-1]) if cols[j][0] != "No"):
+                data.pop()
+            n = max(n, len(data))
             sh.put(r, 1, T(title), S_SEC, span=COLS)
             sh.heights[r] = 22
             r += 1
@@ -281,19 +343,26 @@ def _layout(form: str, writer: str, T) -> _Sheet:
             r += 1
             first = r
             for i in range(n):
+                row = data[i] if i < len(data) else []
                 for j, (label, w) in enumerate(cols):
                     c = starts[j]
+                    val = str(row[j]).strip() if j < len(row) else ""
                     if label == "No":
                         sh.put(r, c, i + 1, S_TD, span=w, kind="n")
                     elif kind == "amount" and label == "금액":
                         q, p = _col(starts[2]), _col(starts[3])
                         sh.put(r, c, f'IF(AND({q}{r}="",{p}{r}=""),"",N({q}{r})*N({p}{r}))', S_NUM, span=w, kind="f")
-                    elif (total is not None and j == total) or label in ("단가",):
-                        sh.put(r, c, "", S_NUM, span=w)
+                    elif (total is not None and j == total) or label in ("단가",) or \
+                            (kind == "amount" and label == "수량"):
+                        nv = _num(val) if val else None
+                        if nv is not None:
+                            sh.put(r, c, nv, S_NUM, span=w, kind="n")
+                        else:
+                            sh.put(r, c, val, S_NUM, span=w)
                     elif w >= 3:
-                        sh.put(r, c, "", S_TDL, span=w)
+                        sh.put(r, c, val, S_TDL, span=w)
                     else:
-                        sh.put(r, c, "", S_TD, span=w)
+                        sh.put(r, c, val, S_TD, span=w)
                 sh.heights[r] = 21
                 r += 1
             if total is not None:
@@ -310,11 +379,12 @@ def _layout(form: str, writer: str, T) -> _Sheet:
     return sh
 
 
-def build_xlsx(form: str, dst: str, writer: str = "", T=None) -> str:
-    """기본 양식으로 엑셀 문서(.xlsx)를 만든다. T 는 글자 번역 함수 (없으면 한국어 그대로)."""
+def build_xlsx(form: str, dst: str, writer: str = "", T=None, values: dict | None = None) -> str:
+    """기본 양식으로 엑셀 문서(.xlsx)를 만든다. T 는 글자 번역 함수 (없으면 한국어 그대로).
+    values 는 편집 창에서 쓴 내용 (_layout 참고)."""
     import zipfile
     T = T or (lambda s: s)
-    sh = _layout(form, writer, T)
+    sh = _layout(form, writer, T, values)
     font = "Malgun Gothic" if T("회의록") != "회의록" else "맑은 고딕"
     title = re.sub(r"[\\[\]:*?/]", " ", T(form))[:31] or "Sheet1"
     files = {

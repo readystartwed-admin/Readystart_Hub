@@ -81,7 +81,7 @@ def brand(addr: str) -> str:
     for i in range(len(parts) - 1):
         b = BRANDS.get(".".join(parts[i:]))
         if b:
-            return b
+            return T(b)
     if len(parts) >= 2:                      # mail.example.co.kr → Example
         core = parts[-3] if parts[-2] in ("co", "or", "ac", "go", "ne", "com") and len(parts) >= 3 else parts[-2]
         return core[:1].upper() + core[1:]
