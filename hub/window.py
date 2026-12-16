@@ -171,8 +171,8 @@ class HubWindow(QMainWindow):
         self.members = None
         self.office_btn = None
         if getattr(user, "is_admin", False):    # 관리자: 회원 승인 · 앱별 사용 권한
-            from app.ui.members import MembersTab
-            self.members = MembersTab(accounts, user)
+            from hub.workshare_ui import ShareMembersTab     # 회원 관리 + 'Nexus 최종본 공유' 칸
+            self.members = ShareMembersTab(accounts, user)
             self.members_btn = self.rail.add("people", rail_t("회원"), bottom=True)
             self._rail_ko.append((self.members_btn, "회원"))
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
@@ -311,9 +311,9 @@ class HubWindow(QMainWindow):
         self.banner_btn.setText(T("지금 업데이트"))
         self.search_pop.hide()
         if self.members is not None:            # 회원 관리 탭은 새 언어로 새로 만든다
-            from app.ui.members import MembersTab
+            from hub.workshare_ui import ShareMembersTab
             old_m = self.members
-            self.members = MembersTab(self.accounts, self.user)
+            self.members = ShareMembersTab(self.accounts, self.user)
             self.members.pending_changed.connect(lambda n: self.rail.set_badge(self.members_btn, n > 0))
             i = self.stack.indexOf(old_m)
             self.stack.insertWidget(i, self.members)
