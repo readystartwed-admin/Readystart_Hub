@@ -224,10 +224,10 @@ class HubWindow(QMainWindow):
             self.office = None
         if self.office is None:
             self.office_btn.setCheckable(False)
-            self.office_btn.setToolTip(T("READY START 사옥 3D 를 별도 창으로 엽니다"))
+            self.office_btn.setToolTip("READYSTART")
             self.office_btn.clicked.connect(self.open_office)
         else:
-            self.office_btn.setToolTip(T("READY START 사옥 3D"))
+            self.office_btn.setToolTip("READYSTART")
         self.rail.red = self.office_btn
         self._office_access()
         self.rail.restyle()
@@ -335,8 +335,7 @@ class HubWindow(QMainWindow):
         """언어를 바꾸면 머리글 · 왼쪽 메뉴 글자를 새 언어로 쓰고 모든 화면을 다시 그린다."""
         for b, ko in self._rail_ko:
             b.setText(rail_t(ko))
-        self.office_btn.setToolTip(T("READY START 사옥 3D") if self.office is not None
-                                   else T("READY START 사옥 3D 를 별도 창으로 엽니다"))
+        self.office_btn.setToolTip("READYSTART")
         old = self.b_menu.menu()
         self.b_menu.setMenu(self._make_menu())
         if old is not None:

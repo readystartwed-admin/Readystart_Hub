@@ -83,7 +83,8 @@ uniform vec2 u_size;     // 판 크기 (논리 px)
 uniform float u_dot;
 uniform float u_dpr;
 uniform float u_R;       // 공 반지름 (깊이감 기준)
-uniform float u_time;    // 초 (네온 숨쉬기)
+uniform float u_time;    // 초 (점마다 반짝임)
+uniform float u_beat;    // 심장 박동 위치 0 ~ 1 (속도 막대로 조절, < 0 이면 박동 끔)
 varying vec4 v_col;
 varying float v_kind;
 varying float v_px;
@@ -103,8 +104,15 @@ void main() {
     v_k = mix(0.8, 1.2, t);
     v_fade = mix(0.65, 1.0, t);
     float ph = fract(sin(dot(a_pos.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
-    v_neon = 1.0 + 0.38 * sin(u_time * 1.7 + ph) + 0.12 * sin(u_time * 0.6);
-    float r = (a_kind < 0.5 ? u_dot * 1.3 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95)) * v_k;
+    // 지도 전체가 함께 심장 박동처럼 '쿵(크게) - 쿵(작게)' 빠르게 밝아졌다가 천천히 가라앉는다 (0 ~ 1)
+    // + 점마다 살짝 다른 반짝임. (점마다 박자만 다르면 빽빽한 곳에서 서로 상쇄돼 거의 안 보였다)
+    float bt = u_beat;
+    float d1 = bt - 0.10;
+    float d2 = bt - 0.32;
+    float beat = bt < 0.0 ? 0.35 : max(exp(-d1 * d1 / (d1 < 0.0 ? 0.0018 : 0.012)),
+                                       0.6 * exp(-d2 * d2 / (d2 < 0.0 ? 0.0018 : 0.02)));
+    v_neon = clamp(beat + 0.06 * sin(u_time * 2.3 + ph), 0.0, 1.0);
+    float r = (a_kind < 0.5 ? u_dot * 1.7 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95)) * v_k;
     v_px = (2.0 * r + 2.0) * u_dpr;
     gl_PointSize = v_px;
     v_col = a_col;
@@ -124,29 +132,32 @@ varying float v_fade;
 varying float v_neon;
 void main() {
     if (u_lines > 0.5) {
-        float la = v_col.a * v_fade;
-        gl_FragColor = vec4(v_col.rgb * la, la);
+        float la = v_col.a * v_fade * (0.65 + 0.35 * v_neon);   // 선도 함께 뜀
+        gl_FragColor = vec4(v_col.rgb * la * (0.8 + 0.2 * v_neon), la);
         return;
     }
+    // 박동 밝기 0(쉴 때) ~ 1(쿵): 쉴 때도 너무 어둡지 않게, 쿵 할 때 색 · 빛이 함께 밝아짐
+    float b = v_neon;
     vec2 pc = (gl_PointCoord - vec2(0.5)) * v_px;
     float d = length(pc);
     float u = u_dot * u_dpr * v_k;
     float a;
     if (v_kind < 0.5) {                       // 파일: 부드럽게 퍼지는 빛 + 또렷한 점
-        float rg = u * 1.3;
-        float g = (1.0 - smoothstep(rg * 0.5, rg, d)) * (80.0 / 255.0) * v_neon;   // 빛이 밝아졌다 어두워졌다
+        float rg = u * (1.15 + 0.5 * b);     // 빛 번짐도 커졌다 작아졌다
+        float g = (1.0 - smoothstep(rg * 0.5, rg, d)) * (90.0 / 255.0) * (0.6 + 0.9 * b);   // 빛이 밝아졌다 어두워졌다
         g = clamp(g, 0.0, 1.0);
-        float c = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * (235.0 / 255.0) * (0.92 + 0.08 * v_neon);
+        float c = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * (235.0 / 255.0) * (0.75 + 0.25 * b);
         a = c + g * (1.0 - c);
     } else if (v_kind < 1.5) {                // 검색에서 빠진 파일
         a = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * v_col.a;
     } else {                                  // 폴더: 모서리가 살짝 둥근 네모
         vec2 q = max(abs(pc) - vec2(u * 0.95 - 1.2 * u_dpr), 0.0);
-        a = clamp(1.2 * u_dpr - length(q) + 0.5, 0.0, 1.0) * v_col.a * (0.9 + 0.1 * v_neon);
+        a = clamp(1.2 * u_dpr - length(q) + 0.5, 0.0, 1.0) * v_col.a * (0.8 + 0.2 * b);
     }
     a *= v_fade;
     if (a < 0.004) discard;
-    gl_FragColor = vec4(v_col.rgb * a, a);
+    float sh = v_kind < 1.5 && v_kind > 0.5 ? 1.0 : (0.75 + 0.25 * b);
+    gl_FragColor = vec4(v_col.rgb * a * sh, a);
 }
 """
 
@@ -270,6 +281,7 @@ if QOpenGLWidget is not None:
                 pr.setUniformValue1f("u_dpr", dpr)
                 pr.setUniformValue1f("u_R", max(1.0, u["R"]))
                 pr.setUniformValue1f("u_time", u.get("time", 0.0))
+                pr.setUniformValue1f("u_beat", u.get("beat", -1.0))
                 if self.n_lines:
                     pr.setUniformValue1f("u_lines", 1.0)
                     self._attribs(self.lbuf)

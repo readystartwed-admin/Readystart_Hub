@@ -531,6 +531,24 @@ def make_page(parent=None):
             self._show_err(T("Hub 창 안의 웹 화면(Microsoft Edge WebView2)이 응답하지 않습니다.\n"
                            "'별도 창으로 열기' 를 눌러 주세요. 문제 기록: ") + log_path())
 
+        def _hidden(self, on: bool):
+            """다른 메뉴로 가면 3D 화면을 아주 느리게만 그리게 한다 (office/sync.js 의 window.__rsHidden).
+            보이지 않는 사옥 3D 가 그래픽카드를 계속 써서 대시보드 애니메이션이 버벅이던 문제."""
+            if self.web is None or not self.loaded:
+                return
+            try:
+                self.web.runJavaScript("window.__rsHidden = %s" % ("true" if on else "false"), lambda r: None)
+            except Exception:
+                log_exc("office: hidden flag")
+
+        def showEvent(self, e):
+            super().showEvent(e)
+            self._hidden(False)
+
+        def hideEvent(self, e):
+            super().hideEvent(e)
+            self._hidden(True)
+
         def _show_err(self, text_: str):
             self._timer.stop()
             log("office: error", text_.replace("\n", " "))
