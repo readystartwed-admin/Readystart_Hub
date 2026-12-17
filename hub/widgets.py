@@ -141,12 +141,14 @@ def pal() -> dict:
     # 홈 구역 상자(group): 회색 바탕 위에 흰 기능 카드 · 버튼을 올린다
     gray = "#161616" if theme.dark_mode else "#e4e4e8"
     k["group"] = gray if GROUP_STYLE == "gray" else "transparent"
-    k["page_bg"] = gray if GROUP_STYLE == "flat" else None     # flat: 홈 큰 바탕 자체를 회색으로
-    k["group_item"] = k["card2"] if theme.dark_mode else "#ffffff"
+    k["page_bg"] = {"flat": gray, "apps": k["stage"]}.get(GROUP_STYLE)   # flat/apps: 홈 큰 바탕을 회색으로
+    k["group_item"] = k["card"] if GROUP_STYLE == "apps" else (k["card2"] if theme.dark_mode else "#ffffff")
+    k["item_border"] = k["line"] if GROUP_STYLE == "apps" else None    # apps: 앱 화면 카드처럼 얇은 테두리
     return k
 
 
-GROUP_STYLE = os.environ.get("HUB_GROUP_STYLE", "gray")   # gray = 회색 상자 / flat = 상자 없이 바탕에 바로
+# apps = 앱 화면과 같게 (회색 바탕 + 테두리 있는 흰 카드) / gray = 회색 상자 / flat = 회색 바탕 + 흰 카드(테두리 없음)
+GROUP_STYLE = os.environ.get("HUB_GROUP_STYLE", "apps")
 
 
 ACCENT_LIGHT, ACCENT_DARK = "#2b5ea7", "#5b8ee0"     # 대시보드 칸 위쪽 강조선과 같은 파랑
@@ -182,6 +184,9 @@ class Card(QFrame):
                 p.fillPath(path, QColor(fill))
         if self.border and self.kind not in ("group", "item"):
             p.setPen(QPen(QColor(k["line"]), 1))
+            p.drawPath(path)
+        elif self.kind == "item" and k.get("item_border"):
+            p.setPen(QPen(QColor(k["item_border"]), 1))
             p.drawPath(path)
 
 
