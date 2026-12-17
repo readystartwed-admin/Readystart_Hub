@@ -35,6 +35,7 @@ def T(s: str, **kw) -> str:
 
 
 EN: dict[str, str] = {
+    "이메일": "E-Mail",
     # 공통
     "열기": "Open", "폴더에서 보기": "Show in folder", "경로 복사": "Copy path", "상태 정리": "Set status",
     "상태 지우기": "Clear status", "새로 고침": "Refresh", "더 보기": "More", "취소": "Cancel", "연결": "Connect",
