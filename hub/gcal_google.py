@@ -1,7 +1,8 @@
-"""구글 캘린더 'Google 로그인' 연결 (읽기 전용, 설치형 앱 OAuth).
+"""구글 캘린더 'Google 로그인' 연결 (설치형 앱 OAuth).
 
 - 브라우저에서 구글 계정으로 허용 → 이 PC 의 127.0.0.1:임시포트 로 돌아온 코드를 토큰으로 바꾼다 (PKCE S256).
-- 권한은 calendar.readonly 하나 (캘린더 목록 · 일정 읽기만; 구글 캘린더를 바꾸지 않는다).
+- 권한: calendar.readonly (캘린더 목록 · 일정 읽기) + calendar.events (대시보드 달력에서 일정 추가 · Hub 에서 넣은 일정 지우기).
+  2.9.12 까지는 읽기 권한만 받았으므로, 예전 로그인은 일정을 넣을 때 '다시 로그인' 으로 쓰기 권한을 한 번 더 받는다.
 - 오래 쓰는 refresh token 은 Windows 계정으로 암호화(DPAPI)해 이 PC 의 QSettings 'gcal/google' 에만 저장.
 - CLIENT_ID / CLIENT_SECRET 은 Google Cloud 의 'OAuth 클라이언트 (데스크톱 앱)' 값.
   설치형 앱의 client secret 은 구글 문서대로 비밀이 아니다 (앱 안에 넣어 배포해도 됨).
@@ -33,7 +34,9 @@ try:
 except ImportError:
     CLIENT_SECRET = ""
 
-SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+READ_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events"
+SCOPE = READ_SCOPE + " " + WRITE_SCOPE
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
@@ -43,6 +46,10 @@ LOGIN_TIMEOUT = 300     # 브라우저에서 허용을 기다리는 시간(초)
 
 class AuthExpired(Exception):
     """refresh token 이 만료 · 취소됨 → 다시 로그인해야 함."""
+
+
+class NoWriteAccess(Exception):
+    """예전(읽기 전용) 로그인이라 일정을 넣을 권한이 없음 → 다시 로그인."""
 
 
 def client() -> tuple[str, str]:
@@ -88,6 +95,28 @@ def _get(url: str, token: str) -> dict:
             msg = json.loads(e.read().decode() or "{}").get("error", {}).get("message", "")
         except (ValueError, AttributeError):
             msg = ""
+        raise RuntimeError(msg or str(e)) from None
+
+
+def _send(method: str, url: str, token: str, body: dict | None = None) -> dict:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Authorization": f"Bearer {token}", "User-Agent": "ReadystartHub-Calendar",
+                                          "Content-Type": "application/json; charset=utf-8"})
+    try:
+        with urllib.request.urlopen(req, timeout=20, context=_ctx()) as r:
+            return json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise AuthExpired("401") from None
+        try:
+            msg = json.loads(e.read().decode() or "{}").get("error", {}).get("message", "")
+        except (ValueError, AttributeError):
+            msg = ""
+        if e.code == 403 and "insufficient" in msg.lower():
+            raise NoWriteAccess(msg) from None
+        if e.code == 410 and method == "DELETE":        # 이미 지워진 일정
+            return {}
         raise RuntimeError(msg or str(e)) from None
 
 
@@ -170,7 +199,7 @@ def login(cancel: threading.Event | None = None, open_url=None) -> dict:
     if not tok.get("refresh_token"):
         raise RuntimeError("no refresh token")
     return {"refresh_token": tok["refresh_token"], "access_token": tok.get("access_token", ""),
-            "expires": time.time() + int(tok.get("expires_in", 3600)) - 60}
+            "expires": time.time() + int(tok.get("expires_in", 3600)) - 60, "scope": tok.get("scope", "")}
 
 
 def refresh(refresh_token: str) -> tuple[str, float]:
@@ -201,7 +230,8 @@ def calendars(token: str) -> list[dict]:
         for c in r.get("items", []):
             out.append({"id": c["id"], "name": c.get("summaryOverride") or c.get("summary") or c["id"],
                         "color": c.get("backgroundColor", ""), "primary": bool(c.get("primary")),
-                        "owner": c.get("accessRole") == "owner", "selected": bool(c.get("selected"))})
+                        "owner": c.get("accessRole") == "owner", "selected": bool(c.get("selected")),
+                        "write": c.get("accessRole") in ("owner", "writer")})
         page = r.get("nextPageToken", "")
         if not page:
             break
@@ -235,7 +265,7 @@ def events(token: str, cal_id: str, lo: dt.date, hi: dt.date) -> list[dict]:
             except (KeyError, ValueError):
                 continue
             fmt = "%Y-%m-%d" if all_day else "%Y-%m-%dT%H:%M"
-            out.append({"uid": e.get("iCalUID") or e.get("id", ""), "title": e.get("summary", ""),
+            out.append({"uid": e.get("iCalUID") or e.get("id", ""), "gid": e.get("id", ""), "title": e.get("summary", ""),
                         "start": s.strftime(fmt), "end": en.strftime(fmt) if en else "",
                         "all_day": all_day, "where": e.get("location", ""),
                         "note": e.get("description", "")})
@@ -243,3 +273,29 @@ def events(token: str, cal_id: str, lo: dt.date, hi: dt.date) -> list[dict]:
         if not page or len(out) > 5000:
             break
     return out
+
+
+def event_body(title: str, start, end, all_day: bool, where: str = "", note: str = "") -> dict:
+    """구글 일정 JSON. 종일이면 start · end 는 date (end 는 마지막 날), 아니면 내 PC 시간의 datetime."""
+    b = {"summary": title}
+    if where:
+        b["location"] = where
+    if note:
+        b["description"] = note
+    if all_day:
+        b["start"] = {"date": start.isoformat()}
+        b["end"] = {"date": (end + dt.timedelta(days=1)).isoformat()}      # 구글은 끝 날짜를 다음 날로 받는다
+    else:
+        b["start"] = {"dateTime": start.astimezone().isoformat()}
+        b["end"] = {"dateTime": end.astimezone().isoformat()}
+    return b
+
+
+def insert_event(token: str, cal_id: str, body: dict) -> dict:
+    """일정 추가 → 구글이 돌려준 일정 (id, iCalUID …)."""
+    return _send("POST", f"{API}/calendars/{urllib.parse.quote(cal_id, safe='')}/events", token, body)
+
+
+def delete_event(token: str, cal_id: str, event_id: str):
+    _send("DELETE", f"{API}/calendars/{urllib.parse.quote(cal_id, safe='')}/events/"
+                    f"{urllib.parse.quote(event_id, safe='')}", token)
