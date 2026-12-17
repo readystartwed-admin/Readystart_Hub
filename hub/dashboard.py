@@ -2360,8 +2360,14 @@ class RoutineSection(Section):
                            else self.win.toast(T("아직 이 PC 에 Claude 예약 작업이 없습니다.")))
         self.tools.addWidget(fb)
         if not tasks:
-            self.body.addWidget(text(T("Claude 데스크톱에서 '이 컴퓨터에서만' 실행하도록 예약한 작업이 여기에 표시됩니다. "
-                                     "Claude 의 예약됨(Scheduled)에서 새 작업을 만들 수 있습니다."), "sub", wrap=True))
+            self.body.addWidget(text(T("이 PC 에서 도는 Claude 예약(Code › 예약됨 › '이 컴퓨터에서만')이 여기에 나옵니다."), "sub",
+                                     wrap=True))
+        # 클라우드 예약 (Claude 앱 '내 라이브러리 › 예약됨' 에서 만든 작업) 은 Claude 서버에만 있어 이 PC 에서 읽을 수 없다
+        note = text(T("'내 라이브러리 › 예약됨' 의 클라우드 예약은 Claude 서버에만 있어 여기에는 나오지 않습니다. "
+                      "아래 단추로 Claude 를 열어 확인하세요."), "sub", wrap=True)
+        note.setStyleSheet(f"color:{k['sub']}; font-size:7.8pt;")
+        note.setToolTip(T("클라우드 예약은 PC 가 꺼져 있어도 Claude 서버에서 실행됩니다. "
+                          "이 PC 의 파일을 쓰는 작업만 '이 컴퓨터에서만' 으로 만들면 여기에 나옵니다."))
         lst = self.list_area(1, 44) if tasks else None
         for t in tasks[:20]:
             b = _row_button(44)
@@ -2382,6 +2388,7 @@ class RoutineSection(Section):
             lst.addWidget(b)
         if lst is not None:
             lst.addStretch(1)
+        self.body.addWidget(note)
         op = pill(T("Claude 에서 예약 관리"), "chip")
         op.setToolTip(T("Claude 데스크톱 앱을 열어 예약 작업의 일정 · 실행 기록을 보고 새로 만듭니다"))
         op.clicked.connect(lambda: open_claude_app(self.win))
