@@ -77,14 +77,24 @@ def _home(p, c):
     path.quadTo(19.2, 19.5, 17, 19.5)
     path.closeSubpath()
     p.drawPath(path)
-    p.drawLine(QPointF(12, 19.3), QPointF(12, 15.6))
+    door = QPainterPath()                     # 문: 위가 둥근 작은 출입구 (바닥선에 붙음)
+    door.moveTo(10, 19.5)
+    door.lineTo(10, 16.4)
+    door.quadTo(10, 14.6, 12, 14.6)
+    door.quadTo(14, 14.6, 14, 16.4)
+    door.lineTo(14, 19.5)
+    p.drawPath(door)
 
 
 def _apps(p, c):
-    """동그라미 4개 (2 x 2)."""
-    for x in (7.6, 16.4):
-        for y in (7.6, 16.4):
-            p.drawEllipse(QPointF(x, y), 2.9, 2.9)
+    """2 x 2: 왼쪽 위 세모, 오른쪽 위 X, 왼쪽 아래 동그라미, 오른쪽 아래 네모."""
+    tri = QPainterPath()
+    tri.moveTo(7.6, 4.6); tri.lineTo(10.7, 10.2); tri.lineTo(4.5, 10.2); tri.closeSubpath()
+    p.drawPath(tri)
+    p.drawLine(QPointF(14, 5), QPointF(18.8, 9.8))
+    p.drawLine(QPointF(18.8, 5), QPointF(14, 9.8))
+    p.drawEllipse(QPointF(7.6, 16.4), 2.9, 2.9)
+    p.drawRoundedRect(QRectF(13.4, 13.4, 6.0, 6.0), 0.9, 0.9)
 
 
 def _update(p, c):
