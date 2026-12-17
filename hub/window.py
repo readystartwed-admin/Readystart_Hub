@@ -112,7 +112,7 @@ class HubRail(NavRail):
     def restyle(self):
         super().restyle()
         k = theme.tokens
-        tile, on_tile = k["ink"], (pal()["stage"])
+        tile, on_tile = ("#dbdbdb", "#111111") if theme.dark_mode else (k["ink"], pal()["stage"])
         for b in self.items:
             n = b.property("icon_name")
             col = k["neg"] if b is self.red else k["mut"]

@@ -128,8 +128,11 @@ def pal() -> dict:
     """Hub 전용 색 (테마 토큰 + 화면 바탕 · 카드 · 그라데이션)."""
     k = dict(theme.tokens)
     if theme.dark_mode:
-        k.update(stage="#121212", card="#1e1e1e", card2="#262626", chip="#2e2e2e", chip_on="#f2f2f2",
-                 chip_on_ink="#131313", g1="#2a1f2b", g2="#1f2333", hero_bg="#0b0b0b", link="#7aa2ff",
+        # 다크: Creative Cloud 다크와 같게 (머리글 · 메뉴 · 홈 바탕 #1d1d1d, 다른 화면 바탕 · 카드 #111111)
+        k.update(stage="#1d1d1d", page="#111111", card="#111111", card2="#1a191b", chip="#2c2c2c",
+                 chip_on="#dbdbdb", chip_on_ink="#111111", line="#323232", line2="#4a4a4a", hover="#2a2a2a",
+                 g1="#3f2f50", g2="#141314", hero_bg="#0b0b0b", link="#7aa2ff",
+                 group=QColor(255, 255, 255, 14), item="#19181a", item_line=None,
                  shadow=QColor(0, 0, 0, 120))
     else:
         # 라이트: 흰 카드 · 단추가 회색 바탕 위에서 또렷이 구분되게 (다크 모드처럼 명암 차이를 둔다)
@@ -137,6 +140,7 @@ def pal() -> dict:
                  line="#d9d9de", line2="#bdbdc4", hover="#dedee3",
                  chip_on_ink="#ffffff", g1="#fbeef0", g2="#eef1fb", hero_bg="#000000", link="#1d5bd8",
                  shadow=QColor(0, 0, 0, 28))
+        k.update(page=k["stage"], group=None, item=k["card"], item_line=k["line"])
     return k
 
 
@@ -159,21 +163,30 @@ class Card(QFrame):
         r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
         path = QPainterPath()
         path.addRoundedRect(r, self.radius, self.radius)
-        if self.kind == "group":
-            pass                                 # 홈 구역: 바탕만 보이게 (제목 + 흰 카드들)
+        if self.kind == "group":                 # 홈 구역: 라이트는 투명, 다크는 살짝 밝은 반투명 상자
+            if k["group"] is not None:
+                p.fillPath(path, k["group"])
+        elif self.kind == "grad" and theme.dark_mode:   # 다크: 위쪽 보라빛에서 아래로 어두워짐
+            g = QLinearGradient(r.topLeft(), r.bottomLeft())
+            g.setColorAt(0, QColor(k["g1"]))
+            g.setColorAt(0.45, QColor("#171518"))
+            g.setColorAt(1, QColor(k["g2"]))
+            p.fillPath(path, g)
         elif self.kind == "grad":
             g = QLinearGradient(r.topLeft(), r.bottomRight())
             g.setColorAt(0, QColor(k["g1"]))
             g.setColorAt(0.55, QColor(k["card"]))
             g.setColorAt(1, QColor(k["g2"]))
             p.fillPath(path, g)
+        elif self.kind == "item":
+            p.fillPath(path, QColor(k["item"]))
         else:
             p.fillPath(path, QColor(k["card2"] if self.kind == "soft" else k["card"]))
         if self.border and self.kind not in ("group", "item"):
             p.setPen(QPen(QColor(k["line"]), 1))
             p.drawPath(path)
-        elif self.kind == "item":
-            p.setPen(QPen(QColor(k["line"]), 1))
+        elif self.kind == "item" and k["item_line"]:
+            p.setPen(QPen(QColor(k["item_line"]), 1))
             p.drawPath(path)
 
 

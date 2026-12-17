@@ -112,7 +112,8 @@ class QuickBar(Card):
 
 class HomePage(QWidget):
     def __init__(self, win):
-        super().__init__(objectName="page")
+        super().__init__(objectName="homepage")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.win = win
         self.tab = "추천 항목"
         h = QHBoxLayout(self)
@@ -247,7 +248,8 @@ class HomePage(QWidget):
             b.setIcon(icons.icon(ic, k["ink"], 18))
             b.setIconSize(QSize(18, 18))
             b.setCursor(Qt.PointingHandCursor)
-            b.setStyleSheet(f"QPushButton{{background:{k['card']};border:1px solid {k['line']};border-radius:8px;padding:11px 14px;"
+            bd = f"1px solid {k['item_line']}" if k['item_line'] else "none"
+            b.setStyleSheet(f"QPushButton{{background:{k['item']};border:{bd};border-radius:8px;padding:11px 14px;"
                             f"text-align:left;font-weight:normal;color:{k['ink']};}}"
                             f"QPushButton:hover{{background:{k['hover']};}}")
             b.clicked.connect(fn)
@@ -483,10 +485,7 @@ class RecentPanel(Card):
         head.addStretch(1)
         fold = _icon_btn("chevron_r", T("최근 파일 접기"))
         fold.clicked.connect(lambda: self.fold and self.fold())
-        head.addWidget(fold)
-        view = _icon_btn("eye", T("파일 열어 보기"))
-        view.clicked.connect(self._open_file)
-        head.addWidget(view)
+        head.addWidget(fold)                    # 눈(파일 열어 보기) 버튼은 뺐다: 접기 버튼이 맨 오른쪽
         self.v.addLayout(head)
         tools = QHBoxLayout()
         tools.setSpacing(4)
