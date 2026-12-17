@@ -198,7 +198,7 @@ EN: dict[str, str] = {
     "속도": "Speed", "회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로":
         "Rotation speed 0.1–2.0x (1.0 = default)  ·  double-click to reset to 1.0",
     "효과 설정": "Effects", "효과 설정 (회전 · 박동 속도)…": "Effects (rotation · pulse speed)…",
-    "자동 회전": "Auto-rotate", "네온 빛 박동 (심장 뛰듯 밝아졌다 어두워짐)": "Neon pulse (brightens and dims like a heartbeat)",
+    "자동 회전": "Auto-rotate", "효과 적용": "Apply effect",
     "박동 속도 0.2 ~ 2.0배 (1.0 = 2초에 한 번)  ·  두 번 누르면 1.0 으로":
         "Pulse speed 0.2–2.0x (1.0 = once every 2 s)  ·  double-click to reset to 1.0",
     "기본값으로": "Defaults",
