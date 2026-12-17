@@ -15,8 +15,8 @@ import threading
 import time
 import webbrowser
 
-from PySide6.QtCore import QEvent, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QEvent, QRectF, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
                                QMessageBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -107,15 +107,48 @@ class HubRail(NavRail):
     """Hub 왼쪽 메뉴. '설계사무소' 버튼은 빨간색으로 그린다 (누르면 Hub 창 안에 사무소 화면)."""
     red: QToolButton | None = None
 
+    TILE = 34          # 선택된 메뉴: 아이콘 뒤 검정 둥근 사각형 (다크 모드는 밝은색)
+
     def restyle(self):
         super().restyle()
-        b = self.red
-        if b is None:
-            return
-        col = theme.tokens["neg"]
-        b.setIcon(icons.icon(b.property("icon_name"), col, 22))
-        b.setStyleSheet(f"QToolButton#railbtn {{ color:{col}; font-weight:bold; }}"
-                        f"QToolButton#railbtn:hover {{ color:{col}; }}")
+        k = theme.tokens
+        tile, on_tile = ("#dbdbdb", "#111111") if theme.dark_mode else (k["ink"], pal()["stage"])
+        for b in self.items:
+            n = b.property("icon_name")
+            col = k["neg"] if b is self.red else k["mut"]
+            ic = QIcon(self._pm(n, col, None, b.property("badge")))
+            ic.addPixmap(self._pm(n, on_tile, tile, b.property("badge")), QIcon.Normal, QIcon.On)
+            b.setIcon(ic)
+            b.setIconSize(QSize(self.TILE, self.TILE))
+            b.setMinimumHeight(60)
+        self.setStyleSheet(self.styleSheet() + f"""
+            QToolButton#railbtn {{ padding:3px 2px 5px 2px; }}
+            QToolButton#railbtn:hover {{ background:transparent; color:{k['ink']}; }}
+            QToolButton#railbtn:checked {{ background:transparent; color:{k['ink']}; font-weight:bold; }}""")
+        if self.red is not None:
+            col = k["neg"]
+            self.red.setStyleSheet(f"QToolButton#railbtn {{ color:{col}; font-weight:bold; }}"
+                                   f"QToolButton#railbtn:hover {{ color:{col}; }}")
+
+    def _pm(self, name, col, tile, badge=False, dpr=2.0):
+        """아이콘 그림 (TILE 칸 가운데 22px). tile 색이 있으면 뒤에 둥근 사각형을 깐다."""
+        t = self.TILE
+        pm = QPixmap(int(t * dpr), int(t * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        if tile:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(tile))
+            p.drawRoundedRect(QRectF(0, 0, t, t), 10, 10)
+        icons.draw(p, name, QRectF((t - 22) / 2, (t - 22) / 2, 22, 22), col)
+        if badge:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#3b63fb"))
+            p.drawEllipse(QRectF(t - 11, 1, 8, 8))
+        p.end()
+        return pm
 
 
 class HubWindow(QMainWindow):
@@ -252,7 +285,7 @@ class HubWindow(QMainWindow):
         top = QFrame(objectName="top")
         top.setFixedHeight(64)
         h = QHBoxLayout(top)
-        h.setContentsMargins(16, 0, 18, 0)
+        h.setContentsMargins(20, 0, 18, 0)     # 메뉴(≡) 버튼 가운데 = 왼쪽 메뉴 가운데 (72/2 - 32/2)
         h.setSpacing(6)
         self.b_menu = IconButton("menu", T("메뉴"))
         self.b_menu.setMenu(self._make_menu())
@@ -576,6 +609,8 @@ class HubWindow(QMainWindow):
     # 처음 실행 안내 ------------------------------------------------------------
     def start_tour(self):
         from .onboard import Tour
+        if getattr(self, "_tour", None) is not None and self._tour.active:
+            return                      # 이미 안내 중 (두 번 겹치지 않게)
         self.go("home")
         self.home.tab = "추천 항목"
         self.home.refresh()

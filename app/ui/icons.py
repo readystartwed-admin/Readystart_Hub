@@ -62,17 +62,29 @@ def badge_icon(col, name="bell", size=20):
 
 # 아이콘 정의 ----------------------------------------------------------------
 def _home(p, c):
+    """둥근 모서리 집 (지붕 꼭짓점 · 바닥 모서리 둥글게) + 가운데 작은 문."""
     path = QPainterPath()
-    path.moveTo(4, 11); path.lineTo(12, 4); path.lineTo(20, 11)
+    path.moveTo(12, 19.5)
+    path.lineTo(7, 19.5)
+    path.quadTo(4.8, 19.5, 4.8, 17.3)
+    path.lineTo(4.8, 11.2)
+    path.quadTo(4.8, 10.2, 5.6, 9.5)
+    path.lineTo(10.6, 5.1)
+    path.quadTo(12, 3.9, 13.4, 5.1)
+    path.lineTo(18.4, 9.5)
+    path.quadTo(19.2, 10.2, 19.2, 11.2)
+    path.lineTo(19.2, 17.3)
+    path.quadTo(19.2, 19.5, 17, 19.5)
+    path.closeSubpath()
     p.drawPath(path)
-    p.drawRoundedRect(QRectF(6.5, 10, 11, 10), 1.5, 1.5)
-    p.drawLine(QPointF(12, 20), QPointF(12, 15.5))
+    p.drawLine(QPointF(12, 19.3), QPointF(12, 15.6))
 
 
 def _apps(p, c):
-    for x in (4.5, 13.5):
-        for y in (4.5, 13.5):
-            p.drawRoundedRect(QRectF(x, y, 6, 6), 1.6, 1.6)
+    """동그라미 4개 (2 x 2)."""
+    for x in (7.6, 16.4):
+        for y in (7.6, 16.4):
+            p.drawEllipse(QPointF(x, y), 2.9, 2.9)
 
 
 def _update(p, c):

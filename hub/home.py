@@ -112,7 +112,8 @@ class QuickBar(Card):
 
 class HomePage(QWidget):
     def __init__(self, win):
-        super().__init__(objectName="page")
+        super().__init__(objectName="homepage")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.win = win
         self.tab = "추천 항목"
         h = QHBoxLayout(self)
@@ -138,7 +139,7 @@ class HomePage(QWidget):
         clear(self.left)
         self.quick = QuickBar(self.win)
         self.left.addWidget(self.quick)
-        self.card = Card("grad", 16, False)
+        self.card = Card("grad", 16, False)     # 옅은 분홍 → 흰색 → 옅은 파랑 그라데이션 바탕
         self.card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         cv = QVBoxLayout(self.card)
         cv.setContentsMargins(24, 22, 24, 24)
@@ -214,7 +215,7 @@ class HomePage(QWidget):
         br.addWidget(b2)
         br.addStretch(1)
         hl.addLayout(br)
-        wrap = Card("section", 14, True)
+        wrap = Card("group", 14, False)
         wl = QVBoxLayout(wrap)
         wl.setContentsMargins(16, 14, 16, 16)
         wl.setSpacing(10)
@@ -222,7 +223,7 @@ class HomePage(QWidget):
         wl.addWidget(hero)
         cv.addWidget(wrap)
 
-        quick = Card("section", 14, True)
+        quick = Card("group", 14, False)
         ql = QVBoxLayout(quick)
         ql.setContentsMargins(16, 14, 16, 16)
         ql.setSpacing(10)
@@ -247,7 +248,8 @@ class HomePage(QWidget):
             b.setIcon(icons.icon(ic, k["ink"], 18))
             b.setIconSize(QSize(18, 18))
             b.setCursor(Qt.PointingHandCursor)
-            b.setStyleSheet(f"QPushButton{{background:{k['card2']};border:none;border-radius:8px;padding:11px 14px;"
+            bd = f"1px solid {k['item_line']}" if k['item_line'] else "none"
+            b.setStyleSheet(f"QPushButton{{background:{k['item']};border:{bd};border-radius:8px;padding:11px 14px;"
                             f"text-align:left;font-weight:normal;color:{k['ink']};}}"
                             f"QPushButton:hover{{background:{k['hover']};}}")
             b.clicked.connect(fn)
@@ -297,7 +299,7 @@ class HomePage(QWidget):
 
     def _suggested(self, cv):
         k = pal()
-        box = Card("section", 14, True)
+        box = Card("group", 14, False)
         bl = QVBoxLayout(box)
         bl.setContentsMargins(16, 14, 16, 16)
         bl.setSpacing(10)
@@ -305,7 +307,7 @@ class HomePage(QWidget):
         g = QGridLayout()
         g.setSpacing(12)
         for i, (p, title, desc, btn, fn) in enumerate(self._suggestions()):
-            c = Card("soft", 10, False)
+            c = Card("item", 10, False)
             c.setMinimumHeight(150)
             v = QVBoxLayout(c)
             v.setContentsMargins(16, 14, 14, 12)
@@ -375,7 +377,7 @@ class HomePage(QWidget):
         right = QVBoxLayout()
         right.setSpacing(14)
         # 새로운 기능
-        news = Card("section", 14, True)
+        news = Card("group", 14, False)
         nl = QVBoxLayout(news)
         nl.setContentsMargins(16, 14, 16, 16)
         nl.setSpacing(10)
@@ -392,7 +394,7 @@ class HomePage(QWidget):
         if not notes:
             notes = [T(c) for c in p.credits[:3]]
         for n in notes:
-            c = Card("soft", 10, False)
+            c = Card("item", 10, False)
             c.setMinimumHeight(86)
             v = QVBoxLayout(c)
             v.setContentsMargins(12, 12, 12, 10)
@@ -483,10 +485,7 @@ class RecentPanel(Card):
         head.addStretch(1)
         fold = _icon_btn("chevron_r", T("최근 파일 접기"))
         fold.clicked.connect(lambda: self.fold and self.fold())
-        head.addWidget(fold)
-        view = _icon_btn("eye", T("파일 열어 보기"))
-        view.clicked.connect(self._open_file)
-        head.addWidget(view)
+        head.addWidget(fold)                    # 눈(파일 열어 보기) 버튼은 뺐다: 접기 버튼이 맨 오른쪽
         self.v.addLayout(head)
         tools = QHBoxLayout()
         tools.setSpacing(4)
