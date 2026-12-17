@@ -961,6 +961,10 @@ class CalendarSection(Section):
     def fill(self):
         gc = self.page.gcal
         k = pal()
+        if not gc.connected():                          # 연결 전에도 'Hub 내 일정' 은 넣을 수 있다
+            ad = _tool("plus", T("일정 추가"))
+            ad.clicked.connect(lambda: EventDialog(self.window(), gc, dt.date.today()).exec())
+            self.tools.addWidget(ad)
         if gc.connected():
             self.sub.setText(T("구글 캘린더"))
             r = _tool("update", T("새로 고침"))
@@ -985,10 +989,6 @@ class CalendarSection(Section):
             mm.setMenu(menu)
             mm.setPopupMode(QToolButton.InstantPopup)
             self.tools.addWidget(mm)
-        else:                                           # 연결 전에도 'Hub 내 일정' 은 넣을 수 있다
-            ad = _tool("plus", T("일정 추가"))
-            ad.clicked.connect(lambda: EventDialog(self.window(), gc, dt.date.today()).exec())
-            self.tools.addWidget(ad)
         self.body.addWidget(MonthView(self.page.settings, gc))
         if gc.error:
             e = text(gc.error, "small", wrap=True)
