@@ -81,6 +81,16 @@ BADGE = {".dwg": ("DWG", "#0f6cbd"), ".dxf": ("DXF", "#0f6cbd"), ".pdf": ("PDF",
          ".hwp": ("HWP", "#1f8ad6"), ".hwpx": ("HWP", "#1f8ad6"), ".pptx": ("PPT", "#c43e1c")}
 
 
+FILE_TYPES = {".step": "STP", ".stp": "STP", ".igs": "IGES", ".iges": "IGES", ".doc": "Word", ".docx": "Word",
+              ".ppt": "PPT", ".pptx": "PPT", ".xls": "Excel", ".xlsx": "Excel", ".xlsm": "Excel", ".csv": "CSV",
+              ".hwp": "HWP", ".hwpx": "HWP", ".jpeg": "JPG", ".sldprt": "SLDPRT", ".sldasm": "SLDASM", ".slddrw": "SLDDRW"}
+
+
+def file_type(ext: str) -> str:
+    """라이브러리 목록 '파일 형식' 칸: DWG · STP · PRT · PDF · Word · PPT · Excel … (모르는 것은 확장자 대문자)."""
+    return FILE_TYPES.get(ext, ext[1:].upper() or "?")
+
+
 # 이 화면에서만 쓰는 아이콘 (공용 icons.py 는 Nexus 와 같이 쓰므로 건드리지 않고 여기서 등록) ------------
 def _dash_icon(p, c):
     p.drawRoundedRect(QRectF(4, 4, 9, 9.5), 1.8, 1.8)
@@ -1593,7 +1603,7 @@ class LibraryDialog(QDialog):
         self.grid.customContextMenuRequested.connect(lambda pos: self._menu(self.grid, pos))
         self.stack.addWidget(self.grid)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels([T("이름"), T("종류"), T("상태"), T("분류"), T("수정"), T("크기")])
+        self.tree.setHeaderLabels([T("이름"), T("파일 형식"), T("상태"), T("분류"), T("수정"), T("크기")])
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -1797,8 +1807,7 @@ class LibraryDialog(QDialog):
             li.setToolTip(it.path)
             self.grid.addItem(li)
             tag = self.tags.get(it.path, "")
-            kind = _kind_of(it.ext)
-            ti = QTreeWidgetItem([it.name, T(LIBRARY[kind][0]) if kind >= 0 else "", T(tag) if tag else "", it.cat,
+            ti = QTreeWidgetItem([it.name, file_type(it.ext), T(tag) if tag else "", it.cat,
                                   time.strftime("%Y-%m-%d", time.localtime(it.mtime)), human_size(it.size)])
             ti.setData(0, Qt.UserRole, it)
             ti.setToolTip(0, it.path)

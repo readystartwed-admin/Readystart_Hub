@@ -40,7 +40,7 @@ EN: dict[str, str] = {
     "상태 지우기": "Clear status", "새로 고침": "Refresh", "더 보기": "More", "취소": "Cancel", "연결": "Connect",
     "설정": "Settings", "숨기기": "Hide", "보기": "Show", "닫기": "Close", "모두": "All", "없음": "None",
     "{n}개": "{n}", "{n}분 전": "{n} min ago", "{n}시간 전": "{n} h ago", "{n}일 전": "{n} d ago",
-    "이름": "Name", "종류": "Type", "상태": "Status", "분류": "Category", "수정": "Modified", "크기": "Size",
+    "이름": "Name", "종류": "Type", "파일 형식": "File type", "상태": "Status", "분류": "Category", "수정": "Modified", "크기": "Size",
     "수정한 날짜": "Date modified", "{x} 파일": "{x} file", "지우기": "Delete",
     # 머리줄
     "대시보드": "Dashboard", "좋은 아침입니다": "Good morning", "좋은 오후입니다": "Good afternoon",
