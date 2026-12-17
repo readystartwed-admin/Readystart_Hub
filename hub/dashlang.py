@@ -60,9 +60,9 @@ EN: dict[str, str] = {
     "오른쪽 버튼: 구글 캘린더에서 보기": "Right-click: open in Google Calendar", "구글 캘린더에서 보기": "Open in Google Calendar",
     "구글 캘린더 열기": "Open Google Calendar", "캘린더 주소 바꾸기": "Change calendar address",
     "구글 캘린더 연결": "Connect Google Calendar",
-    "구글 계정으로 로그인하고 허용만 하면 캘린더 목록이 나옵니다. 대시보드에 보일 캘린더를 체크하세요. 일정은 읽기만 하며, 로그인 정보는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다.":
+    "구글 계정으로 로그인하고 허용만 하면 캘린더 목록이 나옵니다. 대시보드에 보일 캘린더를 체크하세요. 대시보드 달력에서 날짜를 눌러 일정을 넣을 수도 있습니다. 로그인 정보는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다.":
         "Sign in with Google and allow access to see your calendars, then tick the ones to show on the dashboard. "
-        "Read-only; the sign-in is encrypted with your Windows account and stored only on this PC.",
+        "You can also add events by clicking a date on the dashboard calendar. The sign-in is encrypted with your Windows account and stored only on this PC.",
     "Google 로그인": "Sign in with Google", "다시 로그인": "Sign in again", "로그아웃": "Sign out",
     "iCal 주소로 연결 (로그인 없이)": "Connect with an iCal address (no sign-in)",
     "브라우저에서 구글 계정을 고르고 '허용' 을 눌러 주세요…": "Choose your Google account in the browser and click 'Allow'…",
@@ -94,7 +94,20 @@ EN: dict[str, str] = {
     "{m}월 {d}일 ({w})": "{w}, {m}/{d}", "{m}월 {d}일": "{m}/{d}", "일요일": "Sunday", "월요일": "Monday",
     "화요일": "Tuesday", "수요일": "Wednesday", "목요일": "Thursday", "금요일": "Friday", "토요일": "Saturday",
     "구글 캘린더에서 열기": "Open in Google Calendar", "할 일 마감": "To-do deadline",
-    "이 날은 일정이 없습니다.": "Nothing on this day.", "보일 캘린더": "Calendars to show",
+    "이 날은 일정이 없습니다.": "Nothing on this day.",
+    "일정 추가": "Add event", "일정 삭제": "Delete event", "'{t}' 일정을 지울까요?": "Delete the event '{t}'?",
+    "제목 추가": "Add title", "시작": "Start", "종료": "End", "장소 추가": "Add location",
+    "설명": "Description", "설명 추가": "Add description", "저장": "Save", "저장하는 중…": "Saving…",
+    "Hub 내 일정 (이 PC 에만)": "Hub events (this PC only)", "Hub 내 일정": "Hub events",
+    "구글 다시 연결": "Reconnect Google", "제목을 넣어 주세요.": "Please enter a title.",
+    "종료가 시작보다 뒤여야 합니다.": "The end must be after the start.", "일정 추가 권한 없음": "can't add events yet",
+    "구글 캘린더에 일정을 넣으려면 구글에 한 번 더 로그인해 '일정 보기 · 수정' 권한을 허용해 주세요. 그 전에는 Hub 내 일정으로 이 PC 에만 저장됩니다.":
+        "To add events to Google Calendar, sign in to Google once more and allow 'view and edit events'. Until then, events are saved as Hub events on this PC only.",
+    "구글 캘린더를 연결하면 구글 캘린더에도 바로 넣을 수 있습니다. 지금은 Hub 내 일정으로 이 PC 에만 저장됩니다.":
+        "Connect Google Calendar to add events there directly. For now, events are saved as Hub events on this PC only.",
+    "구글 캘린더에 쓸 권한이 없습니다. '구글 다시 연결' 로 다시 로그인해 주세요.":
+        "No permission to write to Google Calendar. Use 'Reconnect Google' to sign in again.",
+    "일정을 넣지 못했습니다: {e}": "Couldn't add the event: {e}", "일정을 지우지 못했습니다: {e}": "Couldn't delete the event: {e}", "보일 캘린더": "Calendars to show",
     "분류 목록 보기 / 숨기기": "Show / hide category list",
     "캘린더": "Calendar", "{y}년 {m}월": "{m}/{y}", "이전 달": "Previous month", "다음 달": "Next month",
     "{d}일": "Day {d}", "이번 달 일정이 없습니다.": "No events this month.",

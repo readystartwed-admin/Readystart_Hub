@@ -1,4 +1,4 @@
-"""대시보드 캘린더 ↔ 구글 캘린더 연동 (읽기 전용).
+"""대시보드 캘린더 ↔ 구글 캘린더 연동.
 
 - 구글 캘린더 설정의 'iCal 형식의 비공개 주소'(.ics)를 넣으면 그 일정을 읽어 온다. 여러 캘린더는 한 줄에 하나씩.
   로그인 · 앱 등록이 필요 없고, 구글 캘린더를 바꾸지 않는다 (읽기만).
@@ -6,6 +6,8 @@
 - 마지막으로 받은 일정은 'gcal/cache' 에 두어, 인터넷이 없을 때도 보인다.
 - 또는 'Google 로그인' (gcal_google.py): 구글 계정으로 허용하면 캘린더 목록이 나오고, 체크한 캘린더만 읽는다.
   refresh token 은 DPAPI 로 암호화해 'gcal/google', 고른 캘린더는 'gcal/gcals'. 두 방식을 같이 써도 된다.
+- 달력에서 날짜를 눌러 일정 추가 (add_event): 'Google 로그인' 으로 쓰기 권한이 있으면 고른 구글 캘린더에 넣고,
+  아니면 'Hub 내 일정' 으로 이 PC 의 QSettings 'gcal/local' 에만 저장한다 (iCal 주소 방식은 읽기만 되므로).
 - 반복 일정(RRULE: 매일 · 매주(요일) · 매월(날짜 · n째 요일) · 매년, INTERVAL · COUNT · UNTIL · EXDATE)은 오늘 앞뒤로 펼친다.
 """
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import secrets
 import ssl
 import threading
 import time
@@ -28,6 +31,8 @@ from .mailbox import _protect, _unprotect
 KEY = "gcal/"
 SETTINGS_URL = "https://calendar.google.com/calendar/r/settings"
 WEB_URL = "https://calendar.google.com/calendar/r"
+LOCAL = "hub-local"            # Hub 에만 저장한 내 일정의 캘린더 id
+LOCAL_COLOR = "#7b61ff"
 BACK, AHEAD = 62, 120          # 오늘 기준 앞뒤로 펼칠 날 수
 
 
@@ -42,7 +47,8 @@ class Event:
     note: str = ""             # 설명
     cal: str = ""              # 캘린더 이름 (예: 대한민국의 휴일)
     color: str = ""            # 캘린더 색
-    cid: str = ""              # 캘린더 id (보일지 말지 고를 때)
+    cid: str = ""              # 캘린더 id (보일지 말지 고를 때). Hub 내 일정은 LOCAL
+    gid: str = ""              # 구글 일정 id (지울 때)
 
     @property
     def day(self) -> str:
@@ -301,6 +307,7 @@ def download(url: str) -> str:
 
 class GCal(QObject):
     updated = Signal()
+    saved = Signal(str)        # 일정 추가 · 삭제 결과: "" = 성공, 아니면 오류 글 (예: "write" = 쓰기 권한 없음)
 
     def __init__(self):
         super().__init__()
@@ -350,12 +357,13 @@ class GCal(QObject):
 
     def google_save(self, tok: dict, email: str = ""):
         self._access = (tok.get("access_token", ""), tok.get("expires", 0.0))
-        acct = {"refresh_token": tok["refresh_token"], "email": email}
+        acct = {"refresh_token": tok["refresh_token"], "email": email, "scope": tok.get("scope", "")}
         self.st.setValue(KEY + "google", _protect(json.dumps(acct).encode()))
         self.error = ""
 
     def google_set_calendars(self, cals: list[dict]):
-        keep = [{"id": c["id"], "name": c.get("name", ""), "color": c.get("color", "")} for c in cals]
+        keep = [{"id": c["id"], "name": c.get("name", ""), "color": c.get("color", ""), "write": c.get("write", True)}
+                for c in cals]
         self.st.setValue(KEY + "gcals", json.dumps(keep, ensure_ascii=False))
 
     def google_token(self) -> str:
@@ -384,6 +392,96 @@ class GCal(QObject):
         for k in ("google", "gcals"):
             self.st.remove(KEY + k)
         self._access = ("", 0.0)
+
+    def google_can_write(self) -> bool:
+        """일정을 넣을 권한까지 받은 로그인인지 (2.9.12 이전 로그인은 읽기 전용)."""
+        a = self._gacct()
+        return bool(a.get("refresh_token")) and not a.get("expired") and gg.WRITE_SCOPE in a.get("scope", "")
+
+    def writable_calendars(self) -> list[dict]:
+        """일정을 넣을 수 있는 고른 구글 캘린더 (휴일 · 생일 · 남의 읽기 전용 캘린더는 뺀다)."""
+        if not self.google_can_write():
+            return []
+        return [c for c in self.google_calendars()
+                if c.get("write", "#holiday@" not in c["id"] and "#contacts@" not in c["id"])]
+
+    # Hub 내 일정 (이 PC) -------------------------------------------------------
+    def local_events(self) -> list[Event]:
+        try:
+            raw = json.loads(self.st.value(KEY + "local", "[]") or "[]")
+            return [Event(**{k: v for k, v in x.items() if k in Event.__dataclass_fields__}) for x in raw]
+        except (ValueError, TypeError):
+            return []
+
+    def _set_local(self, evs: list[Event]):
+        self.st.setValue(KEY + "local", json.dumps([asdict(x) for x in evs], ensure_ascii=False))
+
+    # 일정 추가 · 삭제 -----------------------------------------------------------
+    def add_event(self, cal_id: str, title: str, start, end, all_day: bool, where="", note="", cal_name="", color=""):
+        """일정 추가. start/end 는 종일이면 date (end = 마지막 날), 아니면 datetime. 끝나면 saved 신호."""
+        fmt = (lambda d: d.isoformat()) if all_day else (lambda d: d.strftime("%Y-%m-%dT%H:%M"))
+        # Event.end 는 구글처럼: 종일이면 마지막 날 다음 날
+        end_s = (end + dt.timedelta(days=1)).isoformat() if all_day else fmt(end)
+        if cal_id == LOCAL:
+            ev = Event(uid="hub-" + secrets.token_hex(8), title=title, start=fmt(start), end=end_s, all_day=all_day,
+                       where=where, note=note, cal=cal_name, color=color or LOCAL_COLOR, cid=LOCAL)
+            self._set_local(self.local_events() + [ev])
+            self.saved.emit("")
+            self.updated.emit()
+            return
+
+        def work():
+            try:
+                tok = self.google_token()
+                r = gg.insert_event(tok, cal_id, gg.event_body(title, start, end, all_day, where, note))
+                ev = Event(uid=r.get("iCalUID") or r.get("id", ""), gid=r.get("id", ""), title=title, start=fmt(start),
+                           end=end_s, all_day=all_day, where=where, note=note, cal=cal_name, color=color, cid=cal_id)
+                self.events = sorted(self.events + [ev], key=lambda x: (x.start, x.title))
+                self.st.setValue(KEY + "cache", json.dumps([asdict(x) for x in self.events], ensure_ascii=False))
+                self.saved.emit("")
+                self.updated.emit()
+            except gg.NoWriteAccess:
+                self._drop_write_scope()
+                self.saved.emit("write")
+            except gg.AuthExpired:
+                self.saved.emit(T("구글 로그인이 만료되었습니다. '구글 캘린더 연결' 에서 다시 로그인해 주세요."))
+            except Exception as e:
+                self.saved.emit(T("일정을 넣지 못했습니다: {e}", e=e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def can_delete(self, e: Event) -> bool:
+        if e.cid == LOCAL:
+            return True
+        return bool(e.gid) and any(c["id"] == e.cid for c in self.writable_calendars())
+
+    def delete_event(self, e: Event):
+        if e.cid == LOCAL:
+            self._set_local([x for x in self.local_events() if x.uid != e.uid])
+            self.saved.emit("")
+            self.updated.emit()
+            return
+
+        def work():
+            try:
+                gg.delete_event(self.google_token(), e.cid, e.gid)
+                self.events = [x for x in self.events if not (x.gid == e.gid and x.cid == e.cid)]
+                self.st.setValue(KEY + "cache", json.dumps([asdict(x) for x in self.events], ensure_ascii=False))
+                self.saved.emit("")
+                self.updated.emit()
+            except gg.NoWriteAccess:
+                self._drop_write_scope()
+                self.saved.emit("write")
+            except Exception as ex:
+                self.saved.emit(T("일정을 지우지 못했습니다: {e}", e=ex))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _drop_write_scope(self):
+        acct = self._gacct()
+        if acct:
+            acct["scope"] = gg.READ_SCOPE
+            self.st.setValue(KEY + "google", _protect(json.dumps(acct).encode()))
 
     # 공통 ------------------------------------------------------------------
     def connected(self) -> bool:
@@ -479,7 +577,11 @@ class GCal(QObject):
 
     def shown(self) -> list[Event]:
         h = self.hidden()
-        return [e for e in self.events if not (e.cid and e.cid in h)]
+        evs = [e for e in self.events if not (e.cid and e.cid in h)]
+        loc = self.local_events()
+        if loc:
+            evs = sorted(evs + loc, key=lambda x: (x.start, x.title))
+        return evs
 
     def on(self, day: str) -> list[Event]:
         return [e for e in self.shown() if e.day == day or (e.end and day in e.days)]

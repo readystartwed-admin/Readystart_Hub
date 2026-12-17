@@ -28,7 +28,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QGraphicsBlurEffect, QSizePolicy, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
@@ -518,7 +518,7 @@ class TodoSection(Section):
     def _set_gcal(self, key, on):
         done = set(json.loads(self.page.settings.value(GDONE, "[]") or "[]"))
         (done.add if on else done.discard)(key)
-        live = {e.key for e in self.page.gcal.events}
+        live = {e.key for e in self.page.gcal.events + self.page.gcal.local_events()}
         self.page.settings.setValue(GDONE, json.dumps(sorted(k for k in done if k in live), ensure_ascii=False))
         self.refresh()
 
@@ -618,11 +618,19 @@ class MonthView(QWidget):
                 g.addWidget(l, r + 1, c)
         self.v.addLayout(g)
         # 날짜를 누르면 그날 일정 창 (구글 캘린더의 일정 팝업처럼) 할 일의 '오늘 · 마감 기한' 에 이미 나오므로 여기선 밑줄 + 마우스 올리면 내용만 (한 화면에 들어가게)
+        # 그 창의 '＋' 로 그날 일정 추가 (EventDialog)
 
     def open_day(self, day: dt.date, anchor: QWidget):
         key = day.isoformat()
         evs = [e for e in (self.gcal.shown() if self.gcal is not None else []) if key in e.days]
-        DayPopup(self, day, evs, self._due.get(key, []), SCHEDULE.get(key, "")).show_at(anchor)
+        pop = DayPopup(self, day, evs, self._due.get(key, []), SCHEDULE.get(key, ""), self.gcal)
+        pop.add.connect(lambda d=day: QTimer.singleShot(0, lambda: self.add_event(d)))
+        pop.show_at(anchor)
+
+    def add_event(self, day: dt.date):
+        if self.gcal is None:
+            return
+        EventDialog(self.window(), self.gcal, day).exec()
 
 
 def _swatch(color: str) -> QIcon:
@@ -673,9 +681,10 @@ def _span(e) -> str:
 
 
 class DayPopup(QFrame):
-    """달력에서 날짜를 누르면 뜨는 작은 창: 그날의 구글 일정 · 마감 할 일 (바깥을 누르면 닫힘)."""
+    """달력에서 날짜를 누르면 뜨는 작은 창: 그날의 구글 일정 · 마감 할 일 (바깥을 누르면 닫힘). '＋' = 일정 추가."""
+    add = Signal()
 
-    def __init__(self, parent, day: dt.date, evs, dues: list[str], memo: str):
+    def __init__(self, parent, day: dt.date, evs, dues: list[str], memo: str, gcal=None):
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -694,6 +703,11 @@ class DayPopup(QFrame):
         t = text(T("{m}월 {d}일 ({w})", m=day.month, d=day.day, w=wd), "ink")
         t.setStyleSheet("font-size:11pt; font-weight:bold;")
         head.addWidget(t, 1)
+        self.gcal = gcal
+        if gcal is not None:
+            ad = _tool("plus", T("일정 추가"))
+            ad.clicked.connect(self._add)
+            head.addWidget(ad)
         op = _tool("external", T("구글 캘린더에서 열기"))
         op.clicked.connect(lambda: QDesktopServices.openUrl(
             QUrl(f"{WEB_URL}/day/{day.year}/{day.month}/{day.day}")))
@@ -709,13 +723,18 @@ class DayPopup(QFrame):
         bl.setSpacing(12)
         for e in evs:
             bl.addLayout(self._item(k, e.color or ACCENT, e.title, _span(e),
-                                    [("building", e.where), ("doc", _plain(e.note)), ("calendar", e.cal)]))
+                                    [("building", e.where), ("doc", _plain(e.note)), ("calendar", e.cal)],
+                                    e if gcal is not None and gcal.can_delete(e) else None))
         for d in dues:
             bl.addLayout(self._item(k, k["neg"], d, T("할 일 마감"), []))
         if memo:
             bl.addLayout(self._item(k, k["sub"], memo, "", []))
         if not (evs or dues or memo):
             bl.addWidget(text(T("이 날은 일정이 없습니다."), "sub"))
+        if gcal is not None:
+            ab = pill("＋ " + T("일정 추가"), "outline")
+            ab.clicked.connect(self._add)
+            bl.addWidget(ab, 0, Qt.AlignLeft)
         bl.addStretch(1)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
@@ -729,7 +748,17 @@ class DayPopup(QFrame):
         h = body.sizeHint().height()
         sc.setFixedHeight(min(h, 420))
 
-    def _item(self, k, color, title, when, rows) -> QHBoxLayout:
+    def _add(self):
+        self.close()
+        self.add.emit()
+
+    def _delete(self, e):
+        self.close()
+        g = self.gcal
+        if QMessageBox.question(self.parentWidget(), T("일정 삭제"), T("'{t}' 일정을 지울까요?", t=e.title)) == QMessageBox.Yes:
+            g.delete_event(e)
+
+    def _item(self, k, color, title, when, rows, ev=None) -> QHBoxLayout:
         h = QHBoxLayout()
         h.setSpacing(12)
         dot = QLabel()
@@ -757,6 +786,10 @@ class DayPopup(QFrame):
             r.addWidget(lb, 1)
             col.addLayout(r)
         h.addLayout(col, 1)
+        if ev is not None:
+            d = _tool("trash", T("일정 삭제"), 24)
+            d.clicked.connect(lambda _=False, e=ev: self._delete(e))
+            h.addWidget(d, 0, Qt.AlignTop)
         return h
 
     def show_at(self, anchor: QWidget):
@@ -771,6 +804,176 @@ class DayPopup(QFrame):
         self.show()
 
 
+class EventDialog(QDialog):
+    """일정 추가 창 (구글 캘린더의 '일정 만들기' 처럼): 제목 · 날짜 · 종일/시간 · 장소 · 설명 · 넣을 캘린더.
+
+    넣을 캘린더 = 쓰기 권한이 있는 구글 캘린더 + 'Hub 내 일정 (이 PC)'. 예전(읽기 전용) 구글 로그인이면
+    '구글 캘린더에도 넣기' 안내 + 다시 로그인 단추를 보여 준다. 마지막에 고른 캘린더를 기억한다.
+    """
+
+    def __init__(self, parent, gc: GCal, day: dt.date):
+        super().__init__(parent)
+        from PySide6.QtCore import QDate, QTime
+        from PySide6.QtWidgets import QDateEdit, QPlainTextEdit, QTimeEdit
+        self.gc = gc
+        self.setWindowTitle(T("일정 추가"))
+        self.setMinimumWidth(440)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 18, 20, 16)
+        v.setSpacing(10)
+        v.addWidget(text(T("일정 추가"), "h2"))
+        self.title = QLineEdit()
+        self.title.setPlaceholderText(T("제목 추가"))
+        self.title.setStyleSheet("font-size:11pt; padding:6px 8px;")
+        v.addWidget(self.title)
+        f = QFormLayout()
+        f.setSpacing(8)
+        qd = QDate(day.year, day.month, day.day)
+        now = dt.datetime.now()
+        h0 = now.hour + 1 if day == now.date() and now.hour < 23 else 9      # 오늘이면 다음 정각, 아니면 오전 9시
+        self.d1, self.d2 = QDateEdit(qd), QDateEdit(qd)
+        self.t1, self.t2 = QTimeEdit(QTime(h0, 0)), QTimeEdit(QTime(min(h0 + 1, 23), 0 if h0 < 23 else 59))
+        for w in (self.d1, self.d2):
+            w.setCalendarPopup(True)
+            w.setDisplayFormat("yyyy-MM-dd (ddd)")
+        for w in (self.t1, self.t2):
+            w.setDisplayFormat("HH:mm")
+        self.d1.dateChanged.connect(self._start_moved)
+        self.t1.timeChanged.connect(self._start_moved)
+        self._prev = (self.d1.date(), self.t1.time())
+        r1, r2 = QHBoxLayout(), QHBoxLayout()
+        r1.addWidget(self.d1, 1)
+        r1.addWidget(self.t1)
+        r2.addWidget(self.d2, 1)
+        r2.addWidget(self.t2)
+        f.addRow(T("시작"), r1)
+        f.addRow(T("종료"), r2)
+        self.all_day = QCheckBox(T("종일"))
+        self.all_day.toggled.connect(lambda on: (self.t1.setVisible(not on), self.t2.setVisible(not on)))
+        f.addRow("", self.all_day)
+        self.where = QLineEdit()
+        self.where.setPlaceholderText(T("장소 추가"))
+        f.addRow(T("장소"), self.where)
+        self.note = QPlainTextEdit()
+        self.note.setPlaceholderText(T("설명 추가"))
+        self.note.setFixedHeight(64)
+        f.addRow(T("설명"), self.note)
+        self.cal = QComboBox()
+        f.addRow(T("캘린더"), self.cal)
+        v.addLayout(f)
+        self.hint = QWidget()
+        hl = QHBoxLayout(self.hint)
+        hl.setContentsMargins(0, 0, 0, 0)
+        self.hint_text = text("", "small", wrap=True)
+        hl.addWidget(self.hint_text, 1)
+        self.relog = pill(T("구글 다시 연결"), "outline")
+        self.relog.clicked.connect(self._reconnect)
+        hl.addWidget(self.relog, 0, Qt.AlignTop)
+        v.addWidget(self.hint)
+        self.msg = text("", "small", wrap=True)
+        self.msg.setStyleSheet(f"color:{pal()['neg']};")
+        v.addWidget(self.msg)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = pill(T("취소"), "outline")
+        cancel.clicked.connect(self.reject)
+        self.ok = pill(T("저장"), "primary")
+        self.ok.clicked.connect(self._ok)
+        self.ok.setDefault(True)
+        btns.addWidget(cancel)
+        btns.addWidget(self.ok)
+        v.addLayout(btns)
+        gc.saved.connect(self._saved)
+        self._fill_cals()
+        self.title.setFocus()
+
+    def _fill_cals(self):
+        from .gcal import LOCAL, LOCAL_COLOR
+        from . import gcal_google as gg
+        self.cal.clear()
+        for c in self.gc.writable_calendars():
+            self.cal.addItem(_swatch(c.get("color") or ACCENT), c.get("name") or c["id"],
+                             (c["id"], c.get("name", ""), c.get("color", "")))
+        self.cal.addItem(_swatch(LOCAL_COLOR), T("Hub 내 일정 (이 PC 에만)"), (LOCAL, T("Hub 내 일정"), LOCAL_COLOR))
+        last = self.gc.st.value("gcal/add_cal", "") or ""
+        i = next((i for i in range(self.cal.count()) if self.cal.itemData(i)[0] == last), 0)
+        self.cal.setCurrentIndex(i)
+        g = self.gc
+        if g.google_connected() and not g.google_can_write():
+            self.hint_text.setText(T("구글 캘린더에 일정을 넣으려면 구글에 한 번 더 로그인해 '일정 보기 · 수정' 권한을 허용해 주세요. "
+                                     "그 전에는 Hub 내 일정으로 이 PC 에만 저장됩니다."))
+            self.hint.show()
+        elif not g.google_connected() and gg.available():
+            self.hint_text.setText(T("구글 캘린더를 연결하면 구글 캘린더에도 바로 넣을 수 있습니다. "
+                                     "지금은 Hub 내 일정으로 이 PC 에만 저장됩니다."))
+            self.relog.setText(T("구글 캘린더 연결"))
+            self.hint.show()
+        else:
+            self.hint.hide()
+        self.adjustSize()
+
+    def _start_moved(self):
+        """시작을 옮기면 끝도 같은 만큼 옮긴다 (구글 캘린더처럼)."""
+        from PySide6.QtCore import QDateTime
+        old = QDateTime(*self._prev)
+        new = QDateTime(self.d1.date(), self.t1.time())
+        end = QDateTime(self.d2.date(), self.t2.time()).addSecs(old.secsTo(new))
+        self.d2.setDate(end.date())
+        self.t2.setTime(end.time())
+        self._prev = (self.d1.date(), self.t1.time())
+
+    def _reconnect(self):
+        if GCalDialog(self, self.gc).exec():
+            self.gc.fetch()
+        self._fill_cals()
+
+    def _ok(self):
+        title = self.title.text().strip()
+        if not title:
+            self.msg.setText(T("제목을 넣어 주세요."))
+            self.title.setFocus()
+            return
+        all_day = self.all_day.isChecked()
+        d1, d2 = self.d1.date().toPython(), self.d2.date().toPython()
+        if all_day:
+            start, end = d1, d2
+            bad = end < start
+        else:
+            start = dt.datetime.combine(d1, self.t1.time().toPython())
+            end = dt.datetime.combine(d2, self.t2.time().toPython())
+            bad = end <= start
+        if bad:
+            self.msg.setText(T("종료가 시작보다 뒤여야 합니다."))
+            return
+        cid, name, color = self.cal.currentData()
+        self.gc.st.setValue("gcal/add_cal", cid)
+        self.msg.setText("")
+        self.ok.setEnabled(False)
+        self.ok.setText(T("저장하는 중…"))
+        self.gc.add_event(cid, title, start, end, all_day, self.where.text().strip(),
+                          self.note.toPlainText().strip(), name, color)
+
+    def _saved(self, err):
+        if not self.isVisible():
+            return
+        self.ok.setEnabled(True)
+        self.ok.setText(T("저장"))
+        if not err:
+            self.accept()
+        elif err == "write":
+            self.msg.setText(T("구글 캘린더에 쓸 권한이 없습니다. '구글 다시 연결' 로 다시 로그인해 주세요."))
+            self._fill_cals()
+        else:
+            self.msg.setText(err)
+
+    def done(self, r):
+        try:
+            self.gc.saved.disconnect(self._saved)
+        except (RuntimeError, TypeError):
+            pass
+        super().done(r)
+
+
 class CalendarSection(Section):
     def __init__(self, page):
         super().__init__(page, "calendar", T("캘린더"))
@@ -778,6 +981,10 @@ class CalendarSection(Section):
     def fill(self):
         gc = self.page.gcal
         k = pal()
+        if not gc.connected():                          # 연결 전에도 'Hub 내 일정' 은 넣을 수 있다
+            ad = _tool("plus", T("일정 추가"))
+            ad.clicked.connect(lambda: EventDialog(self.window(), gc, dt.date.today()).exec())
+            self.tools.addWidget(ad)
         if gc.connected():
             self.sub.setText(T("구글 캘린더"))
             r = _tool("update", T("새로 고침"))
@@ -847,7 +1054,7 @@ class GCalDialog(QDialog):
         g.setContentsMargins(0, 0, 0, 0)
         g.setSpacing(8)
         g.addWidget(text(T("구글 계정으로 로그인하고 허용만 하면 캘린더 목록이 나옵니다. 대시보드에 보일 캘린더를 체크하세요. "
-                           "일정은 읽기만 하며, 로그인 정보는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
+                           "대시보드 달력에서 날짜를 눌러 일정을 넣을 수도 있습니다. 로그인 정보는 이 PC 의 Windows 계정으로 암호화해 이 PC 에만 저장합니다."),
                          "p", wrap=True))
         row = QHBoxLayout()
         self.who = text("", "p")
@@ -939,8 +1146,11 @@ class GCalDialog(QDialog):
         else:
             self.who.setText("")
         self.who.setVisible(bool(self.who.text()))
-        self.login_btn.setText(T("다시 로그인") if self.gc.google_expired() else T("Google 로그인"))
-        self.login_btn.setVisible(not on)
+        need_write = on and not self.gc.google_can_write()      # 2.9.12 이전 로그인 = 읽기 전용
+        if need_write and not busy:
+            self.who.setText(self.who.text() + "  ·  " + T("일정 추가 권한 없음"))
+        self.login_btn.setText(T("다시 로그인") if self.gc.google_expired() or need_write else T("Google 로그인"))
+        self.login_btn.setVisible(not on or need_write)
         self.login_btn.setEnabled(not busy)
         self.logout_btn.setVisible(on and not busy)
         self.cal_area.setVisible(on and not busy)
@@ -994,7 +1204,8 @@ class GCalDialog(QDialog):
             self._google_ui()
             return
         email = next((c["id"] for c in cals if c.get("primary")), "")
-        self.gc.st.remove("gcal/gcals")         # 새 계정이면 예전 선택은 버린다
+        if email != self.gc.google_email():
+            self.gc.st.remove("gcal/gcals")     # 새 계정이면 예전 선택은 버린다
         self.gc.google_save(tok, email)
         self._cals = cals
         self._google_ui()
