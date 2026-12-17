@@ -144,6 +144,13 @@ def pal() -> dict:
     k["page_bg"] = {"flat": gray, "apps": k["stage"]}.get(GROUP_STYLE)   # flat/apps: 홈 큰 바탕을 회색으로
     k["group_item"] = k["card"] if GROUP_STYLE == "apps" else (k["card2"] if theme.dark_mode else "#ffffff")
     k["item_border"] = k["line"] if GROUP_STYLE == "apps" else None    # apps: 앱 화면 카드처럼 얇은 테두리
+    k["card_shadow"] = False
+    if GROUP_STYLE == "white_line" and not theme.dark_mode:     # 흰 바탕 + 진한 테두리 + 옅은 그림자
+        k.update(stage="#ffffff", page_bg="#ffffff", line="#d2d2d8", group_item="#ffffff", card_shadow=True)
+        k["item_border"] = k["line"]
+    elif GROUP_STYLE == "white_soft" and not theme.dark_mode:   # 흰 바탕 + 옅은 회색 카드 (테두리 없음)
+        k.update(stage="#ffffff", page_bg="#ffffff", card="#f4f4f6", group_item="#f4f4f6", line="#f4f4f6",
+                 card2="#e9e9ec", hover="#e9e9ec")
     return k
 
 
@@ -168,6 +175,12 @@ class Card(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
+        if k.get("card_shadow") and self.kind in ("card", "section", "item"):
+            r = r.adjusted(1, 0, -1, -3)
+            for i, a in ((3, 10), (2, 14), (1, 18)):
+                sp = QPainterPath()
+                sp.addRoundedRect(r.translated(0, i), self.radius, self.radius)
+                p.fillPath(sp, QColor(0, 0, 0, a))
         path = QPainterPath()
         path.addRoundedRect(r, self.radius, self.radius)
         if self.kind == "grad" and k.get("page_bg"):
