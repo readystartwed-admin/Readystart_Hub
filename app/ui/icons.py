@@ -62,11 +62,17 @@ def badge_icon(col, name="bell", size=20):
 
 # 아이콘 정의 ----------------------------------------------------------------
 def _home(p, c):
-    path = QPainterPath()
-    path.moveTo(4, 11); path.lineTo(12, 4); path.lineTo(20, 11)
-    p.drawPath(path)
-    p.drawRoundedRect(QRectF(6.5, 10, 11, 10), 1.5, 1.5)
-    p.drawLine(QPointF(12, 20), QPointF(12, 15.5))
+    """Readystart Hub 로고 모양: 기둥 두 개(H) + 가운데 지붕(처마가 기둥 밖으로) + 문."""
+    p.drawLine(QPointF(6.5, 3.5), QPointF(6.5, 20.5))
+    p.drawLine(QPointF(17.5, 3.5), QPointF(17.5, 20.5))
+    roof = QPainterPath()
+    roof.moveTo(3.2, 14.2); roof.lineTo(12, 6.6); roof.lineTo(20.8, 14.2)
+    p.drawPath(roof)
+    p.save()                                  # 문: 로고처럼 꽉 찬 사각형
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(c))
+    p.drawRoundedRect(QRectF(10.5, 15.0, 3.0, 5.5), 0.7, 0.7)
+    p.restore()
 
 
 def _apps(p, c):
