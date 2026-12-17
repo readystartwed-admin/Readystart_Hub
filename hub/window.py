@@ -256,7 +256,7 @@ class HubWindow(QMainWindow):
         top = QFrame(objectName="top")
         top.setFixedHeight(64)
         h = QHBoxLayout(top)
-        h.setContentsMargins(16, 0, 18, 0)
+        h.setContentsMargins(30, 0, 18, 0)     # 메뉴(≡) 버튼 가운데 = 왼쪽 메뉴 카드 가운데 (10 + 72/2 - 32/2)
         h.setSpacing(6)
         self.b_menu = IconButton("menu", T("메뉴"))
         self.b_menu.setMenu(self._make_menu())
