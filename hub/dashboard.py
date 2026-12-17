@@ -201,11 +201,18 @@ class Section(Card):
 
     def refresh(self):
         self.ic.setPixmap(icons.pixmap(self.icon_name, ACCENT, 16))
+        lv = self.level()
+        self.layout().setContentsMargins(16, (15, 12, 10)[lv], 16, (14, 11, 9)[lv])
+        self.layout().setSpacing((10, 8, 6)[lv])
         clear(self.tools)
         clear(self.body)
         self._has_list = False
         self.fill()
         self._apply_stretch()
+
+    def level(self) -> int:
+        """창 높이에 맞춘 촘촘함: 0 = 보통, 1 = 조금 촘촘, 2 = 가장 촘촘 (DashboardPage.fit 이 정한다)."""
+        return getattr(self.page, "compact", 0)
 
     def _apply_stretch(self):
         """목록이 있는 구역만 남는 자리를 나눠 갖는다 (빈 구역이 괜히 커지지 않게)."""
@@ -527,8 +534,9 @@ class TodoSection(Section):
 class MonthView(QWidget):
     """이번 달 달력: 오늘은 강조색 원, 일정이 있는 날은 밑줄 (마우스를 올리면 내용)."""
 
-    def __init__(self, settings=None, gcal=None):
+    def __init__(self, settings=None, gcal=None, level=0):
         super().__init__()
+        self.level = level                              # 창이 낮으면 날짜 줄을 낮게 (대시보드가 한 화면에 들어가게)
         self.settings = settings
         self.gcal = gcal
         today = dt.date.today()
@@ -558,7 +566,9 @@ class MonthView(QWidget):
             head.addWidget(b)
         self.v.addLayout(head)
         g = QGridLayout()
-        g.setSpacing(2)
+        g.setHorizontalSpacing(2)
+        g.setVerticalSpacing((2, 1, 0)[self.level])
+        row_h = (22, 18, 16)[self.level]
         for i, w in enumerate(WEEK):
             l = QLabel(T(w))
             l.setAlignment(Qt.AlignCenter)
@@ -582,14 +592,14 @@ class MonthView(QWidget):
                 key = day.isoformat()
                 l = _DayLabel(str(day.day))
                 l.setAlignment(Qt.AlignCenter)
-                l.setFixedHeight(22)
+                l.setFixedHeight(row_h)
                 l.setCursor(Qt.PointingHandCursor)
                 l.clicked.connect(lambda d=day, w=l: self.open_day(d, w))
                 other = day.month != self.m
                 col = k["sub"] if other else (k["neg"] if c == 0 else k["ink"])
                 css = f"font-size:8.5pt; color:{col};"
                 if day == today:
-                    css = f"font-size:8.5pt; color:white; background:{ACCENT}; border-radius:11px; font-weight:bold;"
+                    css = f"font-size:8.5pt; color:white; background:{ACCENT}; border-radius:{row_h // 2}px; font-weight:bold;"
                 elif key in events and not other:
                     css += f"border-bottom:2px solid {ACCENT};"
                 if key in events:
@@ -782,7 +792,7 @@ class CalendarSection(Section):
             mm.setMenu(menu)
             mm.setPopupMode(QToolButton.InstantPopup)
             self.tools.addWidget(mm)
-        self.body.addWidget(MonthView(self.page.settings, gc))
+        self.body.addWidget(MonthView(self.page.settings, gc, self.level()))
         if gc.error:
             e = text(gc.error, "small", wrap=True)
             e.setStyleSheet(f"color:{k['neg']}; font-size:8pt;")
@@ -1274,29 +1284,41 @@ class LibrarySection(Section):
         loading = lib_use_brain(self.page.settings) and store().data is None
         items = [] if loading else lib_items(self.page.settings)
         counts = [sum(1 for it in items if _kind_of(it.ext) == i) for i in range(len(LIBRARY))]
+        lv = self.level()
+        row = None
+        one_row = lv > 0
+        if one_row:                     # 창이 낮을 때: 세 막대를 한 줄에 나란히 (할 일 · 최근 파일 목록에 자리를 더 준다)
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            self.body.addLayout(row)
         for i, (name, ic, _exts) in enumerate(LIBRARY):
             b = Tile(lambda i=i: self._kind(i))
             b.setObjectName("libbar")
-            b.setFixedHeight(40)
+            b.setFixedHeight(32 if one_row else 40)
             b.setToolTip(T("{name} 갤러리 열기 (추가 · 빼기 · 상태 정리)", name=T(name)))
             b.setStyleSheet(f"QFrame#libbar {{ background:{k['card2']}; border:1.5px solid {k['line']}; border-radius:10px; }}"
                             f"QFrame#libbar:hover {{ border-color:{ACCENT}; }}")
             h = QHBoxLayout(b)
-            h.setContentsMargins(12, 0, 12, 0)
-            h.setSpacing(9)
-            il = QLabel()
-            il.setPixmap(icons.pixmap(ic, ACCENT, 16))
-            h.addWidget(il)
+            h.setContentsMargins(*((10, 0, 10, 0) if one_row else (12, 0, 12, 0)))
+            h.setSpacing(5 if one_row else 9)
+            if not one_row:
+                il = QLabel()
+                il.setPixmap(icons.pixmap(ic, ACCENT, 16))
+                h.addWidget(il)
             nm = QLabel(T(name))
-            nm.setStyleSheet(f"font-size:9.2pt; color:{k['ink']}; font-weight:bold;")
+            nm.setStyleSheet(f"font-size:{8.6 if one_row else 9.2}pt; color:{k['ink']}; font-weight:bold;")
+            nm.setMinimumWidth(10)
             h.addWidget(nm, 1)
             cnt = QLabel("…" if loading else f"{counts[i]:,}")
             cnt.setStyleSheet(f"font-size:8.8pt; color:{k['sub']};")
             h.addWidget(cnt)
-            ar = QLabel()
-            ar.setPixmap(icons.pixmap("chevron_r", k["mut"], 12))
-            h.addWidget(ar)
-            self.body.addWidget(b)
+            if not one_row:
+                ar = QLabel()
+                ar.setPixmap(icons.pixmap("chevron_r", k["mut"], 12))
+                h.addWidget(ar)
+                self.body.addWidget(b)
+            else:
+                row.addWidget(b, 1)
 
     def open_all(self):
         LibraryDialog(self.win, self.kind, self.page).exec()
@@ -2661,7 +2683,8 @@ class DashboardPage(QWidget):
         self.outer.setContentsMargins(28, 18, 28, 20)
         self.outer.setSpacing(14)
         self.sections: dict[str, Section] = {}
-        self.head = self.body_w = self.body_sc = None
+        self.compact = 0                       # 창 높이에 맞춘 촘촘함 (fit)
+        self.head = self.body_w = None
         self.gcal = GCal()                     # 구글 캘린더 (언어를 바꿔 다시 만들어도 같이 씀)
         self.gcal.updated.connect(self._gcal_updated)
         self._gtimer = QTimer(self, interval=15 * 60 * 1000, timeout=self.gcal.fetch)
@@ -2672,7 +2695,7 @@ class DashboardPage(QWidget):
 
     def _build(self):
         """머리줄 + 3단 구역을 만든다 (언어를 바꾸면 통째로 다시 만든다)."""
-        for w in (self.head, self.body_sc):
+        for w in (self.head, self.body_w):
             if w is not None:
                 self.outer.removeWidget(w)
                 w.hide()
@@ -2725,22 +2748,51 @@ class DashboardPage(QWidget):
         body.addWidget(cols["left"][0])
         body.addLayout(center, 1)
         body.addWidget(cols["right"][0])
-        # 창이 작아 구역들이 다 들어가지 않으면 겹치거나 찌그러지지 않게, 대시보드 전체를 스크롤한다.
-        # 자리가 넉넉하면 지금처럼 한 화면에 꽉 차고 스크롤바는 생기지 않는다.
-        self.body_sc = QScrollArea(objectName="dashscroll")
-        self.body_sc.setWidgetResizable(True)
-        self.body_sc.setFrameShape(QFrame.NoFrame)
-        self.body_sc.setStyleSheet("QScrollArea#dashscroll { background:transparent; border:none; }")
-        for sb, css in ((self.body_sc.verticalScrollBar(), "QScrollBar { background:transparent; width:8px; margin-left:2px; }"),
-                        (self.body_sc.horizontalScrollBar(), "QScrollBar { background:transparent; height:8px; margin-top:2px; }")):
-            sb.setStyleSheet(css + " QScrollBar::handle { background:rgba(128,128,128,120); border-radius:3px;"
-                             " min-height:30px; min-width:30px; }"
-                             " QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }"
-                             " QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }")
-        self.body_sc.viewport().setAutoFillBackground(False)
-        self.body_w.setAutoFillBackground(False)
-        self.body_sc.setWidget(self.body_w)
-        self.outer.addWidget(self.body_sc, 1)
+        # 대시보드는 스크롤하지 않는다: 모든 구역이 창 높이에 맞춰 줄어든다 (캘린더 줄 · 라이브러리 막대도 낮아진다).
+        # 내용이 많은 구역(할 일 · 최근 파일 · 메일 …)은 커지지 않고 제 구역 안에서만 스크롤된다.
+        self.outer.addWidget(self.body_w, 1)
+
+    # 창 높이에 맞추기 ---------------------------------------------------------
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not hasattr(self, "_fit_timer"):
+            self._fit_timer = QTimer(self, singleShot=True, interval=40, timeout=self.fit)   # 새 구역이 화면에 붙은 뒤에 잰다
+        self._fit_timer.start()
+
+    def _need(self) -> int:
+        """옆 칸(왼쪽 · 오른쪽)이 겹치지 않고 들어가는 데 필요한 가장 작은 높이."""
+        need = 0
+        for name_list in (LAYOUT.get("left", []), LAYOUT.get("right", [])):
+            secs = [self.sections[n] for n in name_list if n in self.sections]
+            if secs:
+                lay = secs[0].parentWidget().layout()
+                h = sum(max(c.minimumSizeHint().height(), c.minimumHeight()) for c in secs)
+                need = max(need, h + lay.spacing() * (len(secs) - 1))
+        return need
+
+    def fit(self):
+        """대시보드는 스크롤 없이 한 화면에: 자리가 모자라면 구역을 촘촘하게(줄 높이 · 여백 · 라이브러리 막대),
+        넉넉해지면 다시 보통으로 되돌린다. 목록이 긴 구역은 원래대로 제 구역 안에서만 스크롤된다."""
+        if self.body_w is None or not self.isVisible():
+            return
+        avail = self.body_w.height()
+        needs = getattr(self, "_needs", {})
+        self._needs = needs
+        lv = self.compact
+        needs[lv] = self._need()
+        if needs[lv] > avail and lv < 2:
+            self._set_compact(lv + 1)
+        elif lv > 0 and needs.get(lv - 1, 1 << 30) <= avail:
+            self._set_compact(lv - 1)
+        else:
+            return
+        self._fit_timer.start()             # 새로 그린 구역의 크기가 정해진 뒤 다시 잰다
+
+    def _set_compact(self, lv):
+        self.compact = lv
+        for s in self.sections.values():
+            if not isinstance(s, BrainSection):
+                s.refresh()
 
     def open_window(self):
         """대시보드 전체를 새 창으로 (이미 열려 있으면 앞으로)."""
@@ -2799,6 +2851,12 @@ class DashboardPage(QWidget):
         s = self.sections.get(name)
         if s is not None:
             s.refresh()
+            self._refit()
+
+    def _refit(self):
+        """내용이 바뀐 뒤에도 한 화면에 들어가는지 다시 맞춘다."""
+        if hasattr(self, "_fit_timer"):
+            self._fit_timer.start()
 
     def refresh(self):
         global ACCENT
@@ -2820,6 +2878,7 @@ class DashboardPage(QWidget):
                             f" font-weight:bold; }}")
         for s in self.sections.values():
             s.refresh()
+        self._refit()
         try:                                   # 새 창으로 띄운 대시보드도 같이 (라이트 · 다크 모드 등)
             if self.window_ref is not None and self.window_ref.isVisible():
                 self.window_ref.restyle()
