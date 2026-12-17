@@ -2661,7 +2661,7 @@ class DashboardPage(QWidget):
         self.outer.setContentsMargins(28, 18, 28, 20)
         self.outer.setSpacing(14)
         self.sections: dict[str, Section] = {}
-        self.head = self.body_w = None
+        self.head = self.body_w = self.body_sc = None
         self.gcal = GCal()                     # 구글 캘린더 (언어를 바꿔 다시 만들어도 같이 씀)
         self.gcal.updated.connect(self._gcal_updated)
         self._gtimer = QTimer(self, interval=15 * 60 * 1000, timeout=self.gcal.fetch)
@@ -2672,7 +2672,7 @@ class DashboardPage(QWidget):
 
     def _build(self):
         """머리줄 + 3단 구역을 만든다 (언어를 바꾸면 통째로 다시 만든다)."""
-        for w in (self.head, self.body_w):
+        for w in (self.head, self.body_sc):
             if w is not None:
                 self.outer.removeWidget(w)
                 w.hide()
@@ -2725,7 +2725,22 @@ class DashboardPage(QWidget):
         body.addWidget(cols["left"][0])
         body.addLayout(center, 1)
         body.addWidget(cols["right"][0])
-        self.outer.addWidget(self.body_w, 1)
+        # 창이 작아 구역들이 다 들어가지 않으면 겹치거나 찌그러지지 않게, 대시보드 전체를 스크롤한다.
+        # 자리가 넉넉하면 지금처럼 한 화면에 꽉 차고 스크롤바는 생기지 않는다.
+        self.body_sc = QScrollArea(objectName="dashscroll")
+        self.body_sc.setWidgetResizable(True)
+        self.body_sc.setFrameShape(QFrame.NoFrame)
+        self.body_sc.setStyleSheet("QScrollArea#dashscroll { background:transparent; border:none; }")
+        for sb, css in ((self.body_sc.verticalScrollBar(), "QScrollBar { background:transparent; width:8px; margin-left:2px; }"),
+                        (self.body_sc.horizontalScrollBar(), "QScrollBar { background:transparent; height:8px; margin-top:2px; }")):
+            sb.setStyleSheet(css + " QScrollBar::handle { background:rgba(128,128,128,120); border-radius:3px;"
+                             " min-height:30px; min-width:30px; }"
+                             " QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }"
+                             " QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }")
+        self.body_sc.viewport().setAutoFillBackground(False)
+        self.body_w.setAutoFillBackground(False)
+        self.body_sc.setWidget(self.body_w)
+        self.outer.addWidget(self.body_sc, 1)
 
     def open_window(self):
         """대시보드 전체를 새 창으로 (이미 열려 있으면 앞으로)."""
