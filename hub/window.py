@@ -390,6 +390,8 @@ class HubWindow(QMainWindow):
         """모든 화면을 현재 상태로 다시 그린다."""
         k = pal()
         self.setStyleSheet(style.sheet())
+        from .formeditor import color_title_bar      # Windows 제목 표시줄도 Hub 머리글 색 (다크 = 검정)
+        color_title_bar(self)
         self.search_act.setIcon(icons.icon("search", k["mut"], 18))
         self.b_theme.icon_name = "sun" if theme.dark_mode else "moon"
         self.b_theme.setToolTip(T("라이트 모드로 바꾸기") if theme.dark_mode else T("다크 모드로 바꾸기"))
