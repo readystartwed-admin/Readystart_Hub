@@ -2901,10 +2901,6 @@ class EffectsDialog(QDialog):
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 18, 20, 16)
         v.setSpacing(8)
-        t = QLabel(T("효과 설정"))
-        t.setStyleSheet("font-size:14pt; font-weight:bold;")
-        v.addWidget(t)
-
         def slider(lo, hi, val, tip):
             row = QHBoxLayout()
             row.setContentsMargins(22, 0, 0, 0)
@@ -2929,7 +2925,7 @@ class EffectsDialog(QDialog):
         self.sp, self.sp_l = slider(1, 20, round(m.speed * 10), T("회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로"))
         self.sp.valueChanged.connect(self._speed)
         v.addSpacing(6)
-        self.beat = QCheckBox(T("네온 빛 박동 (심장 뛰듯 밝아졌다 어두워짐)"))
+        self.beat = QCheckBox(T("효과 적용"))
         self.beat.setChecked(m.beat_on)
         self.beat.toggled.connect(self._beat_on)
         v.addWidget(self.beat)
