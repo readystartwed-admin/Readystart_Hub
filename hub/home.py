@@ -138,7 +138,7 @@ class HomePage(QWidget):
         clear(self.left)
         self.quick = QuickBar(self.win)
         self.left.addWidget(self.quick)
-        self.card = Card("group", 16, False)    # 앱 화면처럼 회색 바탕이 그대로 보이게
+        self.card = Card("grad", 16, False)     # 옅은 분홍 → 흰색 → 옅은 파랑 그라데이션 바탕
         self.card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         cv = QVBoxLayout(self.card)
         cv.setContentsMargins(24, 22, 24, 24)
