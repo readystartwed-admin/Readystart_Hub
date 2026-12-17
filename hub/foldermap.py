@@ -320,6 +320,7 @@ class Canvas(QWidget):
     def wheelEvent(self, e):
         self._anim.stop()
         self._user_moved = True
+        self._wheel_t = time.perf_counter()
         self.zoom(1.0015 ** e.angleDelta().y(), e.position())
 
     def mousePressEvent(self, e):
@@ -430,6 +431,7 @@ class MapCanvas(Canvas):
     """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (오른쪽 버튼 · 휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
     SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
     SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
+    SPIN_ZOOM = 2.5                     # 이보다 크게 확대하면 자동 회전을 잠시 멈춤
     BEAT_MIN, BEAT_MAX, BEAT_SEC = 0.2, 2.0, 2.0   # 박동 속도 범위, 1.0 배일 때 한 번 뛰는 데 걸리는 초
 
     def __init__(self, parent=None):
@@ -473,6 +475,7 @@ class MapCanvas(Canvas):
         self._gbuf_ver = -1       # 그래픽카드에 올려 둔 판본
         self._c3 = []             # 분류별 3D 상자 가운데 (무리 빛 위치)
         self._names = None        # (열쇠, 자리 잡은 이름표)
+        self._names_img = None    # (열쇠, 이름표를 그려 둔 그림) — 멈춰 있을 때 그대로 붙임
         self._backdrop = None     # (열쇠, 1/4 크기 배경 그림)
         self._dir_nodes = None    # (데이터, 폴더 노드 목록) 이름표용
         self._gl = brain_gl.GLView(self) if brain_gl.available() else None
@@ -610,7 +613,8 @@ class MapCanvas(Canvas):
         k = dt / 0.05                      # 간격이 늘어도 도는 속도 · 맥박은 그대로
         self._pulse = (self._pulse + 0.06 * k) % (2 * math.pi)
         # 고른 것이 있거나 끄는 중이면 멈춘다 (보던 것이 돌아가 버리지 않게)
-        if self.spin and self._rot is None and self._drag is None and self.sel is None and self.data:
+        # 크게 확대해서 보는 중에는 자동 회전을 잠시 멈춘다 (글자를 읽는 중이고, 확대할수록 화면이 빨리 지나가 버벅임)
+        if self._spinning():
             self.yaw = (self.yaw + self.SPIN * self.speed * k) % (2 * math.pi)
             self.project()
         else:
@@ -918,12 +922,22 @@ class MapCanvas(Canvas):
         for st, x, y in placed:
             p.drawStaticText(QPointF(x, y), st)
 
-    def _place_names(self, s: float, order) -> list:
+    def _moving(self) -> bool:
+        """지금 지도가 움직이는 중인지 (자동 회전 · 직접 돌리기 · 끌기)."""
+        return (self._rot is not None or self._drag is not None or self._spinning()
+                or self._anim.state() == QVariantAnimation.Running
+                or time.perf_counter() - getattr(self, "_wheel_t", 0.0) < 0.25)
+
+    def _spinning(self) -> bool:
+        return (self.spin and self._rot is None and self._drag is None and self.sel is None
+                and self.data is not None and self.scale < self.SPIN_ZOOM)
+
+    def _place_names(self, s: float, order, limit=None) -> list:
         d = self.data
         W, H = self.width(), self.height()
         mx, my = self.mid(), H / 2
         cx, cy = self.cx, self.cy
-        show_files = s >= 3.2
+        show_files = s >= 3.2 and not limit      # 움직이는 중에는 폴더 이름만 (파일 수만 개 위치 계산을 건너뜀)
         hidden = self.hidden
         cand = []
         if show_files:
@@ -990,6 +1004,8 @@ class MapCanvas(Canvas):
                 take(QRectF(q.x() - 8, q.y() - 10, 190, 20), False)
         f = self._name_font()
         budget = max(30, min(300, int(W * H / 5200)))     # 화면 크기에 맞춘 최대 개수
+        if limit:
+            budget = min(budget, limit)
         placed = []
         for _f, _n, _dp, nid, x, y in cand:
             st, w, h = self._name_text(nid, f)
@@ -1042,10 +1058,26 @@ class MapCanvas(Canvas):
             "s": s, "mid": (self.mid(), H / 2), "size": (float(W), float(H)), "dot": max(1.6, min(2.4 * s, 7)),
         }, bool(self.matches))
         if s > 1.3:
-            nkey = (self._ver, self._data_ver, self.cx, self.cy, s, W, H, self.inset)
+            mv = self._moving()
+            nkey = (self._ver, self._data_ver, self.cx, self.cy, s, W, H, self.inset, mv, self.devicePixelRatioF())
             if not self._names or self._names[0] != nkey:
-                self._names = (nkey, self._place_names(s, order))
-            self._draw_names(p, self._names[1])
+                # 움직이는 중(회전 · 끌기)에는 이름표를 적게: 매 장마다 자리 잡기 · 글자 그리기가 가장 무겁다
+                self._names = (nkey, self._place_names(s, order, 90 if mv else None))
+                self._names_img = None
+                self._draw_names(p, self._names[1])
+            else:
+                # 멈춰 있으면(네온 박동만 움직임) 이름표를 그림 한 장으로 만들어 두고 붙이기만 한다
+                if self._names_img is None or self._names_img[0] != nkey:
+                    dpr = self.devicePixelRatioF()
+                    img = _QImage(max(1, int(W * dpr)), max(1, int(H * dpr)), _QImage.Format_ARGB32_Premultiplied)
+                    img.setDevicePixelRatio(dpr)
+                    img.fill(0)
+                    ip = QPainter(img)
+                    ip.setRenderHint(QPainter.TextAntialiasing)
+                    self._draw_names(ip, self._names[1])
+                    ip.end()
+                    self._names_img = (nkey, img)
+                p.drawImage(0, 0, self._names_img[1])
         self._paint_overlay(p)
         ms = (time.perf_counter() - t0) * 1000
         self._layer_ms = ms if not self._layer_ms else self._layer_ms * 0.7 + ms * 0.3
