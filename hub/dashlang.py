@@ -186,7 +186,7 @@ EN: dict[str, str] = {
         "Rotation speed 0.1–2.0x (1.0 = default)  ·  double-click to reset to 1.0",
     "모두 접기": "Collapse all", "계층을 모두 접기": "Collapse the whole tree",
     "‹ 도구": "‹ Tools", "도구 막대 숨기기": "Hide the toolbar", "도구 막대 표시 (회전 · 속도)": "Show the toolbar (rotation · speed)",
-    "회전 멈춤": "Stop rotation", "회전": "Rotate", "아래 도구 막대 표시": "Show bottom toolbar",
+    "회전 멈춤": "Stop rotation", "회전": "Rotate", "아래 도구 막대 표시": "Show bottom toolbar", "회전 · 속도 막대 표시": "Show rotation · speed bar",
     "분류 설정 (폴더 · 드라이브 · 분류 고르기)…": "Category settings (folders · drives · categories)…",
     "다시 살펴보기 (새로 고침)": "Rescan (refresh)", "길잡이 문서 만들기 (.md)…": "Export guide document (.md)…",
     "등록 폴더: ": "Folders: ",

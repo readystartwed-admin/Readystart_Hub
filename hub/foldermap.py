@@ -2326,9 +2326,10 @@ class FolderGuide(QFrame):
         h.setContentsMargins(3, 3, 3, 3)
         h.setSpacing(0)
         # 도구 막대 표시 / 숨기기: 숨기면 이 작은 단추 하나만 남는다 (상태는 기억)
-        self.bar_shown = True                          # 위 도구 줄에 있으니 늘 보임 (숨기기 단추는 뺌)
+        self.bar_shown = QSettings("WorkManager", "NexusHub").value("dashboard/brain_bar", "1") != "0"
         self.bar_btn = _btn("", "")
-        self.bar_btn.hide()
+        self.bar_btn.clicked.connect(lambda: self._set_bar(not self.bar_shown))
+        h.addWidget(self.bar_btn)
         self.bar_items = []
         self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  오른쪽 버튼(또는 휠 버튼 · Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다"),
                              checkable=True)
@@ -2381,11 +2382,17 @@ class FolderGuide(QFrame):
     def _bar_vis(self):
         i = self.stack.currentIndex()
         on = self.bar_shown
+        self.bar_btn.setText("›" if on else T("‹ 도구"))
+        self.bar_btn.setToolTip(T("도구 막대 숨기기") if on else T("도구 막대 표시 (회전 · 속도)"))
         for b in self.bar_items:
             b.setVisible(on)
         self.collapse_btn.setVisible(on and i == 1)
         self.spin_btn.setVisible(on and i == 0)
         self.speed_box.setVisible(on and i == 0 and self.width() >= 900)   # 좁으면 속도 막대는 접음
+        if hasattr(self, "zoombar"):                   # 숨기면 막대 칸도 '‹ 도구' 단추 크기로 줄인다
+            self.zoombar.layout().invalidate()
+            self.zoombar.adjustSize()
+            self.zoombar.updateGeometry()
 
     def _legend_vis(self):
         has = self.data is not None and bool(self.data.cats)
@@ -2422,6 +2429,9 @@ class FolderGuide(QFrame):
         a.setEnabled(self.data is not None and bool(self.data.cats))
         if not self.big:
             m.addAction(T("새 창에서 보기"), self.open_big)
+        bar = m.addAction(T("회전 · 속도 막대 표시"), lambda: self._set_bar(not self.bar_shown))
+        bar.setCheckable(True)
+        bar.setChecked(self.bar_shown)
         m.addSeparator()
         info = m.addAction(T("등록 폴더: ") + (" · ".join(os.path.basename(r.rstrip('\\/')) or r for r in roots) or T("없음")))
         info.setEnabled(False)
