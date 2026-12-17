@@ -214,7 +214,7 @@ class HomePage(QWidget):
         br.addWidget(b2)
         br.addStretch(1)
         hl.addLayout(br)
-        wrap = Card("section", 14, True)
+        wrap = Card("group", 14, False)
         wl = QVBoxLayout(wrap)
         wl.setContentsMargins(16, 14, 16, 16)
         wl.setSpacing(10)
@@ -222,7 +222,7 @@ class HomePage(QWidget):
         wl.addWidget(hero)
         cv.addWidget(wrap)
 
-        quick = Card("section", 14, True)
+        quick = Card("group", 14, False)
         ql = QVBoxLayout(quick)
         ql.setContentsMargins(16, 14, 16, 16)
         ql.setSpacing(10)
@@ -247,7 +247,7 @@ class HomePage(QWidget):
             b.setIcon(icons.icon(ic, k["ink"], 18))
             b.setIconSize(QSize(18, 18))
             b.setCursor(Qt.PointingHandCursor)
-            b.setStyleSheet(f"QPushButton{{background:{k['card2']};border:none;border-radius:8px;padding:11px 14px;"
+            b.setStyleSheet(f"QPushButton{{background:{k['group_item']};border:none;border-radius:8px;padding:11px 14px;"
                             f"text-align:left;font-weight:normal;color:{k['ink']};}}"
                             f"QPushButton:hover{{background:{k['hover']};}}")
             b.clicked.connect(fn)
@@ -297,7 +297,7 @@ class HomePage(QWidget):
 
     def _suggested(self, cv):
         k = pal()
-        box = Card("section", 14, True)
+        box = Card("group", 14, False)
         bl = QVBoxLayout(box)
         bl.setContentsMargins(16, 14, 16, 16)
         bl.setSpacing(10)
@@ -305,7 +305,7 @@ class HomePage(QWidget):
         g = QGridLayout()
         g.setSpacing(12)
         for i, (p, title, desc, btn, fn) in enumerate(self._suggestions()):
-            c = Card("soft", 10, False)
+            c = Card("item", 10, False)
             c.setMinimumHeight(150)
             v = QVBoxLayout(c)
             v.setContentsMargins(16, 14, 14, 12)
@@ -375,7 +375,7 @@ class HomePage(QWidget):
         right = QVBoxLayout()
         right.setSpacing(14)
         # 새로운 기능
-        news = Card("section", 14, True)
+        news = Card("group", 14, False)
         nl = QVBoxLayout(news)
         nl.setContentsMargins(16, 14, 16, 16)
         nl.setSpacing(10)
@@ -392,7 +392,7 @@ class HomePage(QWidget):
         if not notes:
             notes = [T(c) for c in p.credits[:3]]
         for n in notes:
-            c = Card("soft", 10, False)
+            c = Card("item", 10, False)
             c.setMinimumHeight(86)
             v = QVBoxLayout(c)
             v.setContentsMargins(12, 12, 12, 10)

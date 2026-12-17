@@ -5,6 +5,8 @@ BannerCard: 왼쪽 검은 글 영역 + 오른쪽 그림 (추천 배너) / AppCar
 """
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QMovie, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton,
@@ -136,7 +138,15 @@ def pal() -> dict:
                  line="#d9d9de", line2="#bdbdc4", hover="#dedee3",
                  chip_on_ink="#ffffff", g1="#fbeef0", g2="#eef1fb", hero_bg="#000000", link="#1d5bd8",
                  shadow=QColor(0, 0, 0, 28))
+    # 홈 구역 상자(group): 회색 바탕 위에 흰 기능 카드 · 버튼을 올린다
+    gray = "#161616" if theme.dark_mode else "#e4e4e8"
+    k["group"] = gray if GROUP_STYLE == "gray" else "transparent"
+    k["page_bg"] = gray if GROUP_STYLE == "flat" else None     # flat: 홈 큰 바탕 자체를 회색으로
+    k["group_item"] = k["card2"] if theme.dark_mode else "#ffffff"
     return k
+
+
+GROUP_STYLE = os.environ.get("HUB_GROUP_STYLE", "gray")   # gray = 회색 상자 / flat = 상자 없이 바탕에 바로
 
 
 ACCENT_LIGHT, ACCENT_DARK = "#2b5ea7", "#5b8ee0"     # 대시보드 칸 위쪽 강조선과 같은 파랑
@@ -158,26 +168,21 @@ class Card(QFrame):
         r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
         path = QPainterPath()
         path.addRoundedRect(r, self.radius, self.radius)
-        if self.kind == "grad":
+        if self.kind == "grad" and k.get("page_bg"):
+            p.fillPath(path, QColor(k["page_bg"]))
+        elif self.kind == "grad":
             g = QLinearGradient(r.topLeft(), r.bottomRight())
             g.setColorAt(0, QColor(k["g1"]))
             g.setColorAt(0.55, QColor(k["card"]))
             g.setColorAt(1, QColor(k["g2"]))
             p.fillPath(path, g)
         else:
-            p.fillPath(path, QColor(k["card2"] if self.kind == "soft" else k["card"]))
-        if self.border:
+            fill = {"soft": k["card2"], "group": k["group"], "item": k["group_item"]}.get(self.kind, k["card"])
+            if fill != "transparent":
+                p.fillPath(path, QColor(fill))
+        if self.border and self.kind not in ("group", "item"):
             p.setPen(QPen(QColor(k["line"]), 1))
             p.drawPath(path)
-        if self.kind == "section":
-            acc = ACCENT_DARK if theme.dark_mode else ACCENT_LIGHT
-            p.setClipPath(path)
-            g = QLinearGradient(r.left(), 0, r.right(), 0)
-            g.setColorAt(0, QColor(acc))
-            c2 = QColor(acc)
-            c2.setAlpha(40)
-            g.setColorAt(1, c2)
-            p.fillRect(QRectF(r.left(), r.top(), r.width(), 3), g)
 
 
 class Spinner(QWidget):
