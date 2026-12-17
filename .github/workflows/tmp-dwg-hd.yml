@@ -14,8 +14,26 @@ jobs:
       - run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-      - name: Install ODA File Converter
-        run: choco install oda-file-converter -y --no-progress
+      - name: Install ODA File Converter (installer URL from the winget manifest)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $base = "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/ODA/ODAFileConverter"
+          $vers = Invoke-RestMethod -Headers $h $base | Where-Object type -eq 'dir' | ForEach-Object name
+          Write-Host "versions: $vers"
+          $v = $vers | Sort-Object { [version]($_ -replace '[^0-9.]','') } | Select-Object -Last 1
+          $files = Invoke-RestMethod -Headers $h "$base/$v"
+          $inst = $files | Where-Object name -like '*installer.yaml' | Select-Object -First 1
+          $yaml = (Invoke-WebRequest $inst.download_url).Content
+          Write-Host $yaml
+          $url = ([regex]'InstallerUrl:\s*(\S+)').Matches($yaml) | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -match 'x64|amd64' } | Select-Object -First 1
+          if (!$url) { $url = ([regex]'InstallerUrl:\s*(\S+)').Match($yaml).Groups[1].Value }
+          Write-Host "url: $url"
+          Invoke-WebRequest $url -OutFile oda.msi
+          Start-Process msiexec -Wait -ArgumentList '/i','oda.msi','/qn','/norestart'
+          Get-ChildItem "C:\Program Files\ODA" -Recurse -Filter ODAFileConverter.exe
       - name: Make test DWG (ezdxf DXF -> ODA -> DWG)
         shell: pwsh
         run: |
