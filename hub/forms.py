@@ -284,7 +284,6 @@ def _layout(form: str, writer: str, T, values: dict | None = None) -> _Sheet:
     spec = form_spec(form)
     name, desc, blocks = spec
     sh = _Sheet()
-    today = f"{dt.date.today():%Y-%m-%d}"
     # 제목 · 설명 · 결재란
     sh.put(1, 1, T(name), S_TITLE, span=6, rows=2)
     sh.put(3, 1, T(desc), S_SUB, span=6)
@@ -380,7 +379,6 @@ def _layout(form: str, writer: str, T, values: dict | None = None) -> _Sheet:
                 sh.heights[r] = 22
                 r += 1
         r += 1                                       # 블록 사이 한 줄 띄움
-    sh.put(r, 1, "Readystart Hub · " + today, S_SUB, span=COLS)
     return sh
 
 
