@@ -15,8 +15,8 @@ import threading
 import time
 import webbrowser
 
-from PySide6.QtCore import QEvent, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QEvent, QRectF, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
                                QMessageBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -107,15 +107,48 @@ class HubRail(NavRail):
     """Hub 왼쪽 메뉴. '설계사무소' 버튼은 빨간색으로 그린다 (누르면 Hub 창 안에 사무소 화면)."""
     red: QToolButton | None = None
 
+    TILE = 34          # 선택된 메뉴: 아이콘 뒤 검정 둥근 사각형 (다크 모드는 밝은색)
+
     def restyle(self):
         super().restyle()
-        b = self.red
-        if b is None:
-            return
-        col = theme.tokens["neg"]
-        b.setIcon(icons.icon(b.property("icon_name"), col, 22))
-        b.setStyleSheet(f"QToolButton#railbtn {{ color:{col}; font-weight:bold; }}"
-                        f"QToolButton#railbtn:hover {{ color:{col}; }}")
+        k = theme.tokens
+        tile, on_tile = k["ink"], (pal()["stage"])
+        for b in self.items:
+            n = b.property("icon_name")
+            col = k["neg"] if b is self.red else k["mut"]
+            ic = QIcon(self._pm(n, col, None, b.property("badge")))
+            ic.addPixmap(self._pm(n, on_tile, tile, b.property("badge")), QIcon.Normal, QIcon.On)
+            b.setIcon(ic)
+            b.setIconSize(QSize(self.TILE, self.TILE))
+            b.setMinimumHeight(60)
+        self.setStyleSheet(self.styleSheet() + f"""
+            QToolButton#railbtn {{ padding:3px 2px 5px 2px; }}
+            QToolButton#railbtn:hover {{ background:transparent; color:{k['ink']}; }}
+            QToolButton#railbtn:checked {{ background:transparent; color:{k['ink']}; font-weight:bold; }}""")
+        if self.red is not None:
+            col = k["neg"]
+            self.red.setStyleSheet(f"QToolButton#railbtn {{ color:{col}; font-weight:bold; }}"
+                                   f"QToolButton#railbtn:hover {{ color:{col}; }}")
+
+    def _pm(self, name, col, tile, badge=False, dpr=2.0):
+        """아이콘 그림 (TILE 칸 가운데 22px). tile 색이 있으면 뒤에 둥근 사각형을 깐다."""
+        t = self.TILE
+        pm = QPixmap(int(t * dpr), int(t * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        if tile:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(tile))
+            p.drawRoundedRect(QRectF(0, 0, t, t), 10, 10)
+        icons.draw(p, name, QRectF((t - 22) / 2, (t - 22) / 2, 22, 22), col)
+        if badge:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#3b63fb"))
+            p.drawEllipse(QRectF(t - 11, 1, 8, 8))
+        p.end()
+        return pm
 
 
 class HubWindow(QMainWindow):
@@ -197,11 +230,7 @@ class HubWindow(QMainWindow):
             self.office_btn.setToolTip(T("READY START 사옥 3D"))
         self.rail.red = self.office_btn
         self.rail.restyle()
-        rail_box = QWidget()                      # 왼쪽 메뉴를 최근 파일처럼 흰 둥근 카드로 (바깥 여백)
-        rb = QVBoxLayout(rail_box)
-        rb.setContentsMargins(10, 0, 0, 12)
-        rb.addWidget(self.rail)
-        body.addWidget(rail_box)
+        body.addWidget(self.rail)
         self.stack = QStackedWidget(objectName="stage")
         self.home = HomePage(self)
         self.apps = AppsPage(self)
@@ -256,7 +285,7 @@ class HubWindow(QMainWindow):
         top = QFrame(objectName="top")
         top.setFixedHeight(64)
         h = QHBoxLayout(top)
-        h.setContentsMargins(30, 0, 18, 0)     # 메뉴(≡) 버튼 가운데 = 왼쪽 메뉴 카드 가운데 (10 + 72/2 - 32/2)
+        h.setContentsMargins(20, 0, 18, 0)     # 메뉴(≡) 버튼 가운데 = 왼쪽 메뉴 가운데 (72/2 - 32/2)
         h.setSpacing(6)
         self.b_menu = IconButton("menu", T("메뉴"))
         self.b_menu.setMenu(self._make_menu())
@@ -368,9 +397,7 @@ class HubWindow(QMainWindow):
             b.restyle()
         self.rail.restyle()
         self.rail.setStyleSheet(self.rail.styleSheet() +
-                                f"QFrame#rail {{ background:{k['stage']}; border:none; }}"
-                                f"QFrame#hubrail {{ background:{k['card']}; border:1px solid {k['line']};"
-                                f" border-radius:16px; }}")
+                                f"QFrame#rail, QFrame#hubrail {{ background:{k['stage']}; border:none; }}")
         if self.members:
             self.members.apply_theme()
         if self.model.updatable():

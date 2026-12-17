@@ -62,23 +62,29 @@ def badge_icon(col, name="bell", size=20):
 
 # 아이콘 정의 ----------------------------------------------------------------
 def _home(p, c):
-    """Readystart Hub 로고 모양: 기둥 두 개(H) + 가운데 지붕(처마가 기둥 밖으로) + 문."""
-    p.drawLine(QPointF(6.5, 3.5), QPointF(6.5, 20.5))
-    p.drawLine(QPointF(17.5, 3.5), QPointF(17.5, 20.5))
-    roof = QPainterPath()
-    roof.moveTo(3.2, 14.2); roof.lineTo(12, 6.6); roof.lineTo(20.8, 14.2)
-    p.drawPath(roof)
-    p.save()                                  # 문: 로고처럼 꽉 찬 사각형
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(c))
-    p.drawRoundedRect(QRectF(10.5, 15.0, 3.0, 5.5), 0.7, 0.7)
-    p.restore()
+    """둥근 모서리 집 (지붕 꼭짓점 · 바닥 모서리 둥글게) + 가운데 작은 문."""
+    path = QPainterPath()
+    path.moveTo(12, 19.5)
+    path.lineTo(7, 19.5)
+    path.quadTo(4.8, 19.5, 4.8, 17.3)
+    path.lineTo(4.8, 11.2)
+    path.quadTo(4.8, 10.2, 5.6, 9.5)
+    path.lineTo(10.6, 5.1)
+    path.quadTo(12, 3.9, 13.4, 5.1)
+    path.lineTo(18.4, 9.5)
+    path.quadTo(19.2, 10.2, 19.2, 11.2)
+    path.lineTo(19.2, 17.3)
+    path.quadTo(19.2, 19.5, 17, 19.5)
+    path.closeSubpath()
+    p.drawPath(path)
+    p.drawLine(QPointF(12, 19.3), QPointF(12, 15.6))
 
 
 def _apps(p, c):
-    for x in (4.5, 13.5):
-        for y in (4.5, 13.5):
-            p.drawRoundedRect(QRectF(x, y, 6, 6), 1.6, 1.6)
+    """동그라미 4개 (2 x 2)."""
+    for x in (7.6, 16.4):
+        for y in (7.6, 16.4):
+            p.drawEllipse(QPointF(x, y), 2.9, 2.9)
 
 
 def _update(p, c):
