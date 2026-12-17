@@ -15,7 +15,7 @@ import os
 from array import array
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QOffscreenSurface, QOpenGLContext, QPainter
+from PySide6.QtGui import QColor, QOffscreenSurface, QOpenGLContext, QPainter, QSurfaceFormat
 
 try:
     from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
@@ -40,12 +40,15 @@ GL_ALIASED_POINT_SIZE_RANGE = 0x846D
 FILE, FILE_DIM, DIR, DIR_DIM = 0.0, 1.0, 2.0, 3.0
 
 _OK: bool | None = None
+SOFT = False             # 그래픽카드 없이 CPU 가 흉내 내는 OpenGL (llvmpipe 등) → 무거운 화질 옵션은 끔
+SOFT_NAMES = ("llvmpipe", "softpipe", "swrast", "basic render", "gdi generic")
+GL_MULTISAMPLE = 0x809D
 OFF = os.environ.get("READYSTART_BRAIN_GL") == "0"     # 문제가 생기면 READYSTART_BRAIN_GL=0 으로 예전 방식
 
 
 def available() -> bool:
     """이 PC 에서 OpenGL 로 그릴 수 있는지 (한 번만 검사)."""
-    global _OK
+    global _OK, SOFT
     if _OK is None:
         _OK = False
         if QOpenGLWidget is not None:
@@ -57,6 +60,8 @@ def available() -> bool:
                     surf.create()
                     if surf.isValid() and ctx.makeCurrent(surf):
                         v = ctx.format().version()
+                        name = (ctx.functions().glGetString(0x1F01) or "").lower()     # GL_RENDERER
+                        SOFT = any(k in name for k in SOFT_NAMES)
                         # 그래픽카드 없이 CPU 로 흉내 내는 OpenGL(llvmpipe 등)이어도 예전 방식보다 빨라서 그대로 쓴다
                         _OK = (ctx.isOpenGLES() or tuple(v) >= (2, 1)) and not OFF
                         ctx.doneCurrent()
@@ -77,9 +82,14 @@ uniform vec2 u_mid;      // 세계 (cx, cy) 가 오는 화면 위치 (논리 px)
 uniform vec2 u_size;     // 판 크기 (논리 px)
 uniform float u_dot;
 uniform float u_dpr;
+uniform float u_R;       // 공 반지름 (깊이감 기준)
+uniform float u_time;    // 초 (네온 숨쉬기)
 varying vec4 v_col;
 varying float v_kind;
 varying float v_px;
+varying float v_k;       // 크기 배율 (가까울수록 큼)
+varying float v_fade;    // 밝기 배율 (멀수록 흐림)
+varying float v_neon;    // 네온 빛 세기 (점마다 박자가 조금씩 달라 반짝이듯 숨쉼)
 void main() {
     float x1 = a_pos.x * u_rot.x + a_pos.z * u_rot.y;
     float z1 = -a_pos.x * u_rot.y + a_pos.z * u_rot.x;
@@ -88,7 +98,13 @@ void main() {
     float f = u_D / (u_D - z2);
     vec2 sc = (vec2(x1, y2) * f - u_c) * u_s + u_mid;
     gl_Position = vec4(sc.x / u_size.x * 2.0 - 1.0, 1.0 - sc.y / u_size.y * 2.0, 0.0, 1.0);
-    float r = a_kind < 0.5 ? u_dot * 1.3 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95);
+    // 깊이감: 앞쪽(가까운) 점은 조금 크고 또렷하게, 뒤쪽은 작고 흐리게
+    float t = clamp(z2 / u_R * 0.5 + 0.5, 0.0, 1.0);
+    v_k = mix(0.8, 1.2, t);
+    v_fade = mix(0.65, 1.0, t);
+    float ph = fract(sin(dot(a_pos.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
+    v_neon = 1.0 + 0.38 * sin(u_time * 1.7 + ph) + 0.12 * sin(u_time * 0.6);
+    float r = (a_kind < 0.5 ? u_dot * 1.3 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95)) * v_k;
     v_px = (2.0 * r + 2.0) * u_dpr;
     gl_PointSize = v_px;
     v_col = a_col;
@@ -103,24 +119,32 @@ uniform float u_dpr;
 varying vec4 v_col;
 varying float v_kind;
 varying float v_px;
+varying float v_k;
+varying float v_fade;
+varying float v_neon;
 void main() {
     if (u_lines > 0.5) {
-        gl_FragColor = vec4(v_col.rgb * v_col.a, v_col.a);
+        float la = v_col.a * v_fade;
+        gl_FragColor = vec4(v_col.rgb * la, la);
         return;
     }
     vec2 pc = (gl_PointCoord - vec2(0.5)) * v_px;
     float d = length(pc);
+    float u = u_dot * u_dpr * v_k;
     float a;
-    if (v_kind < 0.5) {                       // 파일: 은은한 빛 + 또렷한 점
-        float g = clamp(u_dot * 1.3 * u_dpr - d + 0.5, 0.0, 1.0) * (70.0 / 255.0);
-        float c = clamp(u_dot * 0.5 * u_dpr - d + 0.5, 0.0, 1.0) * (235.0 / 255.0);
+    if (v_kind < 0.5) {                       // 파일: 부드럽게 퍼지는 빛 + 또렷한 점
+        float rg = u * 1.3;
+        float g = (1.0 - smoothstep(rg * 0.5, rg, d)) * (80.0 / 255.0) * v_neon;   // 빛이 밝아졌다 어두워졌다
+        g = clamp(g, 0.0, 1.0);
+        float c = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * (235.0 / 255.0) * (0.92 + 0.08 * v_neon);
         a = c + g * (1.0 - c);
     } else if (v_kind < 1.5) {                // 검색에서 빠진 파일
-        a = clamp(u_dot * 0.5 * u_dpr - d + 0.5, 0.0, 1.0) * v_col.a;
-    } else {                                  // 폴더: 네모
-        vec2 q = abs(pc);
-        a = clamp(u_dot * 0.95 * u_dpr - max(q.x, q.y) + 0.5, 0.0, 1.0) * v_col.a;
+        a = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * v_col.a;
+    } else {                                  // 폴더: 모서리가 살짝 둥근 네모
+        vec2 q = max(abs(pc) - vec2(u * 0.95 - 1.2 * u_dpr), 0.0);
+        a = clamp(1.2 * u_dpr - length(q) + 0.5, 0.0, 1.0) * v_col.a * (0.9 + 0.1 * v_neon);
     }
+    a *= v_fade;
     if (a < 0.004) discard;
     gl_FragColor = vec4(v_col.rgb * a, a);
 }
@@ -140,6 +164,10 @@ if QOpenGLWidget is not None:
             super().__init__(canvas)
             self.canvas = canvas
             self.setAttribute(Qt.WA_TransparentForMouseEvents)
+            if not SOFT:                         # 선 · 점 가장자리를 매끈하게 (그래픽카드에서는 거의 공짜)
+                fmt = QSurfaceFormat(self.format())
+                fmt.setSamples(4)
+                self.setFormat(fmt)
             self.setFocusPolicy(Qt.NoFocus)
             self.prog = None
             self.vao = None
@@ -223,6 +251,8 @@ if QOpenGLWidget is not None:
                 f.glEnable(GL_BLEND)
                 f.glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)          # 미리 곱한 알파
                 if not self.context().isOpenGLES():
+                    f.glEnable(GL_MULTISAMPLE)
+                if not self.context().isOpenGLES():
                     f.glEnable(GL_PROGRAM_POINT_SIZE)
                     f.glEnable(GL_POINT_SPRITE)                          # 옛 호환 프로필에서 gl_PointCoord 를 켜는 스위치
                     f.glGetError()                                       # 코어 프로필이면 오류 → 무시
@@ -238,6 +268,8 @@ if QOpenGLWidget is not None:
                 pr.setUniformValue("u_size", *u["size"])
                 pr.setUniformValue1f("u_dot", u["dot"])
                 pr.setUniformValue1f("u_dpr", dpr)
+                pr.setUniformValue1f("u_R", max(1.0, u["R"]))
+                pr.setUniformValue1f("u_time", u.get("time", 0.0))
                 if self.n_lines:
                     pr.setUniformValue1f("u_lines", 1.0)
                     self._attribs(self.lbuf)

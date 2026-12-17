@@ -29,6 +29,49 @@ SKIP = {"node_modules", "__pycache__", ".git", ".svn", ".venv", "venv", "env", "
 # 분류 색 (어두운 바탕에서 잘 보이는 밝은 색 12가지, 이웃한 색끼리 겹치지 않게 순서를 섞음)
 PALETTE = ["#5ab0ff", "#f2a65a", "#4fd1a5", "#ff7a85", "#a98bff", "#f5d061",
            "#5fd4e8", "#ff9ed2", "#9fdc6a", "#ffb38a", "#8ea3ff", "#d6a8ff"]
+_COLORS = list(PALETTE)
+
+
+def _lab(hexs: str) -> tuple[float, float, float]:
+    """sRGB → CIE Lab (색 차이를 사람 눈에 가깝게 재기 위해)."""
+    def lin(v):
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(int(hexs[i:i + 2], 16) / 255) for i in (1, 3, 5))
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+
+    def f(t):
+        return t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    fx, fy, fz = f(x), f(y), f(z)
+    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+
+
+_CANDS: list[tuple[str, tuple]] = []
+
+
+def cat_color(ci: int) -> str:
+    """분류 색. 12가지 기본 색 다음부터는 이미 쓴 색들과 눈으로 봐서 가장 다른 색(Lab 거리)을 골라 만든다
+    → 분류가 수십 개여도 서로 다른 색 (색상 · 밝기 · 진하기를 함께 바꿈). 늘 같은 순서로 나온다."""
+    import colorsys
+    if not _CANDS:
+        for h in range(0, 360, 5):
+            for light in (0.62, 0.71, 0.80):          # 기본 12색처럼 밝은 파스텔 범위 (어두운 바탕에서 잘 보이게)
+                for sat in (0.55, 0.80):
+                    r, g, b = colorsys.hls_to_rgb(h / 360, light, sat)
+                    hx = "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255))
+                    _CANDS.append((hx, _lab(hx)))
+    while len(_COLORS) <= ci:
+        used = [_lab(c) for c in _COLORS]
+        best, bd = None, -1.0
+        for hx, lab in _CANDS:
+            d = min((lab[0] - u[0]) ** 2 + (lab[1] - u[1]) ** 2 + (lab[2] - u[2]) ** 2 for u in used)
+            if d > bd:
+                best, bd = hx, d
+        _COLORS.append(best)
+    return _COLORS[ci]
+
+
 ROOT_COLOR = "#2b5ea7"
 
 KIND_NAMES = {
@@ -284,12 +327,12 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
             except OSError:
                 mt = 0.0
             c = add(e.name, e.path, "cat", 0, ci, 1, 0, mt)
-            cats.append(Category(e.name, PALETTE[ci % len(PALETTE)], c.id))
+            cats.append(Category(e.name, cat_color(ci), c.id))
             walk(e.path, c.id, ci, 2)
         if files and files_key(r) not in exclude:
             ci = len(cats)
             c = add(T("{base} 낱개 파일", base=base), r, "cat", 0, ci, 1)
-            cats.append(Category(c.name, PALETTE[ci % len(PALETTE)], c.id))
+            cats.append(Category(c.name, cat_color(ci), c.id))
             for e in files[:MAX_PER_DIR]:
                 add_file(e, c.id, ci, 2)
             state["skipped"] += max(0, len(files) - MAX_PER_DIR)

@@ -63,7 +63,15 @@ def set_palette(dark: bool):
 
 def tone(col: str) -> str:
     """분류 색을 지금 모드에 맞게 (라이트 모드면 진한 색)."""
-    return col if C is not None and C.get("bg1") == DARK_C["bg1"] else _LIGHT_OF.get(col, col)
+    if C is not None and C.get("bg1") == DARK_C["bg1"]:
+        return col
+    lc = _LIGHT_OF.get(col)
+    if lc is None:                        # 13번째 이후 분류 색: 라이트 모드용으로 같은 색상을 진하게
+        q = QColor(col)
+        h, sat, _l, _a = q.getHslF()
+        q.setHslF(max(h, 0.0), min(1.0, sat * 1.05), 0.40)
+        lc = _LIGHT_OF[col] = q.name()
+    return lc
 MONO = "Consolas" if sys.platform.startswith("win") else ("Menlo" if sys.platform == "darwin" else "DejaVu Sans Mono")
 
 
@@ -943,7 +951,7 @@ class MapCanvas(Canvas):
         self._paint_backdrop(p, order)
         W, H = self.width(), self.height()
         view.draw_scene(p, {
-            "rot": brain_gl.rot_uniform(self.yaw, self.pitch), "D": self._radius * 4.0, "c": (self.cx, self.cy),
+            "rot": brain_gl.rot_uniform(self.yaw, self.pitch), "D": self._radius * 4.0, "R": self._radius, "time": time.perf_counter() % 3600.0, "c": (self.cx, self.cy),
             "s": s, "mid": (self.mid(), H / 2), "size": (float(W), float(H)), "dot": max(1.6, min(2.4 * s, 7)),
         }, bool(self.matches))
         if s > 1.3:
