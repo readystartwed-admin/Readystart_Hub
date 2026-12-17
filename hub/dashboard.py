@@ -1133,7 +1133,7 @@ class LibrarySection(Section):
             self.body.addWidget(b)
         if not loading and not _jget(self.page.settings, LIB_DIRS, []) and not lib_use_brain(self.page.settings) \
                 and not items:
-            self.body.addWidget(text(T("라이브러리에 보일 폴더를 아직 고르지 않았습니다. 막대를 누른 뒤 '폴더 지정' 에서 고르세요."),
+            self.body.addWidget(text(T("라이브러리에 보일 폴더를 아직 고르지 않았습니다. 막대를 누른 뒤 '＋ 추가' 의 '폴더 추가' 로 넣으세요."),
                                      "sub", wrap=True))
 
     def open_all(self):
@@ -1366,10 +1366,6 @@ class LibraryDialog(QDialog):
             self.kind_btns.append(b)
         head.addWidget(seg)
         head.addStretch(1)
-        b_dirs = pill(T("폴더 지정"), "chip")
-        b_dirs.setToolTip(T("라이브러리에 보일 폴더 고르기 · 빼기"))
-        b_dirs.clicked.connect(self.manage_folders)
-        head.addWidget(b_dirs)
         b_pv = _tool("sliders", T("미리보기 설정"), 30)
         b_pv.clicked.connect(self.preview_settings)
         head.addWidget(b_pv)
@@ -1704,6 +1700,10 @@ class LibraryDialog(QDialog):
         if hidden:
             m.addSeparator()
             m.addAction(T("뺀 항목 {n}개 다시 넣기", n=len(hidden)), self._unhide_all)
+        m.addSeparator()                       # ('폴더 지정' 창에 있던 설정을 여기로)
+        a = m.addAction(T("세컨드 브레인 업무 폴더도 같이 보기"), self._toggle_brain)
+        a.setCheckable(True)
+        a.setChecked(lib_use_brain(self.st))
 
     def add_files(self):
         exts = " ".join("*" + e for _n, _i, es in LIBRARY for e in sorted(es))
@@ -1740,6 +1740,10 @@ class LibraryDialog(QDialog):
 
     def _remove_dir(self, d):
         _jset(self.st, LIB_DIRS, [x for x in _jget(self.st, LIB_DIRS, []) if x != d])
+        self.changed()
+
+    def _toggle_brain(self):
+        self.st.setValue(LIB_BRAIN, not lib_use_brain(self.st))
         self.changed()
 
     def _clear_extra(self):
