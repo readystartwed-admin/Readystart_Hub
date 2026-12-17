@@ -2476,15 +2476,15 @@ class FolderGuide(QFrame):
         self.place_overlays()
 
     def _bar_vis(self):
+        # 회전 · 속도는 ⋯ 메뉴 '효과 설정' 으로 옮겨서 지도 위 막대(›, 회전 멈춤, 속도)는 없앴다 (사용자 2026-12-17).
+        # 막대 칸에는 계층 보기의 '모두 접기' 만 남는다.
         i = self.stack.currentIndex()
-        on = self.bar_shown
-        self.bar_btn.setText("›" if on else T("‹ 도구"))
-        self.bar_btn.setToolTip(T("도구 막대 숨기기") if on else T("도구 막대 표시 (회전 · 속도)"))
-        for b in self.bar_items:
-            b.setVisible(on)
-        self.collapse_btn.setVisible(on and i == 1)
-        self.spin_btn.setVisible(on and i == 0)
-        self.speed_box.setVisible(on and i == 0 and self.width() >= 900)   # 좁으면 속도 막대는 접음
+        self.bar_btn.setVisible(False)
+        self.spin_btn.setVisible(False)
+        self.speed_box.setVisible(False)
+        self.collapse_btn.setVisible(i == 1)
+        if hasattr(self, "zoombar"):
+            self.zoombar.setVisible(i == 1)
         if hasattr(self, "zoombar"):                   # 숨기면 막대 칸도 '‹ 도구' 단추 크기로 줄인다
             self.zoombar.layout().invalidate()
             self.zoombar.adjustSize()
@@ -2526,9 +2526,6 @@ class FolderGuide(QFrame):
         if not self.big:
             m.addAction(T("새 창에서 보기"), self.open_big)
         m.addAction(T("효과 설정 (회전 · 박동 속도)…"), self.open_effects)
-        bar = m.addAction(T("회전 · 속도 막대 표시"), lambda: self._set_bar(not self.bar_shown))
-        bar.setCheckable(True)
-        bar.setChecked(self.bar_shown)
         m.addSeparator()
         info = m.addAction(T("등록 폴더: ") + (" · ".join(os.path.basename(r.rstrip('\\/')) or r for r in roots) or T("없음")))
         info.setEnabled(False)
@@ -2582,7 +2579,6 @@ class FolderGuide(QFrame):
         self.stack.setCurrentIndex(i)
         for j, b in enumerate(self.view_btns):
             b.setChecked(j == i)
-        self.zoombar.setVisible(i != 2)
         self._bar_vis()
         self._spin_label()
         self._legend_vis()
