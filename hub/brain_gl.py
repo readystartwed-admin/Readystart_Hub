@@ -103,8 +103,10 @@ void main() {
     v_k = mix(0.8, 1.2, t);
     v_fade = mix(0.65, 1.0, t);
     float ph = fract(sin(dot(a_pos.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
-    v_neon = 1.0 + 0.38 * sin(u_time * 1.7 + ph) + 0.12 * sin(u_time * 0.6);
-    float r = (a_kind < 0.5 ? u_dot * 1.3 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95)) * v_k;
+    // 지도 전체가 함께 천천히 밝아졌다 어두워졌다 (약 4초) + 점마다 살짝 다른 반짝임
+    // (점마다 박자만 다르면 빽빽한 곳에서 서로 상쇄돼 거의 안 보였다)
+    v_neon = 1.0 + 0.45 * sin(u_time * 1.55) + 0.10 * sin(u_time * 2.3 + ph);
+    float r = (a_kind < 0.5 ? u_dot * 1.7 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95)) * v_k;
     v_px = (2.0 * r + 2.0) * u_dpr;
     gl_PointSize = v_px;
     v_col = a_col;
@@ -124,7 +126,7 @@ varying float v_fade;
 varying float v_neon;
 void main() {
     if (u_lines > 0.5) {
-        float la = v_col.a * v_fade;
+        float la = v_col.a * v_fade * (0.7 + 0.3 * v_neon);   // 선도 함께 숨쉼
         gl_FragColor = vec4(v_col.rgb * la, la);
         return;
     }
@@ -133,16 +135,16 @@ void main() {
     float u = u_dot * u_dpr * v_k;
     float a;
     if (v_kind < 0.5) {                       // 파일: 부드럽게 퍼지는 빛 + 또렷한 점
-        float rg = u * 1.3;
-        float g = (1.0 - smoothstep(rg * 0.5, rg, d)) * (80.0 / 255.0) * v_neon;   // 빛이 밝아졌다 어두워졌다
+        float rg = u * (1.1 + 0.35 * v_neon);     // 빛 번짐도 커졌다 작아졌다
+        float g = (1.0 - smoothstep(rg * 0.5, rg, d)) * (90.0 / 255.0) * v_neon;   // 빛이 밝아졌다 어두워졌다
         g = clamp(g, 0.0, 1.0);
-        float c = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * (235.0 / 255.0) * (0.92 + 0.08 * v_neon);
+        float c = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * (235.0 / 255.0) * (0.8 + 0.2 * v_neon);
         a = c + g * (1.0 - c);
     } else if (v_kind < 1.5) {                // 검색에서 빠진 파일
         a = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * v_col.a;
     } else {                                  // 폴더: 모서리가 살짝 둥근 네모
         vec2 q = max(abs(pc) - vec2(u * 0.95 - 1.2 * u_dpr), 0.0);
-        a = clamp(1.2 * u_dpr - length(q) + 0.5, 0.0, 1.0) * v_col.a * (0.9 + 0.1 * v_neon);
+        a = clamp(1.2 * u_dpr - length(q) + 0.5, 0.0, 1.0) * v_col.a * (0.8 + 0.2 * v_neon);
     }
     a *= v_fade;
     if (a < 0.004) discard;
