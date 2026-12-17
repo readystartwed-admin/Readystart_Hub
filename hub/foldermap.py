@@ -304,10 +304,12 @@ class Canvas(QWidget):
         self.update()
         self.view_changed.emit()
 
+    ZOOM_MAX = 12.0
+
     def zoom(self, f, at: QPointF | None = None):
         at = at or self.view_rect().center()
         wx, wy = self.to_world(at)
-        self.scale = max(0.05, min(self.scale * f, 12.0))
+        self.scale = max(0.05, min(self.scale * f, self.ZOOM_MAX))
         self.cx = wx - (at.x() - self.mid()) / self.scale
         self.cy = wy - (at.y() - self.height() / 2) / self.scale
         self.update()
@@ -432,7 +434,8 @@ class MapCanvas(Canvas):
     SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
     SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
     FILE_NAMES_ZOOM = 3.2               # 이만큼 확대하면 파일 이름까지 보임
-    SPIN_ZOOM = FILE_NAMES_ZOOM         # 파일 이름이 보일 만큼 확대하면 자동 회전을 잠시 멈춤 (사용자 2026-12-17)
+    ZOOM_MAX = 40.0                     # 마우스 휠 최대 확대 (예전 12배, 사용자 2026-12-18 더 크게)
+    SPIN_ZOOM = 12.0                    # 예전 최대 확대(12배)까지 확대하면 자동 회전을 잠시 멈춤 (사용자 2026-12-18)
     BEAT_MIN, BEAT_MAX, BEAT_SEC = 0.2, 2.0, 2.0   # 박동 속도 범위, 1.0 배일 때 한 번 뛰는 데 걸리는 초
 
     def __init__(self, parent=None):
