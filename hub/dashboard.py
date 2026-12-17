@@ -24,7 +24,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
@@ -1461,9 +1461,12 @@ class LibraryDialog(QDialog):
         v.addWidget(split, 1)
         self.grid.itemSelectionChanged.connect(self._sel_changed)
         self.tree.itemSelectionChanged.connect(self._sel_changed)
+        # 비었을 때 안내: 목록 칸 한가운데에 겹쳐 놓는다 (창 맨 아래 도움말 줄과 겹치지 않게)
         self.empty = text("", "sub", wrap=True)
+        self.empty.setParent(self.stack)
         self.empty.setAlignment(Qt.AlignCenter)
-        v.addWidget(self.empty)
+        self.empty.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.stack.installEventFilter(self)
         v.addWidget(text(T("두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  "
                            "Delete 키로 고른 항목 빼기 (파일은 지우지 않음)"), "sub"))
         from PySide6.QtGui import QKeySequence, QShortcut
@@ -1501,6 +1504,18 @@ class LibraryDialog(QDialog):
         self.fill()
         self.page.refresh_section("library")
         self._sel_changed()
+
+    def eventFilter(self, obj, e):
+        if obj is self.stack and e.type() in (QEvent.Resize, QEvent.Show):
+            self._place_empty()
+        return super().eventFilter(obj, e)
+
+    def _place_empty(self):
+        r = self.stack.rect()
+        w = min(r.width() - 40, 560)
+        h = self.empty.heightForWidth(w) if self.empty.hasHeightForWidth() else self.empty.sizeHint().height()
+        self.empty.setGeometry((r.width() - w) // 2, (r.height() - h) // 2, w, h)
+        self.empty.raise_()
 
     # 미리보기 칸 · 폴더 · 설정 ---------------------------------------------------------------
     COLS = 4                                   # 처음 열 때 한 줄에 보일 카드 수
@@ -1625,6 +1640,7 @@ class LibraryDialog(QDialog):
             self.tree.addTopLevelItem(ti)
         self.count.setText(T("{n}개", n=f"{len(rows):,}"))
         self.empty.setVisible(not rows)
+        QTimer.singleShot(0, self._place_empty)
         no_dirs = not _jget(self.st, LIB_DIRS, []) and not lib_use_brain(self.st)
         if not rows:
             if no_dirs:
