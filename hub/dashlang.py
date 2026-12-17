@@ -51,7 +51,7 @@ EN: dict[str, str] = {
     "{n}일 지남": "{n}d overdue", "오늘": "Today", "내일": "Tomorrow",
     "기한 없음 (오늘 할 일)": "No deadline (today)", "마감 {n}": "{n} due",
     "마감 기한 정하기 (정하지 않으면 오늘 할 일)": "Set a deadline (none = today's task)",
-    "마감 기한을 고르고 할 일을 적어 주세요. 기한을 고르지 않으면 오늘 할 일이 되고, 고르면 아래 '마감 기한' 에 D-day 와 함께 모입니다.":
+    "마감 기한을 고르고 할 일을 적어 주세요. 기한을 고르지 않으면 오늘 할 일이 되고, 고르면 아래 '마감 기한' 에 D-day 와 함께 보입니다.":
         "Pick a deadline, then type the task. With no deadline it goes under today; with one it is listed "
         "under 'Deadlines' with a D-day count.",
     "마감 기한": "Deadlines", "오늘 할 일이 없습니다.": "Nothing for today.", "기한이 있는 일이 없습니다.": "No tasks with a deadline.",
@@ -139,6 +139,12 @@ EN: dict[str, str] = {
     "수정  {ago}     ·     {size}": "Modified  {ago}     ·     {size}",
     "분류 {n}": "Categories {n}", "들어 있는 항목 {n}": "Contents {n}", "같은 폴더": "Same folder",
     "지도에 없는 항목 {n}": "{n} not on the map",
+    "이 PC 에서 도는 Claude 예약(Code › 예약됨 › '이 컴퓨터에서만')이 여기에 나옵니다.": "Claude tasks that run on this PC (Code › Scheduled › 'Only on this computer') appear here.",
+    "'내 라이브러리 › 예약됨' 의 클라우드 예약은 Claude 서버에만 있어 여기에는 나오지 않습니다. 아래 단추로 Claude 를 열어 확인하세요.": "Cloud tasks under 'My library › Scheduled' live only on Claude's servers, so they don't show here. Open Claude with the button below to see them.",
+    "클라우드 예약은 PC 가 꺼져 있어도 Claude 서버에서 실행됩니다. 이 PC 의 파일을 쓰는 작업만 '이 컴퓨터에서만' 으로 만들면 여기에 나옵니다.": "Cloud tasks run on Claude's servers even when this PC is off. Only tasks created with 'Only on this computer' appear here.",
+    "위 '＋ 추가' 로 폴더를 넣으면 그 안의 도면 · 3D 모델 · 문서가 여기에 보입니다.": "Add a folder with '＋ Add' above and its drawings, 3D models and documents gather here.",
+    "메일 목록 다시 보기": "Show the mail list again", "메일 목록 숨기기 (옆 사람이 볼 때 등)": "Hide the mail list (e.g. when someone is nearby)",
+    "메일 내용을 숨겼습니다. 눈 단추를 누르면 다시 보입니다.": "Mail is hidden. Press the eye button to show it.",
     "모양": "Appearance", "언어": "Language", "계정": "Account", "라이트": "Light", "다크": "Dark",
     "시작 안내 다시 보기": "Replay the intro tour", "환경 설정과 대시보드에 함께 적용됩니다.": "Applies to Settings and the Dashboard.",
     "버전 v{v}": "Version v{v}", "새 버전 v{v} 사용 가능": "New version v{v} available", "최신 버전": "Up to date",

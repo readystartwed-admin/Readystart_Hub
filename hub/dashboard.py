@@ -395,7 +395,7 @@ class TodoSection(Section):
                  for e in gc.events if today < e.day <= horizon]
         if not items and not g_today and not g_due:
             self.body.addWidget(text(T("마감 기한을 고르고 할 일을 적어 주세요. 기한을 고르지 않으면 오늘 할 일이 되고, "
-                                       "고르면 아래 '마감 기한' 에 D-day 와 함께 모입니다."), "sub", wrap=True))
+                                       "고르면 아래 '마감 기한' 에 D-day 와 함께 보입니다."), "sub", wrap=True))
             return
         lst = self.list_area(2, 30)
         key = lambda t: (t.get("done", False), -t.get("ts", 0))
@@ -1455,16 +1455,14 @@ class LibraryDialog(QDialog):
         split.addWidget(self.panel)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
-        split.setSizes([800, 420])
+        self.split = split
+        self._fit_cols(cadpreview.opt(self.st, "library/pv_panel"))
         v.addWidget(split, 1)
         self.grid.itemSelectionChanged.connect(self._sel_changed)
         self.tree.itemSelectionChanged.connect(self._sel_changed)
         self.empty = text("", "sub", wrap=True)
         self.empty.setAlignment(Qt.AlignCenter)
         v.addWidget(self.empty)
-        self.b_pick = pill(T("보일 폴더 고르기"), "primary")
-        self.b_pick.clicked.connect(self.manage_folders)
-        v.addWidget(self.b_pick, 0, Qt.AlignCenter)
         v.addWidget(text(T("두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  "
                            "Delete 키로 고른 항목 빼기 (파일은 지우지 않음)"), "sub"))
         from PySide6.QtGui import QKeySequence, QShortcut
@@ -1504,6 +1502,24 @@ class LibraryDialog(QDialog):
         self._sel_changed()
 
     # 미리보기 칸 · 폴더 · 설정 ---------------------------------------------------------------
+    COLS = 4                                   # 처음 열 때 한 줄에 보일 카드 수
+    PANEL_W = 420
+
+    def _grid_w(self) -> int:
+        """카드 COLS 개가 한 줄에 들어가는 격자 폭 (스크롤바 · 테두리 포함)."""
+        sb = self.grid.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        return self.COLS * (CardDelegate.W + 14) + sb + 2 * self.grid.frameWidth() + 8
+
+    def _fit_cols(self, panel_on: bool):
+        """창을 처음 열 때 카드가 한 줄에 4개 보이는 크기로 (미리보기 칸이 켜져 있으면 그만큼 더 넓게)."""
+        gw = self._grid_w()
+        m = self.layout().contentsMargins()
+        w = gw + m.left() + m.right() + ((self.split.handleWidth() + self.PANEL_W) if panel_on else 0)
+        scr = (self.win.screen() if self.win is not None else None) or QGuiApplication.primaryScreen()
+        avail = scr.availableGeometry()
+        self.resize(min(w, avail.width() - 20), min(max(self.height(), 720), avail.height() - 40))
+        self.split.setSizes([gw, self.PANEL_W])
+
     def set_panel(self, on: bool):
         self.panel.setVisible(on)
         self.b_panel.setChecked(on)
@@ -1512,6 +1528,8 @@ class LibraryDialog(QDialog):
         on = not self.panel.isVisible()
         self.st.setValue("library/pv_panel", on)
         self.set_panel(on)
+        if not (self.isMaximized() or self.isFullScreen()):
+            self._fit_cols(on)                   # 미리보기 칸을 켜고 꺼도 카드는 한 줄에 4개
         if on:
             self._sel_changed()
 
@@ -1607,11 +1625,10 @@ class LibraryDialog(QDialog):
         self.count.setText(T("{n}개", n=f"{len(rows):,}"))
         self.empty.setVisible(not rows)
         no_dirs = not _jget(self.st, LIB_DIRS, []) and not lib_use_brain(self.st)
-        self.b_pick.setVisible(not rows and no_dirs)
         if not rows:
             if no_dirs:
                 self.empty.setText(T("라이브러리에 보일 폴더를 아직 고르지 않았습니다.") + "\n" +
-                                   T("폴더를 고르면 그 안의 도면 · 3D 모델 · 문서만 여기에 모입니다."))
+                                   T("위 '＋ 추가' 로 폴더를 넣으면 그 안의 도면 · 3D 모델 · 문서가 여기에 보입니다."))
             else:
                 self.empty.setText(T("항목이 없습니다. '＋ 추가' 로 파일이나 폴더를 넣거나, 세컨드 브레인에 업무 폴더를 추가하세요.")
                                    if not self.items else T("조건에 맞는 항목이 없습니다."))
@@ -1888,7 +1905,21 @@ class MailSection(Section):
         self.tools.addWidget(mm)
         head = QHBoxLayout()
         head.setSpacing(6)
-        head.addWidget(text(b.address, "sub"), 1)
+        addr = ElideLabel(b.address)
+        addr.setStyleSheet(f"color:{k['sub']}; font-size:8.5pt;")
+        addr.setMinimumWidth(30)
+        head.addWidget(addr, 1)
+        hidden = self.page.settings.value("mail/hidden", "0") == "1"
+        eye = QToolButton()
+        eye.setIcon(icons.icon("eye", ACCENT if hidden else k["sub"], 14))
+        eye.setFixedSize(30, 22)
+        eye.setCursor(Qt.PointingHandCursor)
+        eye.setToolTip(T("메일 목록 다시 보기") if hidden else T("메일 목록 숨기기 (옆 사람이 볼 때 등)"))
+        eye.setStyleSheet(f"QToolButton {{ border:1px solid {ACCENT if hidden else k['line']}; border-radius:9px;"
+                          f" padding:0; color:{ACCENT if hidden else k['sub']}; background:transparent;"
+                          f" font-size:8pt; }} QToolButton:hover {{ border-color:{ACCENT}; }}")
+        eye.clicked.connect(lambda: self._set_hidden(not hidden))
+        head.addWidget(eye)
         if b.is_gmail and self.page.settings.value("mail/tabs", "1") != "0":
             for label, on in (("Primary", True), (T("전체"), False)):
                 c = QToolButton()
@@ -1903,6 +1934,10 @@ class MailSection(Section):
                 c.clicked.connect(lambda _=False, on=on: b.set_primary_only(on) if b.primary_only != on else None)
                 head.addWidget(c)
         self.body.addLayout(head)
+        if hidden:                              # 내용 숨김: 목록 대신 안내 한 줄 (안 읽은 수는 위에 그대로)
+            self._hide_preview()
+            self.body.addWidget(text(T("메일 내용을 숨겼습니다. 눈 단추를 누르면 다시 보입니다."), "sub", wrap=True))
+            return
         if b.error:
             self.body.addWidget(text(b.error, "small", wrap=True))
         elif b.busy and not b.mails:
@@ -1964,6 +1999,10 @@ class MailSection(Section):
             lst.addWidget(row)
         if lst is not None:
             lst.addStretch(1)
+
+    def _set_hidden(self, on):
+        self.page.settings.setValue("mail/hidden", "1" if on else "0")
+        self.refresh()
 
     def _set_tabs(self, on):
         self.page.settings.setValue("mail/tabs", "1" if on else "0")
@@ -2321,8 +2360,14 @@ class RoutineSection(Section):
                            else self.win.toast(T("아직 이 PC 에 Claude 예약 작업이 없습니다.")))
         self.tools.addWidget(fb)
         if not tasks:
-            self.body.addWidget(text(T("Claude 데스크톱에서 '이 컴퓨터에서만' 실행하도록 예약한 작업이 여기에 표시됩니다. "
-                                     "Claude 의 예약됨(Scheduled)에서 새 작업을 만들 수 있습니다."), "sub", wrap=True))
+            self.body.addWidget(text(T("이 PC 에서 도는 Claude 예약(Code › 예약됨 › '이 컴퓨터에서만')이 여기에 나옵니다."), "sub",
+                                     wrap=True))
+        # 클라우드 예약 (Claude 앱 '내 라이브러리 › 예약됨' 에서 만든 작업) 은 Claude 서버에만 있어 이 PC 에서 읽을 수 없다
+        note = text(T("'내 라이브러리 › 예약됨' 의 클라우드 예약은 Claude 서버에만 있어 여기에는 나오지 않습니다. "
+                      "아래 단추로 Claude 를 열어 확인하세요."), "sub", wrap=True)
+        note.setStyleSheet(f"color:{k['sub']}; font-size:7.8pt;")
+        note.setToolTip(T("클라우드 예약은 PC 가 꺼져 있어도 Claude 서버에서 실행됩니다. "
+                          "이 PC 의 파일을 쓰는 작업만 '이 컴퓨터에서만' 으로 만들면 여기에 나옵니다."))
         lst = self.list_area(1, 44) if tasks else None
         for t in tasks[:20]:
             b = _row_button(44)
@@ -2343,6 +2388,7 @@ class RoutineSection(Section):
             lst.addWidget(b)
         if lst is not None:
             lst.addStretch(1)
+        self.body.addWidget(note)
         op = pill(T("Claude 에서 예약 관리"), "chip")
         op.setToolTip(T("Claude 데스크톱 앱을 열어 예약 작업의 일정 · 실행 기록을 보고 새로 만듭니다"))
         op.clicked.connect(lambda: open_claude_app(self.win))
