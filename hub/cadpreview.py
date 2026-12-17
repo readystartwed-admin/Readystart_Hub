@@ -181,7 +181,44 @@ def dwg_thumbnail(path: str) -> QImage | None:
                 best = img
     if best is None or _blank(best):
         return None
-    return best
+    return trim_margins(best)
+
+
+def trim_margins(img: QImage, tol: int = 40, pad: float = 0.03) -> QImage:
+    """도면 둘레의 빈 바탕(네 귀퉁이 색)을 잘라 도면이 칸에 꽉 차게 한다 (카드 · 오른쪽 미리보기 모두).
+    AutoCAD 는 저장할 때 화면 그대로를 미리보기로 넣어서, 도면이 작게 보이고 둘레가 까맣게 남는 일이 많다."""
+    if img is None or img.isNull() or img.width() < 16 or img.height() < 16:
+        return img
+    im = img.convertToFormat(QImage.Format_RGB32)
+    w, h, bpl = im.width(), im.height(), im.bytesPerLine()
+    buf = bytes(im.constBits())[:bpl * h]
+    corners = [buf[y * bpl + x * 4: y * bpl + x * 4 + 3] for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+    bg = max(corners, key=corners.count)
+    b0, g0, r0 = bg
+
+    def far(i):
+        return abs(buf[i] - b0) > tol or abs(buf[i + 1] - g0) > tol or abs(buf[i + 2] - r0) > tol
+
+    def row_has(y):
+        o = y * bpl
+        return any(far(o + x * 4) for x in range(w))
+
+    def col_has(x, y0, y1):
+        return any(far(y * bpl + x * 4) for y in range(y0, y1))
+
+    top = next((y for y in range(h) if row_has(y)), None)
+    if top is None:
+        return img
+    bottom = next(y for y in range(h - 1, top - 1, -1) if row_has(y))
+    left = next(x for x in range(w) if col_has(x, top, bottom + 1))
+    right = next(x for x in range(w - 1, left - 1, -1) if col_has(x, top, bottom + 1))
+    cw, ch = right - left + 1, bottom - top + 1
+    if cw < 8 or ch < 8 or (cw > w * 0.92 and ch > h * 0.92):
+        return img                                   # 이미 꽉 찼거나 너무 작은 점뿐이면 그대로
+    px, py = max(2, round(cw * pad)), max(2, round(ch * pad))
+    x0, y0 = max(0, left - px), max(0, top - py)
+    x1, y1 = min(w, right + 1 + px), min(h, bottom + 1 + py)
+    return img.copy(x0, y0, x1 - x0, y1 - y0)
 
 
 def _blank(img: QImage) -> bool:
@@ -349,6 +386,8 @@ def auto_thumbnail(path: str, ext: str, flags: dict) -> QImage | None:
     if img is None and flags.get("library/pv_shell", True) and ext not in IMG_EXTS:
         try:
             img = shell_thumbnail(path)
+            if img is not None and ext == ".dwg":
+                img = trim_margins(img)
         except Exception:
             img = None
     return img

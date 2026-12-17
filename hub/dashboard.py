@@ -81,6 +81,16 @@ BADGE = {".dwg": ("DWG", "#0f6cbd"), ".dxf": ("DXF", "#0f6cbd"), ".pdf": ("PDF",
          ".hwp": ("HWP", "#1f8ad6"), ".hwpx": ("HWP", "#1f8ad6"), ".pptx": ("PPT", "#c43e1c")}
 
 
+FILE_TYPES = {".step": "STP", ".stp": "STP", ".igs": "IGES", ".iges": "IGES", ".doc": "Word", ".docx": "Word",
+              ".ppt": "PPT", ".pptx": "PPT", ".xls": "Excel", ".xlsx": "Excel", ".xlsm": "Excel", ".csv": "CSV",
+              ".hwp": "HWP", ".hwpx": "HWP", ".jpeg": "JPG", ".sldprt": "SLDPRT", ".sldasm": "SLDASM", ".slddrw": "SLDDRW"}
+
+
+def file_type(ext: str) -> str:
+    """라이브러리 목록 '파일 형식' 칸: DWG · STP · PRT · PDF · Word · PPT · Excel … (모르는 것은 확장자 대문자)."""
+    return FILE_TYPES.get(ext, ext[1:].upper() or "?")
+
+
 # 이 화면에서만 쓰는 아이콘 (공용 icons.py 는 Nexus 와 같이 쓰므로 건드리지 않고 여기서 등록) ------------
 def _dash_icon(p, c):
     p.drawRoundedRect(QRectF(4, 4, 9, 9.5), 1.8, 1.8)
@@ -1449,15 +1459,23 @@ class CardDelegate(QStyledItemDelegate):
             col = QColor(tag_color(tag))
             f = QFont(opt.font)
             f.setPointSizeF(7.5)
-            f.setBold(True)
+            f.setBold(False)
             p.setFont(f)
-            tw = p.fontMetrics().horizontalAdvance(T(tag)) + 14
-            br = QRectF(tr.left() + 7, tr.top() + 7, tw, 18)
+            # '폴더에서 보기' 같은 흰 알약 버튼 모양: 흰 바탕 + 검은 테두리 + 검은 글씨, 앞에 상태 색 점
+            dot, pad = 6, 9
+            tw = p.fontMetrics().horizontalAdvance(T(tag))
+            br = QRectF(tr.left() + 7, tr.top() + 7, pad + dot + 5 + tw + pad + 1, 20)
             bp = QPainterPath()
-            bp.addRoundedRect(br, 9, 9)
-            p.fillPath(bp, QColor(20, 20, 24, 210))
-            p.setPen(col)
-            p.drawText(br, Qt.AlignCenter, T(tag))
+            bp.addRoundedRect(br, 10, 10)
+            p.fillPath(bp, QColor("#ffffff"))
+            p.setPen(QPen(QColor("#131313"), 1.5))
+            p.drawPath(bp)
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            p.drawEllipse(QRectF(br.left() + pad, br.center().y() - dot / 2, dot, dot))
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QColor("#131313"))
+            p.drawText(br.adjusted(pad + dot + 5, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, T(tag))
         # 이름 · 분류
         f = QFont(opt.font)
         f.setPointSizeF(8.8)
@@ -1585,7 +1603,7 @@ class LibraryDialog(QDialog):
         self.grid.customContextMenuRequested.connect(lambda pos: self._menu(self.grid, pos))
         self.stack.addWidget(self.grid)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels([T("이름"), T("종류"), T("상태"), T("분류"), T("수정"), T("크기")])
+        self.tree.setHeaderLabels([T("이름"), T("파일 형식"), T("상태"), T("분류"), T("수정"), T("크기")])
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -1676,17 +1694,18 @@ class LibraryDialog(QDialog):
         self.empty.raise_()
 
     # 미리보기 칸 · 폴더 · 설정 ---------------------------------------------------------------
-    COLS = 4                                   # 처음 열 때 한 줄에 보일 카드 수
-    PANEL_W = 420
+    COLS = 4                                   # 처음 열 때 한 줄에 보일 카드 수 (미리보기 칸이 꺼져 있을 때)
+    COLS_PANEL = 3                             # 미리보기 칸이 켜져 있을 때: 카드 3개 + 넓은 미리보기 칸
+    PANEL_W = 620
 
-    def _grid_w(self) -> int:
-        """카드 COLS 개가 한 줄에 들어가는 격자 폭 (스크롤바 · 테두리 포함)."""
+    def _grid_w(self, cols: int | None = None) -> int:
+        """카드 cols 개가 한 줄에 들어가는 격자 폭 (스크롤바 · 테두리 포함)."""
         sb = self.grid.style().pixelMetric(QStyle.PM_ScrollBarExtent)
-        return self.COLS * (CardDelegate.W + 14) + sb + 2 * self.grid.frameWidth() + 8
+        return (cols or self.COLS) * (CardDelegate.W + 14) + sb + 2 * self.grid.frameWidth() + 8
 
     def _fit_cols(self, panel_on: bool):
-        """창을 처음 열 때 카드가 한 줄에 4개 보이는 크기로 (미리보기 칸이 켜져 있으면 그만큼 더 넓게)."""
-        gw = self._grid_w()
+        """창을 처음 열 때: 미리보기 칸이 켜져 있으면 카드 3개 + 넓은 미리보기 칸, 꺼져 있으면 카드 4개가 한 줄에 보이는 크기."""
+        gw = self._grid_w(self.COLS_PANEL if panel_on else self.COLS)
         m = self.layout().contentsMargins()
         w = gw + m.left() + m.right() + ((self.split.handleWidth() + self.PANEL_W) if panel_on else 0)
         scr = (self.win.screen() if self.win is not None else None) or QGuiApplication.primaryScreen()
@@ -1703,7 +1722,7 @@ class LibraryDialog(QDialog):
         self.st.setValue("library/pv_panel", on)
         self.set_panel(on)
         if not (self.isMaximized() or self.isFullScreen()):
-            self._fit_cols(on)                   # 미리보기 칸을 켜고 꺼도 카드는 한 줄에 4개
+            self._fit_cols(on)                   # 칸을 켜면 카드 3개 + 미리보기, 끄면 카드 4개
         if on:
             self._sel_changed()
 
@@ -1788,8 +1807,7 @@ class LibraryDialog(QDialog):
             li.setToolTip(it.path)
             self.grid.addItem(li)
             tag = self.tags.get(it.path, "")
-            kind = _kind_of(it.ext)
-            ti = QTreeWidgetItem([it.name, T(LIBRARY[kind][0]) if kind >= 0 else "", T(tag) if tag else "", it.cat,
+            ti = QTreeWidgetItem([it.name, file_type(it.ext), T(tag) if tag else "", it.cat,
                                   time.strftime("%Y-%m-%d", time.localtime(it.mtime)), human_size(it.size)])
             ti.setData(0, Qt.UserRole, it)
             ti.setToolTip(0, it.path)
