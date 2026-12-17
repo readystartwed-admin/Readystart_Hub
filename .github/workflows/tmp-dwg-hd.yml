@@ -22,7 +22,7 @@ jobs:
           $h = @{ Authorization = "Bearer $env:GH_TOKEN" }
           $vers = @()
           foreach ($pub in 'ODA','OpenDesignAlliance') {
-            try { Write-Host "$pub: $((Invoke-RestMethod -Headers $h "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/$pub").name)" } catch { Write-Host "$pub: none" }
+            try { Write-Host "${pub} = $((Invoke-RestMethod -Headers $h "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/$pub").name)" } catch { Write-Host "${pub} none" }
             $base = "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/$pub/ODAFileConverter"
             try { $vers = Invoke-RestMethod -Headers $h $base | Where-Object type -eq 'dir' | ForEach-Object name } catch { }
             if ($vers) { break }
