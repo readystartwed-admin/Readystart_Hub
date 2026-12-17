@@ -91,6 +91,10 @@ EN: dict[str, str] = {
     "구글 캘린더를 받지 못했습니다: {e}": "Could not fetch Google Calendar: {e}", "오른쪽 버튼: 마감 기한 바꾸기": "Right-click: change the deadline", "마감": "Due", "외 {n}개": "+{n} more",
     "오늘 할 일을 적어 두세요. 끝내면 체크합니다.": "Write down today's tasks and tick them off when done.",
     # 캘린더
+    "{m}월 {d}일 ({w})": "{w}, {m}/{d}", "{m}월 {d}일": "{m}/{d}", "일요일": "Sunday", "월요일": "Monday",
+    "화요일": "Tuesday", "수요일": "Wednesday", "목요일": "Thursday", "금요일": "Friday", "토요일": "Saturday",
+    "구글 캘린더에서 열기": "Open in Google Calendar", "할 일 마감": "To-do deadline",
+    "이 날은 일정이 없습니다.": "Nothing on this day.", "보일 캘린더": "Calendars to show",
     "캘린더": "Calendar", "{y}년 {m}월": "{m}/{y}", "이전 달": "Previous month", "다음 달": "Next month",
     "{d}일": "Day {d}", "이번 달 일정이 없습니다.": "No events this month.",
     "일": "Sun", "월": "Mon", "화": "Tue", "수": "Wed", "목": "Thu", "금": "Fri", "토": "Sat",
