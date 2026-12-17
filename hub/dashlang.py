@@ -95,6 +95,7 @@ EN: dict[str, str] = {
     "화요일": "Tuesday", "수요일": "Wednesday", "목요일": "Thursday", "금요일": "Friday", "토요일": "Saturday",
     "구글 캘린더에서 열기": "Open in Google Calendar", "할 일 마감": "To-do deadline",
     "이 날은 일정이 없습니다.": "Nothing on this day.", "보일 캘린더": "Calendars to show",
+    "분류 목록 보기 / 숨기기": "Show / hide category list",
     "캘린더": "Calendar", "{y}년 {m}월": "{m}/{y}", "이전 달": "Previous month", "다음 달": "Next month",
     "{d}일": "Day {d}", "이번 달 일정이 없습니다.": "No events this month.",
     "일": "Sun", "월": "Mon", "화": "Tue", "수": "Wed", "목": "Thu", "금": "Fri", "토": "Sat",
