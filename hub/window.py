@@ -270,6 +270,9 @@ class HubWindow(QMainWindow):
         self.search.installEventFilter(self)
         h.addWidget(self.search)
         h.addStretch(1)
+        self.b_theme = IconButton("sun" if theme.dark_mode else "moon", "")   # 라이트 ↔ 다크 (도움말 왼쪽)
+        self.b_theme.clicked.connect(self.toggle_theme)
+        h.addWidget(self.b_theme)
         self.b_help = IconButton("help", T("도움말"))
         self.b_help.clicked.connect(lambda: self.show_help())
         self.b_bell = IconButton("bell", T("알림 · 업데이트"))
@@ -307,6 +310,7 @@ class HubWindow(QMainWindow):
         self.b_menu.setToolTip(T("메뉴"))
         self.search.setPlaceholderText(T("Readystart Hub 검색"))
         self.b_help.setToolTip(T("도움말"))
+        self.b_theme.setToolTip(T("라이트 모드로 바꾸기") if theme.dark_mode else T("다크 모드로 바꾸기"))
         self.b_bell.setToolTip(T("알림 · 업데이트"))
         self.banner_btn.setText(T("지금 업데이트"))
         self.search_pop.hide()
@@ -354,7 +358,9 @@ class HubWindow(QMainWindow):
         k = pal()
         self.setStyleSheet(style.sheet())
         self.search_act.setIcon(icons.icon("search", k["mut"], 18))
-        for b in (self.b_menu, self.b_help, self.b_bell):
+        self.b_theme.icon_name = "sun" if theme.dark_mode else "moon"
+        self.b_theme.setToolTip(T("라이트 모드로 바꾸기") if theme.dark_mode else T("다크 모드로 바꾸기"))
+        for b in (self.b_menu, self.b_theme, self.b_help, self.b_bell):
             b.restyle()
         self.rail.restyle()
         self.rail.setStyleSheet(self.rail.styleSheet() +

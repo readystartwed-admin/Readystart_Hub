@@ -152,8 +152,12 @@ _STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </styleSheet>"""
 
 
+GUTTER_W = 2                     # A 열: 빈 여백 열 (너비 2). 양식 내용은 B ~ K 열에 쓴다.
+
+
 def _col(c: int) -> str:
-    return "ABCDEFGHIJ"[c - 1]
+    """양식 안 열 번호(1 ~ COLS) → 엑셀 열 글자. A 열은 여백이라 1 → B."""
+    return "BCDEFGHIJK"[c - 1]
 
 
 def _esc(v: str) -> str:
@@ -195,21 +199,22 @@ class _Sheet:
             h = self.heights.get(r)
             ht = f' ht="{h}" customHeight="1"' if h else ""
             rows.append(f'<row r="{r}"{ht}>{"".join(cs)}</row>')
-        cols = "".join(f'<col min="{i}" max="{i}" width="{COL_W}" customWidth="1"/>' for i in range(1, COLS + 1))
+        cols = f'<col min="1" max="1" width="{GUTTER_W}" customWidth="1"/>' + "".join(
+            f'<col min="{i}" max="{i}" width="{COL_W}" customWidth="1"/>' for i in range(2, COLS + 2))
         merges = (f'<mergeCells count="{len(self.merges)}">'
                   + "".join(f'<mergeCell ref="{m}"/>' for m in self.merges) + "</mergeCells>") if self.merges else ""
         return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                 '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
                 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
                 '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
-                f'<dimension ref="A1:J{last}"/>'
+                f'<dimension ref="A1:K{last}"/>'
                 '<sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="100">'
-                '<selection activeCell="C6" sqref="C6"/></sheetView></sheetViews>'
+                '<selection activeCell="D6" sqref="D6"/></sheetView></sheetViews>'
                 '<sheetFormatPr defaultRowHeight="16.5"/>'
                 f'<cols>{cols}</cols><sheetData>{"".join(rows)}</sheetData>{merges}'
                 '<printOptions horizontalCentered="1"/>'
                 '<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>'
-                '<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>'
+                '<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="1"/>'
                 '<headerFooter><oddFooter>&amp;C&amp;8&amp;P / &amp;N</oddFooter></headerFooter>'
                 '</worksheet>')
 

@@ -106,7 +106,7 @@ EN_HUB: dict[str, str] = {
     '앱 설치하기': 'Install apps',
     '도움말 보기': 'View help',
     '라이트 모드': 'Light mode',
-    '다크 모드': 'Dark mode',
+    '다크 모드': 'Dark mode', '다크 모드로 바꾸기': 'Switch to dark mode', '라이트 모드로 바꾸기': 'Switch to light mode',
     '계정 · 비밀번호': 'Account · Password',
     '내 계정에서 사용할 수 있는 앱 보기': 'See the apps available to your account',
     '관리자가 승인한 Readystart 앱을 한곳에서 설치하고 항상 최신 버전으로 유지하세요.': 'Install the Readystart apps your admin approved in one place and always keep them up to date.',

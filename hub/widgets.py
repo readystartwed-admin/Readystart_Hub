@@ -131,14 +131,20 @@ def pal() -> dict:
                  chip_on_ink="#131313", g1="#2a1f2b", g2="#1f2333", hero_bg="#0b0b0b", link="#7aa2ff",
                  shadow=QColor(0, 0, 0, 120))
     else:
-        k.update(stage="#f4f4f5", card="#ffffff", card2="#f5f5f5", chip="#e8e8ea", chip_on="#222222",
+        # 라이트: 흰 카드 · 단추가 회색 바탕 위에서 또렷이 구분되게 (다크 모드처럼 명암 차이를 둔다)
+        k.update(stage="#f1f1f3", card="#ffffff", card2="#e9e9ec", chip="#e1e1e5", chip_on="#222222",
+                 line="#d9d9de", line2="#bdbdc4", hover="#dedee3",
                  chip_on_ink="#ffffff", g1="#fbeef0", g2="#eef1fb", hero_bg="#000000", link="#1d5bd8",
                  shadow=QColor(0, 0, 0, 28))
     return k
 
 
+ACCENT_LIGHT, ACCENT_DARK = "#2b5ea7", "#5b8ee0"     # 대시보드 칸 위쪽 강조선과 같은 파랑
+
+
 class Card(QFrame):
-    """둥근 카드. kind='card'(흰색) / 'soft'(옅은 회색) / 'grad'(옅은 분홍→파랑 그라데이션)."""
+    """둥근 카드. kind='card'(흰색) / 'soft'(옅은 회색) / 'grad'(옅은 분홍→파랑 그라데이션)
+    / 'section'(흰색 + 테두리 + 위쪽 파란 강조선: 대시보드 칸과 같은 모양, 홈 · 앱 · 업데이트 구역에 씀)."""
 
     def __init__(self, kind="card", radius=14, border=True, parent=None):
         super().__init__(parent)
@@ -163,6 +169,15 @@ class Card(QFrame):
         if self.border:
             p.setPen(QPen(QColor(k["line"]), 1))
             p.drawPath(path)
+        if self.kind == "section":
+            acc = ACCENT_DARK if theme.dark_mode else ACCENT_LIGHT
+            p.setClipPath(path)
+            g = QLinearGradient(r.left(), 0, r.right(), 0)
+            g.setColorAt(0, QColor(acc))
+            c2 = QColor(acc)
+            c2.setAlpha(40)
+            g.setColorAt(1, c2)
+            p.fillRect(QRectF(r.left(), r.top(), r.width(), 3), g)
 
 
 class Spinner(QWidget):
@@ -375,7 +390,7 @@ class AppCard(Card):
     action = Signal(str, str)      # product id, 동작
 
     def __init__(self, p, model, installed_view=False, parent=None):
-        super().__init__("card", 14, True, parent)
+        super().__init__("section", 14, True, parent)
         self.p, self.model, self.installed_view = p, model, installed_view
         self.setMinimumHeight(270)          # 이름 · 한글 · 영문 분류 + 호환 · 설치 여부 + 설명 3~4줄
         self.setMinimumWidth(230)
