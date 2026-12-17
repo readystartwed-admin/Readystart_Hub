@@ -609,6 +609,8 @@ class HubWindow(QMainWindow):
     # 처음 실행 안내 ------------------------------------------------------------
     def start_tour(self):
         from .onboard import Tour
+        if getattr(self, "_tour", None) is not None and self._tour.active:
+            return                      # 이미 안내 중 (두 번 겹치지 않게)
         self.go("home")
         self.home.tab = "추천 항목"
         self.home.refresh()
