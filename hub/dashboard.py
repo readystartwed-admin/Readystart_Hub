@@ -1455,7 +1455,8 @@ class LibraryDialog(QDialog):
         split.addWidget(self.panel)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
-        split.setSizes([800, 420])
+        self.split = split
+        self._fit_cols(cadpreview.opt(self.st, "library/pv_panel"))
         v.addWidget(split, 1)
         self.grid.itemSelectionChanged.connect(self._sel_changed)
         self.tree.itemSelectionChanged.connect(self._sel_changed)
@@ -1504,6 +1505,24 @@ class LibraryDialog(QDialog):
         self._sel_changed()
 
     # 미리보기 칸 · 폴더 · 설정 ---------------------------------------------------------------
+    COLS = 4                                   # 처음 열 때 한 줄에 보일 카드 수
+    PANEL_W = 420
+
+    def _grid_w(self) -> int:
+        """카드 COLS 개가 한 줄에 들어가는 격자 폭 (스크롤바 · 테두리 포함)."""
+        sb = self.grid.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        return self.COLS * (CardDelegate.W + 14) + sb + 2 * self.grid.frameWidth() + 8
+
+    def _fit_cols(self, panel_on: bool):
+        """창을 처음 열 때 카드가 한 줄에 4개 보이는 크기로 (미리보기 칸이 켜져 있으면 그만큼 더 넓게)."""
+        gw = self._grid_w()
+        m = self.layout().contentsMargins()
+        w = gw + m.left() + m.right() + ((self.split.handleWidth() + self.PANEL_W) if panel_on else 0)
+        scr = (self.win.screen() if self.win is not None else None) or QGuiApplication.primaryScreen()
+        avail = scr.availableGeometry()
+        self.resize(min(w, avail.width() - 20), min(max(self.height(), 720), avail.height() - 40))
+        self.split.setSizes([gw, self.PANEL_W])
+
     def set_panel(self, on: bool):
         self.panel.setVisible(on)
         self.b_panel.setChecked(on)
@@ -1512,6 +1531,8 @@ class LibraryDialog(QDialog):
         on = not self.panel.isVisible()
         self.st.setValue("library/pv_panel", on)
         self.set_panel(on)
+        if not (self.isMaximized() or self.isFullScreen()):
+            self._fit_cols(on)                   # 미리보기 칸을 켜고 꺼도 카드는 한 줄에 4개
         if on:
             self._sel_changed()
 
