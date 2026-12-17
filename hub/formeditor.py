@@ -1,6 +1,6 @@
 """대시보드 '액션' 양식 편집 창.
 
-양식(회의록 · 업무 보고서 …)을 누르면 이 창이 따로 뜬다. 칸에 내용을 쓰고 '저장' 을 누르면
+양식(회의록 · 견적 요청서 · 출장 업무 보고서 …)을 누르면 이 창이 따로 뜬다. 칸에 내용을 쓰고 '저장' 을 누르면
 저장할 곳을 고른 뒤 hub/forms.py 의 build_xlsx 로 같은 모양의 엑셀(.xlsx) 문서를 만든다.
 - 창 제목 표시줄: Windows 의 최소화 · 최대화 · 닫기 단추 (대시보드 새 창과 같은 색)
 - Esc: 창 닫기 (쓴 내용이 있으면 먼저 묻는다) · Ctrl+S: 저장
@@ -32,7 +32,7 @@ dashlang.EN.update({
     "작성 중인 내용을 저장하지 않고 닫을까요?": "Close without saving what you wrote?",
     "닫기 확인": "Close", "저장 안 하고 닫기": "Close without saving",
     "{name} 저장함 · {path}": "{name} saved · {path}",
-    "기본 정보": "Details", "합계 {v}": "Total {v}",
+    "기본 정보": "Details", "합계 {v}": "Total {v}", "날짜 추가": "Add day", "마지막 날짜 지우기": "Remove last day",
 })
 
 
@@ -175,6 +175,97 @@ def open_form(win, name: str):
     return ed
 
 
+class _LogTable(QWidget):
+    """일자별 기록 (출장 업무 보고서): 한 줄 = 일자 · 여러 줄 업무 내용 · 장소.
+    '날짜 추가' 를 누르면 앞 줄 일자 다음 날을 미리 채운다."""
+
+    def __init__(self, cols, rows):
+        super().__init__()
+        self.cols = cols
+        self.mid = next(j for j, (_l, w) in enumerate(cols) if w == max(w for _l, w in cols))
+        self.v = QVBoxLayout(self)
+        self.v.setContentsMargins(0, 0, 0, 0)
+        self.v.setSpacing(6)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        for j, (label, w) in enumerate(cols):
+            l = QLabel(T(label), objectName="fe_label")
+            l.setAlignment(Qt.AlignCenter)
+            head.addWidget(l, w)
+        self.v.addLayout(head)
+        self.rows: list[list] = []
+        for _ in range(rows):
+            self.add_row(prefill=False)
+
+    def add_row(self, prefill=True):
+        h = QHBoxLayout()
+        h.setSpacing(8)
+        cells = []
+        for j, (label, w) in enumerate(self.cols):
+            if j == self.mid:
+                ed = QPlainTextEdit(objectName="fe_text")
+                ed.setTabChangesFocus(True)
+                ed.setMinimumHeight(140)
+                ed.setPlaceholderText("1. …\n  -. …")
+            else:
+                ed = QLineEdit(objectName="fe_input")
+                ed.setAlignment(Qt.AlignCenter)
+            if j == self.mid:
+                h.addWidget(ed, w)
+            else:
+                h.addWidget(ed, w, Qt.AlignTop)
+            cells.append(ed)
+        if prefill and self.rows:
+            nxt = _next_day(self.rows[-1][0].text())
+            if nxt:
+                cells[0].setText(nxt)
+            if len(self.cols) > 2:
+                cells[-1].setText(self.rows[-1][-1].text())
+        self.v.addLayout(h)
+        self.rows.append(cells)
+        self.updateGeometry()
+
+    def remove_row(self):
+        if len(self.rows) <= 1:
+            return
+        cells = self.rows.pop()
+        lay = self.v.takeAt(self.v.count() - 1)
+        for w in cells:
+            w.deleteLater()
+        if lay is not None and lay.layout() is not None:
+            lay.layout().deleteLater()
+
+    def values(self):
+        return [[(c.toPlainText() if isinstance(c, QPlainTextEdit) else c.text()) for c in row] for row in self.rows]
+
+    def dirty(self):
+        return any(any(x.strip() for x in row) for row in self.values())
+
+
+def _next_day(text: str) -> str:
+    """'2026-10-30' · '2026.10.30' · '10/30' 처럼 쓴 날짜의 다음 날 (같은 모양으로). 못 읽으면 빈 글자."""
+    import datetime as dt
+    import re
+    t = text.strip()
+    m = re.fullmatch(r"(\d{4})([-./])(\d{1,2})\2(\d{1,2})", t)
+    if m:
+        try:
+            d = dt.date(int(m[1]), int(m[3]), int(m[4])) + dt.timedelta(days=1)
+        except ValueError:
+            return ""
+        sep = m[2]
+        return f"{d.year}{sep}{d.month:02d}{sep}{d.day:02d}"
+    m = re.fullmatch(r"(\d{1,2})([/.])(\d{1,2})", t)
+    if m:
+        y = dt.date.today().year
+        try:
+            d = dt.date(y, int(m[1]), int(m[3])) + dt.timedelta(days=1)
+        except ValueError:
+            return ""
+        return f"{d.month}{m[2]}{d.day}"
+    return ""
+
+
 class FormEditor(QWidget):
     """양식 하나를 쓰는 창. win 은 Hub 본 창 (알림 · 파일 열기 · 로그인 이름)."""
 
@@ -256,6 +347,21 @@ class FormEditor(QWidget):
                 self.texts[title] = ed
                 first = first or ed
                 v.addWidget(ed)
+            elif kind == "log":
+                _k, title, cols, n = b
+                v.addWidget(self._sec(T(title)))
+                lg = _LogTable(cols, n)
+                self.tables[title] = lg
+                v.addWidget(lg)
+                row = QHBoxLayout()
+                add = pill("+ " + T("날짜 추가"), "outline")
+                add.clicked.connect(lambda _=False, t=lg: t.add_row())
+                rm = pill("− " + T("마지막 날짜 지우기"), "outline")
+                rm.clicked.connect(lg.remove_row)
+                row.addWidget(add)
+                row.addWidget(rm)
+                row.addStretch(1)
+                v.addLayout(row)
             else:
                 if kind == "amount":
                     _k, title, n = b

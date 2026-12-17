@@ -16,6 +16,8 @@ import shutil
 #   ("text", 제목, 줄 수)                  줄 쳐진 글 칸
 #   ("table", 제목, [(열, 너비)...], 줄 수, 합계 열 | None)   표 (너비 합 = 10, 'No' 열은 번호를 미리 채움)
 #   ("amount", 제목, 줄 수)                금액 표 (품명 · 수량 · 단가 · 금액 = 수량 × 단가, 합계)
+#   ("log", 제목, [(열, 너비)...], 줄 수)  일자별 기록 (일자 · 여러 줄 내용 · 장소). 가운데 열이 여러 줄 글,
+#                                          글이 길면 행을 나눠 쓰고 일자 · 장소 칸은 세로로 합친다
 FORMS = [
     ("회의록", "회의 일시 · 참석자 · 안건 · 결정 사항 · 후속 조치", [
         ("info", [["회의명", "일시"], ["장소", "주관 부서"], ["작성자", "작성일"]]),
@@ -24,21 +26,6 @@ FORMS = [
         ("text", "논의 내용", 8),
         ("text", "결정 사항", 3),
         ("table", "후속 조치", [("No", 1), ("조치 내용", 5), ("담당자", 2), ("기한", 2)], 5, None),
-    ]),
-    ("업무 보고서", "주간 · 월간 업무 실적과 다음 계획", [
-        ("info", [["보고 구분", "보고 기간"], ["부서", "작성자"], ["작성일"]]),
-        ("table", "주요 실적", [("No", 1), ("업무", 4), ("진행률", 1), ("결과 · 산출물", 3), ("비고", 1)], 6, None),
-        ("table", "진행 중 업무", [("No", 1), ("업무", 4), ("진행률", 1), ("완료 예정", 2), ("비고", 2)], 4, None),
-        ("text", "문제점 · 건의 사항", 4),
-        ("table", "다음 계획", [("No", 1), ("업무", 5), ("목표 일정", 2), ("담당자", 2)], 5, None),
-    ]),
-    ("작업 지시서", "작업 내용 · 도면 번호 · 납기 · 확인", [
-        ("info", [["지시 번호", "지시일"], ["작업명", "납기"], ["지시자", "작업자"], ["관련 도면", "프로젝트"]]),
-        ("table", "작업 내역", [("No", 1), ("품명 · 도면 번호", 3), ("규격 · 재질", 2), ("수량", 1), ("단위", 1),
-                              ("비고", 2)], 8, None),
-        ("text", "작업 내용 · 방법", 5),
-        ("text", "주의 사항", 3),
-        ("table", "작업 결과 확인", [("완료일", 2), ("작업자 확인", 3), ("검사 결과", 3), ("검사자", 2)], 1, None),
     ]),
     ("견적 요청서", "품목 · 사양 · 수량 · 희망 납기", [
         ("info", [["요청 번호", "요청일"], ["받는 업체", "업체 담당자"], ["요청자", "연락처"], ["희망 납기", "회신 기한"]]),
@@ -53,12 +40,10 @@ FORMS = [
         ("text", "후속 조치", 3),
         ("table", "경비 내역", [("항목", 2), ("내용", 4), ("금액(원)", 2), ("비고", 2)], 5, 2),
     ]),
-    ("품의서", "구매 · 지출 · 업무 승인 요청", [
-        ("info", [["문서 번호", "기안일"], ["기안자", "부서"], ["제목"], ["시행일", "보존 기간"]]),
-        ("text", "품의 내용", 5),
-        ("text", "사유 · 기대 효과", 4),
-        ("amount", "소요 예산", 5),
-        ("text", "첨부", 2),
+    ("출장 업무 보고서", "일자별 업무 내용 · 장소를 기록하는 출장 업무 보고", [
+        ("info", [["출장 제목"], ["출장자", "소속"], ["출장지", "기간"], ["동행자", "작성일"]]),
+        ("log", "일자별 업무", [("일자", 2), ("업무 내용", 6), ("장소", 2)], 3),
+        ("text", "종합 의견 · 후속 조치", 4),
     ]),
 ]
 OWN_EXTS = {".docx", ".doc", ".hwp", ".hwpx", ".xlsx", ".xls", ".pptx", ".md", ".txt", ".dotx", ".xltx"}
@@ -102,7 +87,8 @@ WRITER_KEYS = ("작성자", "기안자", "지시자", "출장자", "요청자")
 
 # 셀 모양 번호 (styles.xml 의 cellXfs 순서)
 S_TITLE, S_SUB, S_APR_H, S_APR, S_APR_L, S_LABEL, S_VALUE, S_SEC, S_LINE, S_LINE_END, S_TH, S_TD, S_TDL, \
-    S_NUM, S_TOT_L, S_TOT, S_BAR = range(1, 18)
+    S_NUM, S_TOT_L, S_TOT, S_BAR, S_TDTOP = range(1, 19)
+LOG_LINES = 24                  # 일자별 기록: 한 행에 넣는 줄 수 (엑셀 행 높이 한도 409pt 안쪽)
 
 _STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -128,7 +114,7 @@ _STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <border><left style="thin"><color rgb="FF9AA3AF"/></left><right style="thin"><color rgb="FF9AA3AF"/></right><top/><bottom style="thin"><color rgb="FF9AA3AF"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="18">
+<cellXfs count="19">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
 <xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
@@ -147,6 +133,7 @@ _STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="5" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf numFmtId="3" fontId="5" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
 <xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1" indent="1"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>"""
@@ -245,6 +232,8 @@ def wrap_lines(text: str, width: int = 86) -> list[str]:
     """글 칸 한 줄에 들어갈 만큼씩 자른다 (한글은 2칸으로 셈). 빈 줄은 그대로 둔다."""
     out = []
     for line in (text or "").splitlines():
+        lead = line[:len(line) - len(line.lstrip())]
+        cont = lead + "   "                       # 이어지는 줄은 원래 들여쓰기 + 3칸
         cur, w = "", 0
         for ch in line:
             cw = _wide(ch)
@@ -252,11 +241,11 @@ def wrap_lines(text: str, width: int = 86) -> list[str]:
                 cut = cur.rfind(" ")
                 if cut > len(cur) // 2:
                     out.append(cur[:cut])
-                    cur = cur[cut + 1:]
-                    w = sum(_wide(c) for c in cur)
+                    cur = cont + cur[cut + 1:]
                 else:
                     out.append(cur)
-                    cur, w = "", 0
+                    cur = cont
+                w = sum(_wide(c) for c in cur)
             cur += ch
             w += cw
         out.append(cur)
@@ -284,7 +273,6 @@ def _layout(form: str, writer: str, T, values: dict | None = None) -> _Sheet:
     spec = form_spec(form)
     name, desc, blocks = spec
     sh = _Sheet()
-    today = f"{dt.date.today():%Y-%m-%d}"
     # 제목 · 설명 · 결재란
     sh.put(1, 1, T(name), S_TITLE, span=6, rows=2)
     sh.put(3, 1, T(desc), S_SUB, span=6)
@@ -325,6 +313,38 @@ def _layout(form: str, writer: str, T, values: dict | None = None) -> _Sheet:
                 sh.put(r, 1, lines[i] if i < len(lines) else "", S_LINE_END if i == n - 1 else S_LINE, span=COLS)
                 sh.heights[r] = 21
                 r += 1
+        elif kind == "log":
+            _t, title, cols, n = b
+            sh.put(r, 1, T(title), S_SEC, span=COLS)
+            sh.heights[r] = 22
+            r += 1
+            c, starts = 1, []
+            for label, w in cols:
+                sh.put(r, c, T(label), S_TH, span=w)
+                starts.append(c)
+                c += w
+            sh.heights[r] = 21
+            r += 1
+            data = [list(row) for row in vb.get(title, [])]
+            while data and not any(str(x).strip() for x in data[-1]):
+                data.pop()
+            n = max(n, len(data))
+            mid = next(j for j, (_l, w) in enumerate(cols) if w == max(w for _l, w in cols))
+            width = int(cols[mid][1] * COL_W) - 4
+            for i in range(n):
+                row = data[i] if i < len(data) else []
+                lines = wrap_lines(str(row[mid]) if mid < len(row) else "", width)
+                chunks = [lines[k:k + LOG_LINES] for k in range(0, len(lines), LOG_LINES)] or [[]]
+                k = len(chunks)
+                for j, (label, w) in enumerate(cols):
+                    if j == mid:
+                        continue
+                    val = str(row[j]).strip() if j < len(row) else ""
+                    sh.put(r, starts[j], val, S_TD, span=w, rows=k)
+                for q, ch in enumerate(chunks):
+                    sh.put(r + q, starts[mid], "\n".join(ch), S_TDTOP, span=cols[mid][1])
+                    sh.heights[r + q] = max(42, min(409, 15 * len(ch) + 8))
+                r += k
         elif kind in ("table", "amount"):
             if kind == "amount":
                 _t, title, n = b
@@ -380,7 +400,6 @@ def _layout(form: str, writer: str, T, values: dict | None = None) -> _Sheet:
                 sh.heights[r] = 22
                 r += 1
         r += 1                                       # 블록 사이 한 줄 띄움
-    sh.put(r, 1, "Readystart Hub · " + today, S_SUB, span=COLS)
     return sh
 
 
