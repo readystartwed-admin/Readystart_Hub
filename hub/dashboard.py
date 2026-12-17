@@ -1888,7 +1888,21 @@ class MailSection(Section):
         self.tools.addWidget(mm)
         head = QHBoxLayout()
         head.setSpacing(6)
-        head.addWidget(text(b.address, "sub"), 1)
+        addr = ElideLabel(b.address)
+        addr.setStyleSheet(f"color:{k['sub']}; font-size:8.5pt;")
+        addr.setMinimumWidth(30)
+        head.addWidget(addr, 1)
+        hidden = self.page.settings.value("mail/hidden", "0") == "1"
+        eye = QToolButton()
+        eye.setIcon(icons.icon("eye", ACCENT if hidden else k["sub"], 14))
+        eye.setFixedSize(30, 22)
+        eye.setCursor(Qt.PointingHandCursor)
+        eye.setToolTip(T("메일 목록 다시 보기") if hidden else T("메일 목록 숨기기 (옆 사람이 볼 때 등)"))
+        eye.setStyleSheet(f"QToolButton {{ border:1px solid {ACCENT if hidden else k['line']}; border-radius:9px;"
+                          f" padding:0; color:{ACCENT if hidden else k['sub']}; background:transparent;"
+                          f" font-size:8pt; }} QToolButton:hover {{ border-color:{ACCENT}; }}")
+        eye.clicked.connect(lambda: self._set_hidden(not hidden))
+        head.addWidget(eye)
         if b.is_gmail and self.page.settings.value("mail/tabs", "1") != "0":
             for label, on in (("Primary", True), (T("전체"), False)):
                 c = QToolButton()
@@ -1903,6 +1917,10 @@ class MailSection(Section):
                 c.clicked.connect(lambda _=False, on=on: b.set_primary_only(on) if b.primary_only != on else None)
                 head.addWidget(c)
         self.body.addLayout(head)
+        if hidden:                              # 내용 숨김: 목록 대신 안내 한 줄 (안 읽은 수는 위에 그대로)
+            self._hide_preview()
+            self.body.addWidget(text(T("메일 내용을 숨겼습니다. 눈 단추를 누르면 다시 보입니다."), "sub", wrap=True))
+            return
         if b.error:
             self.body.addWidget(text(b.error, "small", wrap=True))
         elif b.busy and not b.mails:
@@ -1964,6 +1982,10 @@ class MailSection(Section):
             lst.addWidget(row)
         if lst is not None:
             lst.addStretch(1)
+
+    def _set_hidden(self, on):
+        self.page.settings.setValue("mail/hidden", "1" if on else "0")
+        self.refresh()
 
     def _set_tabs(self, on):
         self.page.settings.setValue("mail/tabs", "1" if on else "0")

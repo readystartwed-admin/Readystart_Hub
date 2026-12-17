@@ -139,6 +139,8 @@ EN: dict[str, str] = {
     "수정  {ago}     ·     {size}": "Modified  {ago}     ·     {size}",
     "분류 {n}": "Categories {n}", "들어 있는 항목 {n}": "Contents {n}", "같은 폴더": "Same folder",
     "지도에 없는 항목 {n}": "{n} not on the map",
+    "메일 목록 다시 보기": "Show the mail list again", "메일 목록 숨기기 (옆 사람이 볼 때 등)": "Hide the mail list (e.g. when someone is nearby)",
+    "메일 내용을 숨겼습니다. 눈 단추를 누르면 다시 보입니다.": "Mail is hidden. Press the eye button to show it.",
     "모양": "Appearance", "언어": "Language", "계정": "Account", "라이트": "Light", "다크": "Dark",
     "시작 안내 다시 보기": "Replay the intro tour", "환경 설정과 대시보드에 함께 적용됩니다.": "Applies to Settings and the Dashboard.",
     "버전 v{v}": "Version v{v}", "새 버전 v{v} 사용 가능": "New version v{v} available", "최신 버전": "Up to date",
