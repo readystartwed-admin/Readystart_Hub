@@ -20,8 +20,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $h = @{ Authorization = "Bearer $env:GH_TOKEN" }
-          $base = "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/ODA/ODAFileConverter"
-          $vers = Invoke-RestMethod -Headers $h $base | Where-Object type -eq 'dir' | ForEach-Object name
+          $vers = @()
+          foreach ($pub in 'ODA','OpenDesignAlliance') {
+            try { Write-Host "$pub: $((Invoke-RestMethod -Headers $h "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/$pub").name)" } catch { Write-Host "$pub: none" }
+            $base = "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/$pub/ODAFileConverter"
+            try { $vers = Invoke-RestMethod -Headers $h $base | Where-Object type -eq 'dir' | ForEach-Object name } catch { }
+            if ($vers) { break }
+          }
           Write-Host "versions: $vers"
           $v = $vers | Sort-Object { [version]($_ -replace '[^0-9.]','') } | Select-Object -Last 1
           $files = Invoke-RestMethod -Headers $h "$base/$v"
