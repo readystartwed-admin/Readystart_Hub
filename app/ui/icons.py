@@ -87,9 +87,13 @@ def _home(p, c):
 
 
 def _apps(p, c):
-    """동그라미 3개 + 오른쪽 아래 둥근 사각형 1개 (2 x 2)."""
-    for x, y in ((7.6, 7.6), (16.4, 7.6), (7.6, 16.4)):
-        p.drawEllipse(QPointF(x, y), 2.9, 2.9)
+    """2 x 2: 왼쪽 위 세모, 오른쪽 위 X, 왼쪽 아래 동그라미, 오른쪽 아래 네모."""
+    tri = QPainterPath()
+    tri.moveTo(7.6, 4.6); tri.lineTo(10.7, 10.2); tri.lineTo(4.5, 10.2); tri.closeSubpath()
+    p.drawPath(tri)
+    p.drawLine(QPointF(14, 5), QPointF(18.8, 9.8))
+    p.drawLine(QPointF(18.8, 5), QPointF(14, 9.8))
+    p.drawEllipse(QPointF(7.6, 16.4), 2.9, 2.9)
     p.drawRoundedRect(QRectF(13.4, 13.4, 6.0, 6.0), 0.9, 0.9)
 
 
