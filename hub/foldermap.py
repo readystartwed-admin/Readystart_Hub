@@ -20,7 +20,7 @@ import time
 from PySide6.QtCore import QEasingCurve, QEvent, QLineF, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF, QRadialGradient, QTextOption)
-from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QSizePolicy, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTextBrowser,
                                QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -1260,7 +1260,10 @@ class Legend(QFrame):
         self.v = QVBoxLayout(self)
         self.v.setContentsMargins(10, 8, 8, 8)
         self.v.setSpacing(1)
-        head = QHBoxLayout()
+        self.head_w = QWidget()
+        self.head_w.setStyleSheet("background:transparent;")
+        head = QHBoxLayout(self.head_w)
+        head.setContentsMargins(0, 0, 0, 0)
         t = QLabel(T("분류"))
         t.setStyleSheet(f"color:{C['sub']}; font-size:8pt; font-weight:bold;")
         head.addWidget(t)
@@ -1270,7 +1273,7 @@ class Legend(QFrame):
         self.fold = _btn(T("숨기기"), T("분류 목록 숨기기 / 보기"))
         self.fold.clicked.connect(self._fold)
         head.addWidget(self.fold)
-        self.v.addLayout(head)
+        self.v.addWidget(self.head_w)
         self.box = QWidget()
         self.box.setStyleSheet("background:transparent;")
         self.rows = QVBoxLayout(self.box)
@@ -2015,10 +2018,25 @@ class FolderGuide(QFrame):
         # 겹쳐 놓는 판
         self.legend = Legend(self)
         self.legend.toggled.connect(self.toggle_cat)
-        if not big:
-            self.legend._fold()              # 대시보드 안에서는 좁으니 접어 둔다 (크게 보기에서는 펼침)
         self.legend.focus.connect(self.pick)
-        self.legend.setup.clicked.connect(self.open_setup)
+        self.legend.head_w.hide()            # 제목 · 설정 · 보기 단추는 위 도구 줄로 옮김
+        self.legend.folded = not big         # 대시보드 안에서는 좁으니 접어 둔다 (크게 보기에서는 펼침)
+        cat = QFrame()
+        cat.setObjectName("seg")
+        cat.setStyleSheet(f"QFrame#seg {{ background:{C['bg2']}; border-radius:10px; }}")
+        ch = QHBoxLayout(cat)
+        ch.setContentsMargins(3, 3, 3, 3)
+        ch.setSpacing(2)
+        self.cat_btn = _btn(T("분류"), T("분류 목록 보기 / 숨기기"), checkable=True)
+        self.cat_btn.setChecked(not self.legend.folded)
+        self.cat_btn.clicked.connect(self._toggle_legend)
+        ch.addWidget(self.cat_btn)
+        setup = _btn(T("설정"), T("분류 설정 — 보여 줄 폴더 · 드라이브와 분류를 고릅니다"))
+        setup.clicked.connect(self.open_setup)
+        ch.addWidget(setup)
+        self.cat_bar = cat
+        cat.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.cat_slot.addWidget(cat)
         self.preview = Preview(self.opener, self)
         self.preview.picked.connect(self.pick)
         self.preview.closed.connect(self.close_preview)
@@ -2033,6 +2051,8 @@ class FolderGuide(QFrame):
             w.installEventFilter(self)       # 마우스 뒤로 · 앞으로 단추
         self.preview.hide()
         self.zoombar = self._zoombar()
+        self.zoombar.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.zoom_slot.addWidget(self.zoombar)
         self.results = QListWidget(self)
         self.results.setStyleSheet(f"""
             QListWidget {{ background:{C['panel']}; color:{C['ink']}; border:1px solid {C['line2']};
@@ -2089,7 +2109,12 @@ class FolderGuide(QFrame):
         self.search.returnPressed.connect(self._search_enter)
         self.search.installEventFilter(self)
         h.addWidget(self.search, 1)
+        # 검색창 옆 빈자리에 도구를 둔다: 분류 · 설정 (왼쪽), 회전 · 속도 (오른쪽) — 지도 위를 가리지 않게
+        self.cat_slot = QHBoxLayout()
+        h.addLayout(self.cat_slot)
         h.addStretch(0)
+        self.zoom_slot = QHBoxLayout()
+        h.addLayout(self.zoom_slot)
         seg = QFrame()
         seg.setObjectName("seg")
         seg.setStyleSheet(f"QFrame#seg {{ background:{C['bg2']}; border-radius:10px; }}")
@@ -2116,18 +2141,16 @@ class FolderGuide(QFrame):
         return bar
 
     def _zoombar(self):
-        f = QFrame(self)
+        f = QFrame()
         f.setObjectName("zbar")
-        f.setStyleSheet(f"QFrame#zbar {{ background:{qc(C['panel'], 225).name(QColor.HexArgb)};"
-                        f" border:1px solid {C['line']}; border-radius:10px; }}")
+        f.setStyleSheet(f"QFrame#zbar {{ background:{C['bg2']}; border-radius:10px; }}")
         h = QHBoxLayout(f)
         h.setContentsMargins(3, 3, 3, 3)
         h.setSpacing(0)
         # 도구 막대 표시 / 숨기기: 숨기면 이 작은 단추 하나만 남는다 (상태는 기억)
-        self.bar_shown = QSettings("WorkManager", "NexusHub").value("dashboard/brain_bar", "1") != "0"
+        self.bar_shown = True                          # 위 도구 줄에 있으니 늘 보임 (숨기기 단추는 뺌)
         self.bar_btn = _btn("", "")
-        self.bar_btn.clicked.connect(lambda: self._set_bar(not self.bar_shown))
-        h.addWidget(self.bar_btn)
+        self.bar_btn.hide()
         self.bar_items = []
         self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  오른쪽 버튼(또는 휠 버튼 · Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다"),
                              checkable=True)
@@ -2180,13 +2203,22 @@ class FolderGuide(QFrame):
     def _bar_vis(self):
         i = self.stack.currentIndex()
         on = self.bar_shown
-        self.bar_btn.setText("›" if on else T("‹ 도구"))
-        self.bar_btn.setToolTip(T("도구 막대 숨기기") if on else T("도구 막대 표시 (회전 · 속도)"))
         for b in self.bar_items:
             b.setVisible(on)
         self.collapse_btn.setVisible(on and i == 1)
-        for w in (self.spin_btn, self.speed_box):
-            w.setVisible(on and i == 0)
+        self.spin_btn.setVisible(on and i == 0)
+        self.speed_box.setVisible(on and i == 0 and self.width() >= 900)   # 좁으면 속도 막대는 접음
+
+    def _legend_vis(self):
+        has = self.data is not None and bool(self.data.cats)
+        i = self.stack.currentIndex()
+        self.cat_bar.setVisible(i == 0)
+        self.legend.setVisible(i == 0 and has and not self.legend.folded)
+
+    def _toggle_legend(self):
+        self.legend.folded = not self.cat_btn.isChecked()
+        self._legend_vis()
+        self.place_overlays()
 
     def _toggle_spin(self):
         self.map.set_spin(not self.map.spin)
@@ -2212,9 +2244,6 @@ class FolderGuide(QFrame):
         a.setEnabled(self.data is not None and bool(self.data.cats))
         if not self.big:
             m.addAction(T("새 창에서 보기"), self.open_big)
-        bar = m.addAction(T("아래 도구 막대 표시"), lambda: self._set_bar(not self.bar_shown))
-        bar.setCheckable(True)
-        bar.setChecked(self.bar_shown)
         m.addSeparator()
         info = m.addAction(T("등록 폴더: ") + (" · ".join(os.path.basename(r.rstrip('\\/')) or r for r in roots) or T("없음")))
         info.setEnabled(False)
@@ -2235,7 +2264,7 @@ class FolderGuide(QFrame):
         self.legend.fill(d, self.hidden)
         self.preview.hide()
         has = bool(d.cats)
-        self.legend.setVisible(has and self.stack.currentIndex() == 0)
+        self._legend_vis()
         if not has:
             self._status(T("등록한 업무 폴더가 없거나 비어 있습니다.\n자주 쓰는 업무 폴더를 추가해 주세요."), button=True)
         else:
@@ -2267,7 +2296,7 @@ class FolderGuide(QFrame):
         self.zoombar.setVisible(i != 2)
         self._bar_vis()
         self._spin_label()
-        self.legend.setVisible(i == 0 and self.data is not None and bool(self.data.cats))
+        self._legend_vis()
         if i == 1 and self.preview.node is not None and self.preview.isVisible():
             self.tree.reveal(self.preview.node.id)
         self.place_overlays()
@@ -2541,6 +2570,8 @@ class FolderGuide(QFrame):
             self.st.load(force=True)
 
     def place_overlays(self):
+        if self.speed_box.isVisible() != (self.stack.currentIndex() == 0 and self.width() >= 900):
+            self._bar_vis()
         top = self.stack.geometry().top()
         W, H = self.width(), self.height()
         pv = self.preview.isVisible()
@@ -2555,10 +2586,6 @@ class FolderGuide(QFrame):
             lh = min(self.legend.sizeHint().height(), H - top - 70)
             self.legend.setGeometry(10, top + 10, 196, lh)
             self.legend.raise_()
-        self.zoombar.adjustSize()
-        zr = (W - pw - 20) if pv else W - 10
-        self.zoombar.move(zr - self.zoombar.width(), H - self.zoombar.height() - 10)
-        self.zoombar.raise_()
         if self.results.isVisible():
             sg = self.search.geometry()
             x = self.search.mapTo(self, sg.topLeft() - sg.topLeft()).x()

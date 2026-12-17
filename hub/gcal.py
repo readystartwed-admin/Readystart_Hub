@@ -39,10 +39,29 @@ class Event:
     end: str = ""
     all_day: bool = False
     where: str = ""
+    note: str = ""             # 설명
+    cal: str = ""              # 캘린더 이름 (예: 대한민국의 휴일)
+    color: str = ""            # 캘린더 색
+    cid: str = ""              # 캘린더 id (보일지 말지 고를 때)
 
     @property
     def day(self) -> str:
         return self.start[:10]
+
+    @property
+    def days(self) -> list[str]:
+        """이 일정이 걸쳐 있는 날 전부 (여러 날 일정은 시작일 ~ 마지막 날). 종일 일정의 끝 날짜는 다음 날이라 뺀다."""
+        try:
+            s = dt.date.fromisoformat(self.start[:10])
+            if not self.end:
+                return [self.day]
+            e = dt.date.fromisoformat(self.end[:10])
+            if self.all_day or self.end[11:16] in ("", "00:00"):
+                e -= dt.timedelta(days=1)
+        except ValueError:
+            return [self.day]
+        n = min(max((e - s).days, 0), 366)
+        return [(s + dt.timedelta(days=i)).isoformat() for i in range(n + 1)]
 
     @property
     def hm(self) -> str:
@@ -194,7 +213,10 @@ def parse_ics(text: str, today: dt.date | None = None) -> list[Event]:
     today = today or dt.date.today()
     lo, hi = today - dt.timedelta(days=BACK), today + dt.timedelta(days=AHEAD)
     raw_events, cur = [], None
+    cal_name = ""
     for line in _lines(text):
+        if cur is None and line.startswith("X-WR-CALNAME:"):
+            cal_name = _unescape(line.split(":", 1)[1])
         if line == "BEGIN:VEVENT":
             cur = {"EXDATE": []}
             continue
@@ -241,6 +263,7 @@ def parse_ics(text: str, today: dt.date | None = None) -> list[Event]:
         uid = e.get("UID", "")
         title = _unescape(e.get("SUMMARY", "")) or T("(제목 없음)")
         where = _unescape(e.get("LOCATION", ""))
+        note = _unescape(e.get("DESCRIPTION", ""))
         if "RRULE" in e and "RECURRENCE-ID" not in e:
             starts = _expand(start, e["RRULE"], lo, hi, set(e["EXDATE"]) | moved.get(uid, set()))
         else:
@@ -249,7 +272,7 @@ def parse_ics(text: str, today: dt.date | None = None) -> list[Event]:
         for s in starts:
             fmt = "%Y-%m-%d" if all_day else "%Y-%m-%dT%H:%M"
             en = (s + dur).strftime(fmt) if dur is not None else ""
-            out.append(Event(uid, title, s.strftime(fmt), en, all_day, where))
+            out.append(Event(uid, title, s.strftime(fmt), en, all_day, where, note, cal_name))
     out.sort(key=lambda x: (x.start, x.title))
     return out
 
@@ -286,7 +309,7 @@ class GCal(QObject):
         self.busy = False
         self.checked = 0.0
         try:
-            self.events = [Event(**x) for x in json.loads(self.st.value(KEY + "cache", "[]") or "[]")]
+            self.events = [Event(**{k: v for k, v in x.items() if k in Event.__dataclass_fields__}) for x in json.loads(self.st.value(KEY + "cache", "[]") or "[]")]
         except (ValueError, TypeError):
             self.events = []
 
@@ -418,6 +441,7 @@ class GCal(QObject):
                     for c in gcals:
                         for x in gg.events(tok, c["id"], lo, hi):
                             x["title"] = x["title"] or T("(제목 없음)")
+                            x["cal"], x["color"], x["cid"] = c.get("name", ""), c.get("color", ""), c["id"]
                             evs.append(Event(**x))
                 except gg.AuthExpired:
                     err = T("구글 로그인이 만료되었습니다. '구글 캘린더 연결' 에서 다시 로그인해 주세요.")
@@ -440,5 +464,22 @@ class GCal(QObject):
 
         threading.Thread(target=work, daemon=True).start()
 
+    def hidden(self) -> set[str]:
+        """보이지 않게 끈 캘린더 id."""
+        try:
+            return set(json.loads(self.st.value(KEY + "hidden", "[]") or "[]"))
+        except (ValueError, TypeError):
+            return set()
+
+    def set_hidden(self, cid: str, hide: bool):
+        h = self.hidden()
+        (h.add if hide else h.discard)(cid)
+        self.st.setValue(KEY + "hidden", json.dumps(sorted(h)))
+        self.updated.emit()
+
+    def shown(self) -> list[Event]:
+        h = self.hidden()
+        return [e for e in self.events if not (e.cid and e.cid in h)]
+
     def on(self, day: str) -> list[Event]:
-        return [e for e in self.events if e.day == day]
+        return [e for e in self.shown() if e.day == day or (e.end and day in e.days)]

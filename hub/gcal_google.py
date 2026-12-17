@@ -237,7 +237,8 @@ def events(token: str, cal_id: str, lo: dt.date, hi: dt.date) -> list[dict]:
             fmt = "%Y-%m-%d" if all_day else "%Y-%m-%dT%H:%M"
             out.append({"uid": e.get("iCalUID") or e.get("id", ""), "title": e.get("summary", ""),
                         "start": s.strftime(fmt), "end": en.strftime(fmt) if en else "",
-                        "all_day": all_day, "where": e.get("location", "")})
+                        "all_day": all_day, "where": e.get("location", ""),
+                        "note": e.get("description", "")})
         page = r.get("nextPageToken", "")
         if not page or len(out) > 5000:
             break
