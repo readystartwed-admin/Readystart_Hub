@@ -74,6 +74,12 @@ dashlang.EN.update({
     "DWG 파일 안의 미리보기 그림": "Preview picture inside the DWG file",
     "3D 보기에서 찍은 그림": "Picture taken in the 3D view", "파일 안의 미리보기 그림": "Preview picture inside the file",
     "Windows 썸네일": "Windows thumbnail",
+    "AutoCAD 로 그린 고화질 그림": "High-quality picture drawn by AutoCAD",
+    "AutoCAD 로 고화질 그림을 만드는 중… (지금은 파일 안의 작은 그림)":
+        "Drawing a high-quality picture with AutoCAD… (showing the small picture inside the file for now)",
+    "DWG — 고화질 (이 PC 에 AutoCAD 가 있으면 AutoCAD 로 또렷하게 다시 그림)":
+        "DWG — high quality (redrawn sharply by AutoCAD if it is installed on this PC)",
+    "DWG — 고화질 (이 PC 에서 AutoCAD 를 찾지 못함)": "DWG — high quality (AutoCAD not found on this PC)",
     "미리보기가 꺼져 있습니다 (⚙ 미리보기 설정).": "Previews are turned off (⚙ Preview settings).",
     "저장할 때 미리보기 그림을 넣지 않은 파일일 수 있습니다. 오른쪽 버튼 → '미리보기 그림 넣기…' 로 직접 넣을 수 있습니다.":
         "The file may have been saved without a preview. Right-click → 'Set preview picture…' to add one yourself.",
@@ -184,6 +190,8 @@ class CadPanel(QFrame):
         self.st, self.opener = settings, opener
         self.item = None
         self.zoom, self.page, self.pages = 1.0, 0, 0
+        from . import dwghd
+        dwghd.hd().done.connect(self._hd_done)
         k = pal()
         self.setObjectName("cadpanel")
         self.setMinimumWidth(320)
@@ -363,6 +371,14 @@ class CadPanel(QFrame):
                 return
         else:
             img = cp.auto_thumbnail(it.path, ext, f)
+            if img is not None and ext == ".dwg" and f.get("library/pv_dwg_hd", True):
+                from . import dwghd
+                if dwghd.cached(it.path) is not None:
+                    self._set_image(img, "AutoCAD 로 그린 고화질 그림")
+                    return
+                if dwghd.hd().want(it.path, first=True):
+                    self._set_image(img, "AutoCAD 로 고화질 그림을 만드는 중… (지금은 파일 안의 작은 그림)")
+                    return
             if img is not None:
                 src = cp.source_name(ext)
                 if ext not in (".dwg",) and ext not in cp.STEP_EXTS and img is not None and src == "":
@@ -374,6 +390,10 @@ class CadPanel(QFrame):
             return
         self._empty(T("이 파일에는 미리보기 그림이 없습니다.") + "\n\n" +
                     T("저장할 때 미리보기 그림을 넣지 않은 파일일 수 있습니다. 오른쪽 버튼 → '미리보기 그림 넣기…' 로 직접 넣을 수 있습니다."))
+
+    def _hd_done(self, path):
+        if self.item is not None and self.item.path == path:
+            self.show_item(self.item)                    # 고화질 그림이 다 됐으면 바로 바꿔 보여 준다
 
     def _empty(self, msg):
         self.stack.setCurrentIndex(0)
@@ -553,7 +573,7 @@ class PreviewSettingsDialog(QDialog):
         self.step_missing = step_missing or (lambda: [])
         k = pal()
         self.setWindowTitle(T("미리보기 설정"))
-        self.resize(560, 420)
+        self.resize(560, 450)
         self.setStyleSheet(f"QDialog {{ background:{k['stage']}; }} QCheckBox {{ font-size:9pt; padding:3px 0; }}")
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 16, 20, 14)
@@ -562,6 +582,7 @@ class PreviewSettingsDialog(QDialog):
         v.addSpacing(4)
         names = {"library/pv_on": "카드에 미리보기 그림 보이기",
                  "library/pv_dwg": "DWG — 파일 안에 저장된 미리보기 그림",
+                 "library/pv_dwg_hd": "DWG — 고화질 (이 PC 에 AutoCAD 가 있으면 AutoCAD 로 또렷하게 다시 그림)",
                  "library/pv_step": "STEP · IGES — 3D 보기 (돌리기 · 확대), 카드에는 3D 그림",
                  "library/pv_prt": "PRT · SolidWorks — 파일 안에 들어 있는 미리보기 그림",
                  "library/pv_shell": "Windows 탐색기 썸네일도 쓰기 (NX · Creo · DWG TrueView 등이 깔려 있으면)",
@@ -569,11 +590,16 @@ class PreviewSettingsDialog(QDialog):
                  "library/pv_panel": "오른쪽 미리보기 칸 보이기"}
         self.boxes = {}
         for key, _d in cp.OPTS:
-            cb = QCheckBox(T(names[key]))
+            label = names[key]
+            if key == "library/pv_dwg_hd":
+                from . import dwghd
+                if not dwghd.available():
+                    label = "DWG — 고화질 (이 PC 에서 AutoCAD 를 찾지 못함)"
+            cb = QCheckBox(T(label))
             cb.setChecked(cp.opt(settings, key))
             cb.toggled.connect(lambda on, key=key: self._set(key, on))
             if key not in ("library/pv_on", "library/pv_panel"):
-                cb.setStyleSheet("margin-left:18px;")
+                cb.setStyleSheet("margin-left:36px;" if key == "library/pv_dwg_hd" else "margin-left:18px;")
             v.addWidget(cb)
             self.boxes[key] = cb
         self._sync()
@@ -603,6 +629,8 @@ class PreviewSettingsDialog(QDialog):
         on = self.boxes["library/pv_on"].isChecked()
         for key in ("library/pv_dwg", "library/pv_prt", "library/pv_shell", "library/pv_doc"):
             self.boxes[key].setEnabled(on)
+        from . import dwghd
+        self.boxes["library/pv_dwg_hd"].setEnabled(on and self.boxes["library/pv_dwg"].isChecked() and dwghd.available())
 
     def _batch(self):
         paths = self.step_missing()
