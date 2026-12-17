@@ -197,6 +197,11 @@ EN: dict[str, str] = {
         "Auto-rotate on / off  ·  drag with the right button (or wheel button / Shift + left button) to rotate by hand",
     "속도": "Speed", "회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로":
         "Rotation speed 0.1–2.0x (1.0 = default)  ·  double-click to reset to 1.0",
+    "효과 설정": "Effects", "효과 설정 (회전 · 박동 속도)…": "Effects (rotation · pulse speed)…",
+    "자동 회전": "Auto-rotate", "네온 빛 박동 (심장 뛰듯 밝아졌다 어두워짐)": "Neon pulse (brightens and dims like a heartbeat)",
+    "박동 속도 0.2 ~ 2.0배 (1.0 = 2초에 한 번)  ·  두 번 누르면 1.0 으로":
+        "Pulse speed 0.2–2.0x (1.0 = once every 2 s)  ·  double-click to reset to 1.0",
+    "기본값으로": "Defaults",
     "모두 접기": "Collapse all", "계층을 모두 접기": "Collapse the whole tree",
     "‹ 도구": "‹ Tools", "도구 막대 숨기기": "Hide the toolbar", "도구 막대 표시 (회전 · 속도)": "Show the toolbar (rotation · speed)",
     "회전 멈춤": "Stop rotation", "회전": "Rotate", "아래 도구 막대 표시": "Show bottom toolbar", "회전 · 속도 막대 표시": "Show rotation · speed bar",

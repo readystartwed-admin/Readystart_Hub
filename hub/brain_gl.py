@@ -83,7 +83,8 @@ uniform vec2 u_size;     // 판 크기 (논리 px)
 uniform float u_dot;
 uniform float u_dpr;
 uniform float u_R;       // 공 반지름 (깊이감 기준)
-uniform float u_time;    // 초 (네온 숨쉬기)
+uniform float u_time;    // 초 (점마다 반짝임)
+uniform float u_beat;    // 심장 박동 위치 0 ~ 1 (속도 막대로 조절, < 0 이면 박동 끔)
 varying vec4 v_col;
 varying float v_kind;
 varying float v_px;
@@ -103,14 +104,13 @@ void main() {
     v_k = mix(0.8, 1.2, t);
     v_fade = mix(0.65, 1.0, t);
     float ph = fract(sin(dot(a_pos.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
-    // 지도 전체가 함께 천천히 밝아졌다 어두워졌다 (약 4초) + 점마다 살짝 다른 반짝임
-    // (점마다 박자만 다르면 빽빽한 곳에서 서로 상쇄돼 거의 안 보였다)
-    // 심장 박동: 1.2초마다 '쿵(크게) - 쿵(작게)' 하고 빠르게 밝아졌다가 천천히 가라앉는다 (0 ~ 1)
-    float bt = fract(u_time / 1.2);
+    // 지도 전체가 함께 심장 박동처럼 '쿵(크게) - 쿵(작게)' 빠르게 밝아졌다가 천천히 가라앉는다 (0 ~ 1)
+    // + 점마다 살짝 다른 반짝임. (점마다 박자만 다르면 빽빽한 곳에서 서로 상쇄돼 거의 안 보였다)
+    float bt = u_beat;
     float d1 = bt - 0.10;
     float d2 = bt - 0.32;
-    float beat = max(exp(-d1 * d1 / (d1 < 0.0 ? 0.0018 : 0.012)),
-                     0.6 * exp(-d2 * d2 / (d2 < 0.0 ? 0.0018 : 0.02)));
+    float beat = bt < 0.0 ? 0.35 : max(exp(-d1 * d1 / (d1 < 0.0 ? 0.0018 : 0.012)),
+                                       0.6 * exp(-d2 * d2 / (d2 < 0.0 ? 0.0018 : 0.02)));
     v_neon = clamp(beat + 0.06 * sin(u_time * 2.3 + ph), 0.0, 1.0);
     float r = (a_kind < 0.5 ? u_dot * 1.7 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95)) * v_k;
     v_px = (2.0 * r + 2.0) * u_dpr;
@@ -281,6 +281,7 @@ if QOpenGLWidget is not None:
                 pr.setUniformValue1f("u_dpr", dpr)
                 pr.setUniformValue1f("u_R", max(1.0, u["R"]))
                 pr.setUniformValue1f("u_time", u.get("time", 0.0))
+                pr.setUniformValue1f("u_beat", u.get("beat", -1.0))
                 if self.n_lines:
                     pr.setUniformValue1f("u_lines", 1.0)
                     self._attribs(self.lbuf)
