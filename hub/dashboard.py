@@ -1463,9 +1463,6 @@ class LibraryDialog(QDialog):
         self.empty = text("", "sub", wrap=True)
         self.empty.setAlignment(Qt.AlignCenter)
         v.addWidget(self.empty)
-        self.b_pick = pill(T("보일 폴더 고르기"), "primary")
-        self.b_pick.clicked.connect(self.manage_folders)
-        v.addWidget(self.b_pick, 0, Qt.AlignCenter)
         v.addWidget(text(T("두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  "
                            "Delete 키로 고른 항목 빼기 (파일은 지우지 않음)"), "sub"))
         from PySide6.QtGui import QKeySequence, QShortcut
@@ -1628,11 +1625,10 @@ class LibraryDialog(QDialog):
         self.count.setText(T("{n}개", n=f"{len(rows):,}"))
         self.empty.setVisible(not rows)
         no_dirs = not _jget(self.st, LIB_DIRS, []) and not lib_use_brain(self.st)
-        self.b_pick.setVisible(not rows and no_dirs)
         if not rows:
             if no_dirs:
                 self.empty.setText(T("라이브러리에 보일 폴더를 아직 고르지 않았습니다.") + "\n" +
-                                   T("폴더를 고르면 그 안의 도면 · 3D 모델 · 문서만 여기에 모입니다."))
+                                   T("위 '＋ 추가' 로 폴더를 넣으면 그 안의 도면 · 3D 모델 · 문서가 여기에 모입니다."))
             else:
                 self.empty.setText(T("항목이 없습니다. '＋ 추가' 로 파일이나 폴더를 넣거나, 세컨드 브레인에 업무 폴더를 추가하세요.")
                                    if not self.items else T("조건에 맞는 항목이 없습니다."))
