@@ -589,7 +589,10 @@ class MapCanvas(Canvas):
         else:
             self._pulse_update()           # 멈춰 있으면 깜빡이는 부분만 다시 그림 (판은 그대로)
         # 판 그리기가 오래 걸리는 PC 에서는 간격을 늘려 마우스 · 다른 화면이 버벅이지 않게
-        want = int(min(150, max(50, self._layer_ms * 2.5)))
+        if self._gl is not None:      # 그래픽카드: 네온 박동이 끊겨 보이지 않게 초당 약 30장
+            want = int(min(100, max(33, self._layer_ms * 2.0)))
+        else:
+            want = int(min(150, max(50, self._layer_ms * 2.5)))
         if abs(want - self._timer.interval()) >= 10:
             self._timer.setInterval(want)
 

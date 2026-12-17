@@ -105,7 +105,13 @@ void main() {
     float ph = fract(sin(dot(a_pos.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
     // 지도 전체가 함께 천천히 밝아졌다 어두워졌다 (약 4초) + 점마다 살짝 다른 반짝임
     // (점마다 박자만 다르면 빽빽한 곳에서 서로 상쇄돼 거의 안 보였다)
-    v_neon = 1.0 + 0.6 * sin(u_time * 1.55) + 0.08 * sin(u_time * 2.3 + ph);   // 0.32 ~ 1.68
+    // 심장 박동: 1.2초마다 '쿵(크게) - 쿵(작게)' 하고 빠르게 밝아졌다가 천천히 가라앉는다 (0 ~ 1)
+    float bt = fract(u_time / 1.2);
+    float d1 = bt - 0.10;
+    float d2 = bt - 0.32;
+    float beat = max(exp(-d1 * d1 / (d1 < 0.0 ? 0.0018 : 0.012)),
+                     0.6 * exp(-d2 * d2 / (d2 < 0.0 ? 0.0018 : 0.02)));
+    v_neon = clamp(beat + 0.06 * sin(u_time * 2.3 + ph), 0.0, 1.0);
     float r = (a_kind < 0.5 ? u_dot * 1.7 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95)) * v_k;
     v_px = (2.0 * r + 2.0) * u_dpr;
     gl_PointSize = v_px;
@@ -126,32 +132,31 @@ varying float v_fade;
 varying float v_neon;
 void main() {
     if (u_lines > 0.5) {
-        float lb = clamp((v_neon - 0.32) / 1.36, 0.0, 1.0);
-        float la = v_col.a * v_fade * (0.3 + 0.7 * lb);   // 선도 함께 숨쉼
-        gl_FragColor = vec4(v_col.rgb * la * (0.5 + 0.5 * lb), la);
+        float la = v_col.a * v_fade * (0.65 + 0.35 * v_neon);   // 선도 함께 뜀
+        gl_FragColor = vec4(v_col.rgb * la * (0.8 + 0.2 * v_neon), la);
         return;
     }
-    // 숨쉬기 밝기 0(가장 어두움) ~ 1(가장 밝음): 어두울 때는 색 자체도 어둡게 해서 빽빽한 무리도 티 나게
-    float b = clamp((v_neon - 0.32) / 1.36, 0.0, 1.0);
+    // 박동 밝기 0(쉴 때) ~ 1(쿵): 쉴 때도 너무 어둡지 않게, 쿵 할 때 색 · 빛이 함께 밝아짐
+    float b = v_neon;
     vec2 pc = (gl_PointCoord - vec2(0.5)) * v_px;
     float d = length(pc);
     float u = u_dot * u_dpr * v_k;
     float a;
     if (v_kind < 0.5) {                       // 파일: 부드럽게 퍼지는 빛 + 또렷한 점
-        float rg = u * (1.1 + 0.35 * v_neon);     // 빛 번짐도 커졌다 작아졌다
-        float g = (1.0 - smoothstep(rg * 0.5, rg, d)) * (90.0 / 255.0) * v_neon;   // 빛이 밝아졌다 어두워졌다
+        float rg = u * (1.15 + 0.5 * b);     // 빛 번짐도 커졌다 작아졌다
+        float g = (1.0 - smoothstep(rg * 0.5, rg, d)) * (90.0 / 255.0) * (0.6 + 0.9 * b);   // 빛이 밝아졌다 어두워졌다
         g = clamp(g, 0.0, 1.0);
-        float c = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * (235.0 / 255.0) * (0.45 + 0.55 * b);
+        float c = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * (235.0 / 255.0) * (0.75 + 0.25 * b);
         a = c + g * (1.0 - c);
     } else if (v_kind < 1.5) {                // 검색에서 빠진 파일
         a = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * v_col.a;
     } else {                                  // 폴더: 모서리가 살짝 둥근 네모
         vec2 q = max(abs(pc) - vec2(u * 0.95 - 1.2 * u_dpr), 0.0);
-        a = clamp(1.2 * u_dpr - length(q) + 0.5, 0.0, 1.0) * v_col.a * (0.5 + 0.5 * b);
+        a = clamp(1.2 * u_dpr - length(q) + 0.5, 0.0, 1.0) * v_col.a * (0.8 + 0.2 * b);
     }
     a *= v_fade;
     if (a < 0.004) discard;
-    float sh = v_kind < 1.5 && v_kind > 0.5 ? 1.0 : (0.4 + 0.6 * b);
+    float sh = v_kind < 1.5 && v_kind > 0.5 ? 1.0 : (0.75 + 0.25 * b);
     gl_FragColor = vec4(v_col.rgb * a * sh, a);
 }
 """
