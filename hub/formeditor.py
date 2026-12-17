@@ -11,11 +11,11 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QEvent, QSettings, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea,
-                               QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from app import theme
 
@@ -175,6 +175,63 @@ def open_form(win, name: str):
     return ed
 
 
+class _GrowText(QPlainTextEdit):
+    """여러 줄 글 칸: 내용이 늘면 칸도 같이 커져 스크롤 없이 다 보인다 (최소 140px)."""
+    MIN = 140
+
+    def __init__(self):
+        super().__init__(objectName="fe_text")
+        self.setTabChangesFocus(True)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.document().contentsChanged.connect(self._fit)
+        self.setFixedHeight(self.MIN)
+
+    def _fit(self):
+        lines = 0
+        b = self.document().begin()
+        while b.isValid():
+            lay = b.layout()
+            lines += max(1, lay.lineCount() if lay is not None else 1)
+            b = b.next()
+        m = self.contentsMargins()
+        h = int(lines * self.fontMetrics().lineSpacing() + 2 * self.document().documentMargin()
+                + m.top() + m.bottom() + 14)
+        h = max(self.MIN, h)
+        if h != self.height():
+            self.setFixedHeight(h)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if e.oldSize().width() != e.size().width():   # 폭이 바뀌면 줄바꿈이 달라진다
+            self._fit()
+
+
+class _CellBox(QFrame):
+    """일자 · 장소 칸: 옆 업무 내용 칸과 같은 높이의 상자, 글은 가운데."""
+
+    def __init__(self):
+        super().__init__(objectName="fe_box")
+        self.setCursor(Qt.IBeamCursor)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(6, 0, 6, 0)
+        self.edit = QLineEdit(objectName="fe_bare")
+        self.edit.setAlignment(Qt.AlignCenter)
+        self.edit.installEventFilter(self)
+        v.addWidget(self.edit, 0, Qt.AlignVCenter)
+
+    def mousePressEvent(self, e):
+        self.edit.setFocus()
+        super().mousePressEvent(e)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.FocusIn, QEvent.FocusOut):
+            self.setProperty("focus", ev.type() == QEvent.FocusIn)
+            self.style().unpolish(self)
+            self.style().polish(self)
+        return False
+
+
 class _LogTable(QWidget):
     """일자별 기록 (출장 업무 보고서): 한 줄 = 일자 · 여러 줄 업무 내용 · 장소.
     '날짜 추가' 를 누르면 앞 줄 일자 다음 날을 미리 채운다."""
@@ -203,17 +260,12 @@ class _LogTable(QWidget):
         cells = []
         for j, (label, w) in enumerate(self.cols):
             if j == self.mid:
-                ed = QPlainTextEdit(objectName="fe_text")
-                ed.setTabChangesFocus(True)
-                ed.setMinimumHeight(140)
-                ed.setPlaceholderText("1. …\n  -. …")
-            else:
-                ed = QLineEdit(objectName="fe_input")
-                ed.setAlignment(Qt.AlignCenter)
-            if j == self.mid:
+                ed = _GrowText()
                 h.addWidget(ed, w)
             else:
-                h.addWidget(ed, w, Qt.AlignTop)
+                box = _CellBox()
+                ed = box.edit
+                h.addWidget(box, w)
             cells.append(ed)
         if prefill and self.rows:
             nxt = _next_day(self.rows[-1][0].text())
@@ -231,7 +283,7 @@ class _LogTable(QWidget):
         cells = self.rows.pop()
         lay = self.v.takeAt(self.v.count() - 1)
         for w in cells:
-            w.deleteLater()
+            (w.parentWidget() if isinstance(w.parentWidget(), _CellBox) else w).deleteLater()
         if lay is not None and lay.layout() is not None:
             lay.layout().deleteLater()
 
@@ -428,6 +480,9 @@ class FormEditor(QWidget):
         QLineEdit#fe_input, QPlainTextEdit#fe_text {{ background:{k['card']}; color:{k['ink']};
             border:1px solid {k['line2']}; border-radius:6px; padding:5px 8px; font-size:10pt; }}
         QLineEdit#fe_input:focus, QPlainTextEdit#fe_text:focus {{ border:1.5px solid {acc}; }}
+        QFrame#fe_box {{ background:{k['card']}; border:1px solid {k['line2']}; border-radius:6px; }}
+        QFrame#fe_box[focus="true"] {{ border:1.5px solid {acc}; }}
+        QLineEdit#fe_bare {{ background:transparent; color:{k['ink']}; border:none; font-size:10pt; padding:4px 0; }}
         QTableWidget#fe_table {{ background:{k['card']}; color:{k['ink']}; gridline-color:{k['line']};
             border:1px solid {k['line2']}; border-radius:6px; font-size:9.5pt; }}
         QTableWidget#fe_table QHeaderView::section {{ background:{k['card2']}; color:{k['mut']}; border:none;
