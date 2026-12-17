@@ -197,7 +197,11 @@ class HubWindow(QMainWindow):
             self.office_btn.setToolTip(T("READY START 사옥 3D"))
         self.rail.red = self.office_btn
         self.rail.restyle()
-        body.addWidget(self.rail)
+        rail_box = QWidget()                      # 왼쪽 메뉴를 최근 파일처럼 흰 둥근 카드로 (바깥 여백)
+        rb = QVBoxLayout(rail_box)
+        rb.setContentsMargins(10, 0, 0, 12)
+        rb.addWidget(self.rail)
+        body.addWidget(rail_box)
         self.stack = QStackedWidget(objectName="stage")
         self.home = HomePage(self)
         self.apps = AppsPage(self)
@@ -364,7 +368,9 @@ class HubWindow(QMainWindow):
             b.restyle()
         self.rail.restyle()
         self.rail.setStyleSheet(self.rail.styleSheet() +
-                                f"QFrame#rail, QFrame#hubrail {{ background:{k['stage']}; border:none; }}")
+                                f"QFrame#rail {{ background:{k['stage']}; border:none; }}"
+                                f"QFrame#hubrail {{ background:{k['card']}; border:1px solid {k['line']};"
+                                f" border-radius:16px; }}")
         if self.members:
             self.members.apply_theme()
         if self.model.updatable():
