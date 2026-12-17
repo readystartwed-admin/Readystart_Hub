@@ -8,6 +8,17 @@
      Hub 가 로그인한 계정(Supabase)에 저장한다. 인터넷이 끊겼거나 로그인 전이면 표시해 두었다가 다음에 보낸다.
    - Hub 와 이 페이지 사이 통신은 Hub 안의 작은 웹 서버(127.0.0.1)로 하고, 주소에 붙은 일회용 열쇠(?k=)가 맞아야 한다.
    - IndexedDB 를 읽는 페이지 코드는 RSSync.ready 를 기다린 뒤 읽는다 (계정에서 받은 모델이 먼저 들어가게). */
+/* Hub 2.9.14: Hub 에서 다른 메뉴(대시보드 등)로 가 있으면 Hub 가 window.__rsHidden = true 로 알려 준다.
+   그동안은 3D 화면을 초당 60장 대신 4장만 그려서, 보이지도 않는 화면이 그래픽카드를 계속 쓰지 않게 한다
+   (사옥 3D 가 숨겨진 채로 그래픽카드 3D 를 약 70% 써서 대시보드 애니메이션이 버벅였다). */
+(function () {
+  const raf = window.requestAnimationFrame.bind(window);
+  window.__rsHidden = false;
+  window.requestAnimationFrame = function (cb) {
+    if (window.__rsHidden) return setTimeout(function () { cb(performance.now()); }, 250);
+    return raf(cb);
+  };
+})();
 (function () {
   'use strict';
   const KEY = new URLSearchParams(location.search).get('k') || '';

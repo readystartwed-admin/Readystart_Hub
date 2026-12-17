@@ -3460,7 +3460,7 @@ function loop() {
   requestAnimationFrame(loop); window.__f = (window.__f || 0) + 1;
   const raw = clock.getDelta(), dt = Math.min(raw, .05);
   // 느린 기기에서는 화면 배율을 자동으로 낮춰 끊김을 줄인다 (그림자·질감은 그대로)
-  if (__f > 30 && !document.hidden) { QA.slow = raw > .05 ? QA.slow + Math.min(raw, .3) : Math.max(0, QA.slow - raw * .5); if (QA.slow > 3 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); if (POST) POST.size(); QA.slow = 0; } }
+  if (__f > 30 && !document.hidden && !window.__rsHidden) { QA.slow = raw > .05 ? QA.slow + Math.min(raw, .3) : Math.max(0, QA.slow - raw * .5); if (QA.slow > 3 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); if (POST) POST.size(); QA.slow = 0; } }
   if (!paused) { for (let i = 0; i < SPEED; i++) tick(dt); }
   updateClockUI();
   if (DN.k !== DN.to) { DN.k = DN.to > DN.k ? Math.min(DN.to, DN.k + dt * .6) : Math.max(DN.to, DN.k - dt * .6); applyDN(); }
