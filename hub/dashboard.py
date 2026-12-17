@@ -29,7 +29,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QLi
                            QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
-                               QSizePolicy, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget, QTreeWidgetItem,
+                               QGraphicsBlurEffect, QSizePolicy, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 from app import theme
@@ -222,6 +222,7 @@ class Section(Card):
         """구역 안에서만 스크롤되는 목록 칸. 대시보드는 한 화면에 들어가고, 줄이 많으면 이 칸만 내려 본다."""
         self._has_list = True
         sc = ListScroll()
+        self._list_scroll = sc
         sc.setMinimumHeight(min_rows * row_h)
         inner = QWidget(objectName="listinner")
         inner.setAttribute(Qt.WA_StyledBackground, False)
@@ -1891,12 +1892,12 @@ class MailSection(Section):
         menu = QMenu(mm)
         menu.addAction(T("웹메일 열기"), lambda: QDesktopServices.openUrl(QUrl(b.webmail)))
         menu.addAction(T("메일 쓰기"), lambda: QDesktopServices.openUrl(QUrl("mailto:")))
-        if b.is_gmail:
+        if b.is_gmail:                          # Gmail: 기본(Primary) 탭만 / 받은편지함 전체 (기본은 전체)
             menu.addSeparator()
-            tabs_on = self.page.settings.value("mail/tabs", "1") != "0"
-            a = menu.addAction(T("Primary · 전체 탭 보기"), lambda: self._set_tabs(not tabs_on))
-            a.setCheckable(True)
-            a.setChecked(tabs_on)
+            for label, on in ((T("Primary 메일만 보기"), True), (T("받은편지함 전체 보기"), False)):
+                a = menu.addAction(label, lambda on=on: b.set_primary_only(on) if b.primary_only != on else None)
+                a.setCheckable(True)
+                a.setChecked(b.primary_only == on)
         menu.addSeparator()
         menu.addAction(T("다른 계정으로 바꾸기"), self.connect_dialog)
         menu.addAction(T("연결 해제"), b.disconnect)
@@ -1910,34 +1911,21 @@ class MailSection(Section):
         addr.setMinimumWidth(30)
         head.addWidget(addr, 1)
         hidden = self.page.settings.value("mail/hidden", "0") == "1"
-        eye = QToolButton()
-        eye.setIcon(icons.icon("eye", ACCENT if hidden else k["sub"], 14))
-        eye.setFixedSize(30, 22)
-        eye.setCursor(Qt.PointingHandCursor)
-        eye.setToolTip(T("메일 목록 다시 보기") if hidden else T("메일 목록 숨기기 (옆 사람이 볼 때 등)"))
-        eye.setStyleSheet(f"QToolButton {{ border:1px solid {ACCENT if hidden else k['line']}; border-radius:9px;"
-                          f" padding:0; color:{ACCENT if hidden else k['sub']}; background:transparent;"
-                          f" font-size:8pt; }} QToolButton:hover {{ border-color:{ACCENT}; }}")
-        eye.clicked.connect(lambda: self._set_hidden(not hidden))
-        head.addWidget(eye)
-        if b.is_gmail and self.page.settings.value("mail/tabs", "1") != "0":
-            for label, on in (("Primary", True), (T("전체"), False)):
-                c = QToolButton()
-                c.setText(label)
-                c.setCheckable(True)
-                c.setChecked(b.primary_only == on)
-                c.setCursor(Qt.PointingHandCursor)
-                c.setToolTip(T("Gmail 의 기본(Primary) 탭 메일만") if on else T("받은편지함 전체"))
-                c.setStyleSheet(f"QToolButton {{ border:1px solid {k['line']}; border-radius:9px; padding:2px 9px;"
-                                f" color:{k['sub']}; background:transparent; font-size:8pt; }}"
-                                f"QToolButton:checked {{ border-color:{ACCENT}; color:{ACCENT}; font-weight:bold; }}")
-                c.clicked.connect(lambda _=False, on=on: b.set_primary_only(on) if b.primary_only != on else None)
-                head.addWidget(c)
+        # 보이기 / 숨기기: 숨기면 목록을 모자이크(흐림)로 가려 내용을 읽을 수 없게 한다
+        for label, hide in ((T("보이기"), False), (T("숨기기"), True)):
+            c = QToolButton()
+            c.setText(label)
+            c.setCheckable(True)
+            c.setChecked(hidden == hide)
+            c.setCursor(Qt.PointingHandCursor)
+            c.setToolTip(T("메일 목록 숨기기 (옆 사람이 볼 때 등)") if hide else T("메일 목록 다시 보기"))
+            c.setStyleSheet(f"QToolButton {{ border:1px solid {k['line']}; border-radius:9px; padding:2px 10px;"
+                            f" color:{k['sub']}; background:transparent; font-size:8pt; }}"
+                            f"QToolButton:hover {{ border-color:{ACCENT}; }}"
+                            f"QToolButton:checked {{ border-color:{ACCENT}; color:{ACCENT}; font-weight:bold; }}")
+            c.clicked.connect(lambda _=False, hide=hide: self._set_hidden(hide))
+            head.addWidget(c)
         self.body.addLayout(head)
-        if hidden:                              # 내용 숨김: 목록 대신 안내 한 줄 (안 읽은 수는 위에 그대로)
-            self._hide_preview()
-            self.body.addWidget(text(T("메일 내용을 숨겼습니다. 눈 단추를 누르면 다시 보입니다."), "sub", wrap=True))
-            return
         if b.error:
             self.body.addWidget(text(b.error, "small", wrap=True))
         elif b.busy and not b.mails:
@@ -1945,6 +1933,14 @@ class MailSection(Section):
         elif not b.mails:
             self.body.addWidget(text(T("받은편지함이 비어 있습니다."), "sub"))
         lst = self.list_area(1, 50) if b.mails else None
+        if lst is not None and hidden:          # 모자이크: 목록을 흐리게 그리고, 누르기 · 미리보기는 막는다
+            sc = self._list_scroll
+            blur = QGraphicsBlurEffect(sc)
+            blur.setBlurRadius(14)
+            blur.setBlurHints(QGraphicsBlurEffect.QualityHint)
+            sc.setGraphicsEffect(blur)
+            sc.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            sc.setToolTip(T("메일 내용을 숨겼습니다. '보이기' 를 누르면 다시 보입니다."))
         for m in b.mails[:20]:
             row = HoverRow(m, 50)
             v = QVBoxLayout(row)
@@ -2002,6 +1998,8 @@ class MailSection(Section):
 
     def _set_hidden(self, on):
         self.page.settings.setValue("mail/hidden", "1" if on else "0")
+        if not on and self.box.is_gmail and self.box.primary_only:
+            self.box.set_primary_only(False)    # 보이기 = 받은편지함 전체 (Primary 만은 ⋯ 메뉴에서)
         self.refresh()
 
     def _set_tabs(self, on):

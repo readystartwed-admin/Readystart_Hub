@@ -139,6 +139,8 @@ EN: dict[str, str] = {
     "수정  {ago}     ·     {size}": "Modified  {ago}     ·     {size}",
     "분류 {n}": "Categories {n}", "들어 있는 항목 {n}": "Contents {n}", "같은 폴더": "Same folder",
     "지도에 없는 항목 {n}": "{n} not on the map",
+    "보이기": "Show", "Primary 메일만 보기": "Primary only", "받은편지함 전체 보기": "Whole inbox",
+    "메일 내용을 숨겼습니다. '보이기' 를 누르면 다시 보입니다.": "Mail is hidden. Press 'Show' to see it again.",
     "이 PC 에서 도는 Claude 예약(Code › 예약됨 › '이 컴퓨터에서만')이 여기에 나옵니다.": "Claude tasks that run on this PC (Code › Scheduled › 'Only on this computer') appear here.",
     "'내 라이브러리 › 예약됨' 의 클라우드 예약은 Claude 서버에만 있어 여기에는 나오지 않습니다. 아래 단추로 Claude 를 열어 확인하세요.": "Cloud tasks under 'My library › Scheduled' live only on Claude's servers, so they don't show here. Open Claude with the button below to see them.",
     "클라우드 예약은 PC 가 꺼져 있어도 Claude 서버에서 실행됩니다. 이 PC 의 파일을 쓰는 작업만 '이 컴퓨터에서만' 으로 만들면 여기에 나옵니다.": "Cloud tasks run on Claude's servers even when this PC is off. Only tasks created with 'Only on this computer' appear here.",
