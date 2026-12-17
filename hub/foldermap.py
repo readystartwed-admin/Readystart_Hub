@@ -406,6 +406,7 @@ class MapCanvas(Canvas):
         self._c3 = []             # 분류별 3D 상자 가운데 (무리 빛 위치)
         self._names = None        # (열쇠, 자리 잡은 이름표)
         self._backdrop = None     # (열쇠, 1/4 크기 배경 그림)
+        self._dir_nodes = None    # (데이터, 폴더 노드 목록) 이름표용
         self._gl = brain_gl.GLView(self) if brain_gl.available() else None
 
     def set_data(self, d: fs.FolderData):
@@ -823,7 +824,6 @@ class MapCanvas(Canvas):
             p.drawStaticText(QPointF(x, y), st)
 
     def _place_names(self, s: float, order) -> list:
-        self._ensure_proj()
         d = self.data
         W, H = self.width(), self.height()
         mx, my = self.mid(), H / 2
@@ -831,7 +831,26 @@ class MapCanvas(Canvas):
         show_files = s >= 3.2
         hidden = self.hidden
         cand = []
-        for n in d.nodes:
+        if show_files:
+            self._ensure_proj()
+            pool = d.nodes
+        else:                              # 폴더 이름만: 폴더 위치만 계산 (파일이 수만 개여도 빠르게)
+            if self._dir_nodes is None or self._dir_nodes[0] is not d:
+                self._dir_nodes = (d, [n for n in d.nodes if n.kind == "dir"])
+            pool = self._dir_nodes[1]
+            if not self._full_proj:
+                cy_, sy_ = math.cos(self.yaw), math.sin(self.yaw)
+                cx_, sx_ = math.cos(self.pitch), math.sin(self.pitch)
+                D = self._radius * 4.0
+                for n in pool:
+                    x1 = n.bx * cy_ + n.bz * sy_
+                    z1 = -n.bx * sy_ + n.bz * cy_
+                    y2 = n.by * cx_ - z1 * sx_
+                    z2 = n.by * sx_ + z1 * cx_
+                    f = D / (D - z2)
+                    n.x, n.y = x1 * f, y2 * f
+                    n.depth = z2
+        for n in pool:
             k = n.kind
             if k == "file":
                 if not show_files:
