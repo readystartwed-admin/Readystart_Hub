@@ -395,7 +395,7 @@ class TodoSection(Section):
                  for e in gc.events if today < e.day <= horizon]
         if not items and not g_today and not g_due:
             self.body.addWidget(text(T("마감 기한을 고르고 할 일을 적어 주세요. 기한을 고르지 않으면 오늘 할 일이 되고, "
-                                       "고르면 아래 '마감 기한' 에 D-day 와 함께 모입니다."), "sub", wrap=True))
+                                       "고르면 아래 '마감 기한' 에 D-day 와 함께 보입니다."), "sub", wrap=True))
             return
         lst = self.list_area(2, 30)
         key = lambda t: (t.get("done", False), -t.get("ts", 0))
@@ -1628,7 +1628,7 @@ class LibraryDialog(QDialog):
         if not rows:
             if no_dirs:
                 self.empty.setText(T("라이브러리에 보일 폴더를 아직 고르지 않았습니다.") + "\n" +
-                                   T("위 '＋ 추가' 로 폴더를 넣으면 그 안의 도면 · 3D 모델 · 문서가 여기에 모입니다."))
+                                   T("위 '＋ 추가' 로 폴더를 넣으면 그 안의 도면 · 3D 모델 · 문서가 여기에 보입니다."))
             else:
                 self.empty.setText(T("항목이 없습니다. '＋ 추가' 로 파일이나 폴더를 넣거나, 세컨드 브레인에 업무 폴더를 추가하세요.")
                                    if not self.items else T("조건에 맞는 항목이 없습니다."))
