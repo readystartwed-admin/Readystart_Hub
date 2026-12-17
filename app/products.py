@@ -105,7 +105,15 @@ AUTOEXPLODE = Product(
              "분해도 자동 배치", "분해 · 조립 애니메이션", "분해 방향 · 기준 부품 직접 지정", "분해도 PNG · 애니메이션 영상 저장"],
 )
 
-APPS = [NEXUS, VECTORFLOW, TESTDESK, VECTORMESH, AUTOEXPLODE]   # Hub 의 '앱' 목록 (Hub 자신은 제외)
+APPS = [NEXUS, VECTORFLOW, TESTDESK, VECTORMESH, AUTOEXPLODE]
+
+# Hub 안의 '레디스타트' 탭 (3D 사옥). 앱 목록에는 없고, 회원 관리의 사용 권한 칸으로만 쓴다:
+# 관리자가 승인한 회원만 왼쪽 메뉴에 '레디스타트' 가 보인다 (사용자 요청 2026-12-17).
+OFFICE = Product(
+    id="office", name="레디스타트", code="RS", tile_bg="#1a1a1a", tile_fg="#ff5a5a",
+    summary="READY START 사옥 3D", desc="READY START 사옥 3D", tag="", asset="", appid="", exe="",
+    category="Hub")
+GRANT_APPS = APPS + [OFFICE]      # 회원 관리 표의 앱별 사용 권한 칸   # Hub 의 '앱' 목록 (Hub 자신은 제외)
 
 
 def by_id(pid: str) -> Product | None:
