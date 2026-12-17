@@ -1689,8 +1689,8 @@ class LibraryDialog(QDialog):
     # 추가 --------------------------------------------------------------------
     def _fill_add_menu(self, m):
         m.clear()
-        m.addAction(T("파일 추가…"), self.add_files)
-        m.addAction(T("폴더 추가… (안의 도면 · 문서를 모두)"), self.add_folder)
+        m.addAction(T("파일 추가"), self.add_files)
+        m.addAction(T("폴더 추가"), self.add_folder)
         dirs = _jget(self.st, LIB_DIRS, [])
         extra = _jget(self.st, LIB_EXTRA, [])
         hidden = _jget(self.st, LIB_HIDDEN, [])

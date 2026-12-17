@@ -115,7 +115,7 @@ EN: dict[str, str] = {
         "Nothing here yet. Use '＋ Add' to add files or folders, or add work folders to Second Brain.",
     "조건에 맞는 항목이 없습니다.": "Nothing matches.", "상태 정리 ({n}개)": "Set status ({n})",
     "라이브러리에서 빼기 ({n}개, 파일은 그대로)": "Remove {n} from library (files stay)",
-    "파일 추가…": "Add files…", "폴더 추가… (안의 도면 · 문서를 모두)": "Add folder… (all drawings and documents in it)",
+    "파일 추가": "Add files", "폴더 추가": "Add folder",
     "추가한 위치 관리 ({n})": "Manage added locations ({n})", "빼기: {p}": "Remove: {p}",
     "직접 추가한 파일 {n}개 모두 빼기": "Remove all {n} added files", "뺀 항목 {n}개 다시 넣기": "Restore {n} removed items",
     "라이브러리에 파일 추가": "Add files to library", "라이브러리에 폴더 추가": "Add a folder to library",
