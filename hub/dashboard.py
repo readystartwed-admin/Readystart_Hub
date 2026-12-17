@@ -1684,17 +1684,18 @@ class LibraryDialog(QDialog):
         self.empty.raise_()
 
     # 미리보기 칸 · 폴더 · 설정 ---------------------------------------------------------------
-    COLS = 4                                   # 처음 열 때 한 줄에 보일 카드 수
-    PANEL_W = 420
+    COLS = 4                                   # 처음 열 때 한 줄에 보일 카드 수 (미리보기 칸이 꺼져 있을 때)
+    COLS_PANEL = 3                             # 미리보기 칸이 켜져 있을 때: 카드 3개 + 넓은 미리보기 칸
+    PANEL_W = 620
 
-    def _grid_w(self) -> int:
-        """카드 COLS 개가 한 줄에 들어가는 격자 폭 (스크롤바 · 테두리 포함)."""
+    def _grid_w(self, cols: int | None = None) -> int:
+        """카드 cols 개가 한 줄에 들어가는 격자 폭 (스크롤바 · 테두리 포함)."""
         sb = self.grid.style().pixelMetric(QStyle.PM_ScrollBarExtent)
-        return self.COLS * (CardDelegate.W + 14) + sb + 2 * self.grid.frameWidth() + 8
+        return (cols or self.COLS) * (CardDelegate.W + 14) + sb + 2 * self.grid.frameWidth() + 8
 
     def _fit_cols(self, panel_on: bool):
-        """창을 처음 열 때 카드가 한 줄에 4개 보이는 크기로 (미리보기 칸이 켜져 있으면 그만큼 더 넓게)."""
-        gw = self._grid_w()
+        """창을 처음 열 때: 미리보기 칸이 켜져 있으면 카드 3개 + 넓은 미리보기 칸, 꺼져 있으면 카드 4개가 한 줄에 보이는 크기."""
+        gw = self._grid_w(self.COLS_PANEL if panel_on else self.COLS)
         m = self.layout().contentsMargins()
         w = gw + m.left() + m.right() + ((self.split.handleWidth() + self.PANEL_W) if panel_on else 0)
         scr = (self.win.screen() if self.win is not None else None) or QGuiApplication.primaryScreen()
@@ -1711,7 +1712,7 @@ class LibraryDialog(QDialog):
         self.st.setValue("library/pv_panel", on)
         self.set_panel(on)
         if not (self.isMaximized() or self.isFullScreen()):
-            self._fit_cols(on)                   # 미리보기 칸을 켜고 꺼도 카드는 한 줄에 4개
+            self._fit_cols(on)                   # 칸을 켜면 카드 3개 + 미리보기, 끄면 카드 4개
         if on:
             self._sel_changed()
 
