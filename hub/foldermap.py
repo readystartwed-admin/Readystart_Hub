@@ -431,7 +431,8 @@ class MapCanvas(Canvas):
     """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (오른쪽 버튼 · 휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
     SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
     SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
-    SPIN_ZOOM = 2.5                     # 이보다 크게 확대하면 자동 회전을 잠시 멈춤
+    FILE_NAMES_ZOOM = 3.2               # 이만큼 확대하면 파일 이름까지 보임
+    SPIN_ZOOM = FILE_NAMES_ZOOM         # 파일 이름이 보일 만큼 확대하면 자동 회전을 잠시 멈춤 (사용자 2026-12-17)
     BEAT_MIN, BEAT_MAX, BEAT_SEC = 0.2, 2.0, 2.0   # 박동 속도 범위, 1.0 배일 때 한 번 뛰는 데 걸리는 초
 
     def __init__(self, parent=None):
@@ -937,7 +938,7 @@ class MapCanvas(Canvas):
         W, H = self.width(), self.height()
         mx, my = self.mid(), H / 2
         cx, cy = self.cx, self.cy
-        show_files = s >= 3.2 and not limit      # 움직이는 중에는 폴더 이름만 (파일 수만 개 위치 계산을 건너뜀)
+        show_files = s >= self.FILE_NAMES_ZOOM and not limit      # 움직이는 중에는 폴더 이름만 (파일 수만 개 위치 계산을 건너뜀)
         hidden = self.hidden
         cand = []
         if show_files:
