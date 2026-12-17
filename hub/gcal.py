@@ -575,10 +575,18 @@ class GCal(QObject):
         self.st.setValue(KEY + "hidden", json.dumps(sorted(h)))
         self.updated.emit()
 
+    def set_hidden_many(self, hide: dict):
+        """{캘린더 id: 숨길지} 를 한 번에 (메뉴에서 여러 개를 끄고 켠 뒤)."""
+        h = self.hidden()
+        for cid, off in hide.items():
+            (h.add if off else h.discard)(cid)
+        self.st.setValue(KEY + "hidden", json.dumps(sorted(h)))
+        self.updated.emit()
+
     def shown(self) -> list[Event]:
         h = self.hidden()
         evs = [e for e in self.events if not (e.cid and e.cid in h)]
-        loc = self.local_events()
+        loc = [] if LOCAL in h else self.local_events()
         if loc:
             evs = sorted(evs + loc, key=lambda x: (x.start, x.title))
         return evs
