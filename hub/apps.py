@@ -103,7 +103,7 @@ class AppsPage(QWidget):
             if inst:
                 self._grid(v, [self._card(p, installed_view=True) for p in inst])
             else:
-                e = Card("card", 14, True)
+                e = Card("section", 14, True)
                 el = QHBoxLayout(e)
                 el.setContentsMargins(20, 18, 20, 18)
                 el.addWidget(icon_label("desktop", 26, k["sub"]))
@@ -218,7 +218,7 @@ class DetailPage(QWidget):
         row = QHBoxLayout()
         row.setSpacing(28)
         # 왼쪽 정보 카드 ----------------------------------------------------
-        card = Card("card", 12, True)
+        card = Card("section", 12, True)
         card.setFixedWidth(330)
         cl = QVBoxLayout(card)
         cl.setContentsMargins(24, 24, 24, 20)
@@ -317,7 +317,7 @@ class DetailPage(QWidget):
         if info:
             right.addSpacing(8)
             right.addWidget(text(T("주요 용도"), "h2"))
-            uc = Card("card", 12, True)
+            uc = Card("section", 12, True)
             ul = QHBoxLayout(uc)
             ul.setContentsMargins(0, 0, 0, 0)
             ul.setSpacing(0)
@@ -356,7 +356,7 @@ class DetailPage(QWidget):
         g = QHBoxLayout()
         g.setSpacing(16)
         for q in [HUB] + [x for x in APPS if x.id != p.id]:
-            c = Card("card", 12, True)
+            c = Card("section", 12, True)
             c.setFixedHeight(170)
             cv = QVBoxLayout(c)
             cv.setContentsMargins(18, 16, 18, 14)

@@ -50,7 +50,7 @@ class QuickBar(Card):
     """설치된 앱 아이콘 줄 (누르면 실행) + ⋯ + 업데이트 관리."""
 
     def __init__(self, win):
-        super().__init__("card", 16, False)
+        super().__init__("section", 16, True)
         self.win = win
         self.setFixedHeight(76)
         h = QHBoxLayout(self)
@@ -214,7 +214,7 @@ class HomePage(QWidget):
         br.addWidget(b2)
         br.addStretch(1)
         hl.addLayout(br)
-        wrap = Card("soft", 14, False)
+        wrap = Card("section", 14, True)
         wl = QVBoxLayout(wrap)
         wl.setContentsMargins(16, 14, 16, 16)
         wl.setSpacing(10)
@@ -222,7 +222,7 @@ class HomePage(QWidget):
         wl.addWidget(hero)
         cv.addWidget(wrap)
 
-        quick = Card("soft", 14, False)
+        quick = Card("section", 14, True)
         ql = QVBoxLayout(quick)
         ql.setContentsMargins(16, 14, 16, 16)
         ql.setSpacing(10)
@@ -247,7 +247,7 @@ class HomePage(QWidget):
             b.setIcon(icons.icon(ic, k["ink"], 18))
             b.setIconSize(QSize(18, 18))
             b.setCursor(Qt.PointingHandCursor)
-            b.setStyleSheet(f"QPushButton{{background:{k['card']};border:none;border-radius:8px;padding:11px 14px;"
+            b.setStyleSheet(f"QPushButton{{background:{k['card2']};border:none;border-radius:8px;padding:11px 14px;"
                             f"text-align:left;font-weight:normal;color:{k['ink']};}}"
                             f"QPushButton:hover{{background:{k['hover']};}}")
             b.clicked.connect(fn)
@@ -297,7 +297,7 @@ class HomePage(QWidget):
 
     def _suggested(self, cv):
         k = pal()
-        box = Card("soft", 14, False)
+        box = Card("section", 14, True)
         bl = QVBoxLayout(box)
         bl.setContentsMargins(16, 14, 16, 16)
         bl.setSpacing(10)
@@ -305,7 +305,7 @@ class HomePage(QWidget):
         g = QGridLayout()
         g.setSpacing(12)
         for i, (p, title, desc, btn, fn) in enumerate(self._suggestions()):
-            c = Card("card", 10, False)
+            c = Card("soft", 10, False)
             c.setMinimumHeight(150)
             v = QVBoxLayout(c)
             v.setContentsMargins(16, 14, 14, 12)
@@ -375,7 +375,7 @@ class HomePage(QWidget):
         right = QVBoxLayout()
         right.setSpacing(14)
         # 새로운 기능
-        news = Card("soft", 14, False)
+        news = Card("section", 14, True)
         nl = QVBoxLayout(news)
         nl.setContentsMargins(16, 14, 16, 16)
         nl.setSpacing(10)
@@ -392,7 +392,7 @@ class HomePage(QWidget):
         if not notes:
             notes = [T(c) for c in p.credits[:3]]
         for n in notes:
-            c = Card("card", 10, False)
+            c = Card("soft", 10, False)
             c.setMinimumHeight(86)
             v = QVBoxLayout(c)
             v.setContentsMargins(12, 12, 12, 10)
@@ -465,7 +465,7 @@ class RecentPanel(Card):
     """오른쪽 '최근 파일' 카드: 분류 선택 · 목록/격자 보기 · 폴더 열기."""
 
     def __init__(self, win):
-        super().__init__("card", 16, False)
+        super().__init__("section", 16, True)
         self.win = win
         self.filter = "모두"
         self.as_list = False
