@@ -200,6 +200,14 @@ class Canvas(QWidget):
         self._anim = QVariantAnimation(self, duration=420, easingCurve=QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._anim_step)
         self._from = self._to = (0.0, 0.0, 1.0)
+        # 가운데 지키기: 대시보드가 창보다 커서 판 일부가 가려지거나, 끌다가 가운데(길잡이)가 화면 밖으로
+        # 나가면 보이는 곳 가운데로 다시 데려온다.
+        self._user_moved = False   # 사용자가 끌기 · 휠로 직접 옮겼는지 (아니면 보이는 칸이 바뀔 때 다시 맞춤)
+        self._last_view = QRectF()
+        self._roam = False         # 노드를 골라 그쪽으로 이동함 → 길잡이가 밖에 있어도 둔다
+        self._fit_scale = 1.0      # 전체 맞춤 배율 (이보다 많이 확대했으면 길잡이가 밖에 있어도 둔다)
+        self._keep = QTimer(self, interval=500, timeout=self._keep_in_view)
+        self._keep.start()
 
     # 좌표 -----------------------------------------------------------------
     def to_screen(self, x, y) -> QPointF:
@@ -214,16 +222,59 @@ class Canvas(QWidget):
     def bounds(self) -> QRectF:
         return QRectF(-100, -100, 200, 200)
 
+    def view_rect(self) -> QRectF:
+        """판에서 실제로 보이는 부분 (스크롤로 잘린 곳 · 오른쪽 미리보기 자리는 뺀다)."""
+        r = QRectF(self.visibleRegion().boundingRect())
+        if r.width() < 10 or r.height() < 10:
+            r = QRectF(self.rect())
+        r.setRight(min(r.right(), self.width() - self.inset))
+        if r.width() < 10:
+            r.setWidth(10)
+        return r
+
+    def anchor(self) -> tuple[float, float]:
+        """화면에서 꼭 보여야 하는 가운데 점 (세계 좌표)."""
+        b = self.bounds()
+        return b.center().x(), b.center().y()
+
     def fit(self, animate=True):
         b = self.bounds()
         if b.isEmpty() or self.width() < 10:
             return
-        s = min((self.width() - self.inset - 60) / b.width(), (self.height() - 60) / b.height())
+        v = self.view_rect()
+        s = min((v.width() - 60) / b.width(), (v.height() - 60) / b.height())
         s = max(0.05, min(s, 2.5))
+        self._user_moved = self._roam = False
+        self._fit_scale = s
         self.fly(b.center().x(), b.center().y(), s, animate)
 
+    def _keep_in_view(self):
+        if not self.data or not self.isVisible() or self._drag is not None \
+                or self._anim.state() == QVariantAnimation.Running:
+            return
+        v = self.view_rect()
+        changed = (abs(v.width() - self._last_view.width()) > 2 or abs(v.height() - self._last_view.height()) > 2
+                   or abs(v.top() - self._last_view.top()) > 2 or abs(v.left() - self._last_view.left()) > 2)
+        self._last_view = v
+        if changed and not self._user_moved:
+            self.fit()                                  # 창 크기 · 스크롤이 바뀜 → 보이는 칸에 다시 맞춤
+            return
+        ax, ay = self.anchor()
+        if not self._roam and self.scale <= self._fit_scale * 1.6:
+            lost = not v.adjusted(24, 24, -24, -24).contains(self.to_screen(ax, ay))
+        else:                                           # 크게 확대해 둘러보는 중: 지도가 통째로 사라졌을 때만
+            b = self.bounds()
+            sb = QRectF(self.to_screen(b.left(), b.top()), self.to_screen(b.right(), b.bottom()))
+            lost = not sb.intersects(v)
+        if lost:
+            self.fly(ax, ay)                            # 가운데(길잡이)를 크기는 그대로 두고 보이는 칸 가운데로
+
     def fly(self, x, y, s=None, animate=True):
+        """세계 좌표 (x, y) 를 보이는 칸 가운데에 오게 옮긴다."""
         s = self.scale if s is None else s
+        vc = self.view_rect().center()
+        x -= (vc.x() - self.mid()) / s
+        y -= (vc.y() - self.height() / 2) / s
         if not animate:
             self.cx, self.cy, self.scale = x, y, s
             self.update()
@@ -245,7 +296,7 @@ class Canvas(QWidget):
         self.view_changed.emit()
 
     def zoom(self, f, at: QPointF | None = None):
-        at = at or QPointF(self.mid(), self.height() / 2)
+        at = at or self.view_rect().center()
         wx, wy = self.to_world(at)
         self.scale = max(0.05, min(self.scale * f, 12.0))
         self.cx = wx - (at.x() - self.mid()) / self.scale
@@ -259,6 +310,7 @@ class Canvas(QWidget):
 
     def wheelEvent(self, e):
         self._anim.stop()
+        self._user_moved = True
         self.zoom(1.0015 ** e.angleDelta().y(), e.position())
 
     def mousePressEvent(self, e):
@@ -274,6 +326,7 @@ class Canvas(QWidget):
             if abs(d.x()) + abs(d.y()) > 3:
                 self._moved = True
             if self._moved:
+                self._user_moved = True
                 self.cx = cx - d.x() / self.scale
                 self.cy = cy - d.y() / self.scale
                 self.setCursor(Qt.ClosedHandCursor)
@@ -448,6 +501,10 @@ class MapCanvas(Canvas):
     def bounds(self) -> QRectF:
         r = self._radius * 0.95 + 20
         return QRectF(-r, -r, 2 * r, 2 * r)
+
+    def anchor(self):
+        r = self.data.root if self.data else None
+        return (r.x, r.y) if r is not None else (0.0, 0.0)
 
     def _tick(self):
         now = time.perf_counter()
@@ -933,6 +990,7 @@ class MapCanvas(Canvas):
         return self._centers[ci]
 
     def focus_node(self, nid: int):
+        self._roam = self._user_moved = True
         n = self.data.nodes[nid]
         s = self.scale
         if n.kind == "file":
@@ -942,7 +1000,8 @@ class MapCanvas(Canvas):
         elif n.kind == "cat":
             c = self.data.cats[n.cat]
             x, y = self._cluster_center(n.cat)
-            s = min((self.width() - self.inset - 80) / (2 * c.radius * 1.2), (self.height() - 80) / (2 * c.radius * 1.2), 3.0)
+            v = self.view_rect()
+            s = min((v.width() - 80) / (2 * c.radius * 1.2), (v.height() - 80) / (2 * c.radius * 1.2), 3.0)
             self.fly(x, y, max(s, 0.3))
             return
         else:
@@ -968,6 +1027,9 @@ class TreeCanvas(Canvas):
         self.relayout()
         QTimer.singleShot(0, self, lambda: self.fit(animate=False))   # 화면이 지워지면(언어 바꾸기 등) 부르지 않음
 
+    def anchor(self):
+        return self.pos.get(0, (0.0, 0.0))
+
     def relayout(self):
         self.pos = fs.layout_tree(self.data, self.expanded, self.W, self.H) if self.data else {}
         self.update()
@@ -983,9 +1045,12 @@ class TreeCanvas(Canvas):
         b = self.bounds()
         if self.width() < 10:
             return
-        s = max(min((self.width() - self.inset - 40) / b.width(), (self.height() - 40) / b.height(), 1.2), 0.7)
+        v = self.view_rect()
+        s = max(min((v.width() - 40) / b.width(), (v.height() - 40) / b.height(), 1.2), 0.7)
         # 화면보다 넓으면 맨 위 길잡이가 보이게 위쪽에 맞춘다 (나머지는 끌어서 이동)
-        cy = b.top() + (self.height() / 2 - 30) / s         # 길잡이(맨 위)가 화면 위쪽에 오게
+        cy = b.top() + (v.height() / 2 - 30) / s            # 길잡이(맨 위)가 보이는 칸 위쪽에 오게
+        self._user_moved = self._roam = False
+        self._fit_scale = s
         self.fly(b.center().x(), cy, s, animate)
 
     def _rect(self, nid) -> QRectF:
@@ -1037,6 +1102,7 @@ class TreeCanvas(Canvas):
             i = self.data.nodes[i].parent
         self.relayout()
         x, y = self.pos.get(nid, (0, 0))
+        self._roam = self._user_moved = True
         self.fly(x, y, max(self.scale, 0.8))
 
     def paintEvent(self, e):
