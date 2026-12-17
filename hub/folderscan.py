@@ -14,9 +14,9 @@ import time
 from dataclasses import dataclass, field
 from .dashlang import T
 
-MAX_FILES = 5000          # 이보다 많으면 나머지는 세기만 하고 그리지 않는다
+MAX_FILES = 100_000       # 이보다 많으면 나머지는 세기만 하고 그리지 않는다 (지도는 그래픽카드로 그려서 수만 개도 괜찮음)
 MAX_DEPTH = 9            # 더 깊은 폴더는 미리보기에서 디스크를 바로 읽어 보여 준다
-MAX_PER_DIR = 400
+MAX_PER_DIR = 5000
 BODY_EXTS = {".md", ".txt", ".csv", ".json", ".log"}
 BODY_MAX = 200_000        # 본문 검색용으로 읽는 파일 크기 한도 (바이트)
 BODY_FILES = 1500

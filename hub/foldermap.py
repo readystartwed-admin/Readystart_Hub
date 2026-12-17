@@ -29,6 +29,7 @@ from app.ui import icons
 from . import folderscan as fs
 from . import docpreview
 from .dashlang import T
+from . import brain_gl  # noqa: E402 (세컨드 브레인 그래픽카드 그리기)
 from PySide6.QtGui import QImage as _QImage, QStaticText  # noqa: E402 (세컨드 브레인 그리기 최적화)
 
 ROOTS_KEY = "dashboard/folder_roots"
@@ -398,6 +399,14 @@ class MapCanvas(Canvas):
         self._last_tick = 0.0
         self._sprites = {}        # 점 모양 그림 캐시
         self._lbl = {}            # 이름표 글자 캐시: (id, 크기) -> (QStaticText, 너비, 높이)
+        # 파일이 수만 개일 때: 점 · 선은 그래픽카드(brain_gl.GLView)가 그리고, 파이썬은 필요할 때만 위치를 계산
+        self._full_proj = True    # 모든 노드의 n.x, n.y 가 지금 회전에 맞는지 (아니면 길잡이 · 분류만)
+        self._data_ver = 0        # 점 · 선 모양이 바뀔 때(데이터 · 검색 · 숨김) 올림
+        self._gbuf_ver = -1       # 그래픽카드에 올려 둔 판본
+        self._c3 = []             # 분류별 3D 상자 가운데 (무리 빛 위치)
+        self._names = None        # (열쇠, 자리 잡은 이름표)
+        self._backdrop = None     # (열쇠, 1/4 크기 배경 그림)
+        self._gl = brain_gl.GLView(self) if brain_gl.available() else None
 
     def set_data(self, d: fs.FolderData):
         self.data = d
@@ -405,6 +414,13 @@ class MapCanvas(Canvas):
         self._desc = [[c.node] + fs._descendants(d, c.node) for c in d.cats]
         self._groups_for = None
         self._lbl = {}
+        self._c3 = []
+        for ids in self._desc:
+            xs = [d.nodes[i].bx for i in ids]
+            ys = [d.nodes[i].by for i in ids]
+            zs = [d.nodes[i].bz for i in ids]
+            self._c3.append(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (min(zs) + max(zs)) / 2))
+        self._data_ver += 1
         self._radius = max([math.sqrt(n.bx ** 2 + n.by ** 2 + n.bz ** 2) for n in d.nodes] + [100.0])
         self.project()
         QTimer.singleShot(0, self, lambda: self.fit(animate=False))   # 화면이 지워지면(언어 바꾸기 등) 부르지 않음
@@ -424,6 +440,31 @@ class MapCanvas(Canvas):
         cy_, sy_ = math.cos(self.yaw), math.sin(self.yaw)
         cx_, sx_ = math.cos(self.pitch), math.sin(self.pitch)
         D = self._radius * 4.0
+        d = self.data
+        # 그래픽카드로 그릴 때는 길잡이 · 분류만 바로 계산하고, 나머지는 필요할 때(_ensure_proj) 계산한다
+        nodes = d.nodes if self._gl is None else [d.root] + [d.nodes[c.node] for c in d.cats]
+        for n in nodes:
+            x1 = n.bx * cy_ + n.bz * sy_
+            z1 = -n.bx * sy_ + n.bz * cy_
+            y2 = n.by * cx_ - z1 * sx_
+            z2 = n.by * sx_ + z1 * cx_
+            f = D / (D - z2)
+            n.x, n.y = x1 * f, y2 * f
+            n.depth = z2
+        self._full_proj = self._gl is None
+        self._centers = None
+        self._cache = None
+        self._ver += 1                     # 화면만 바뀜 (점 · 선 모양은 그대로)
+        self.update()
+
+    def _ensure_proj(self):
+        """모든 노드의 n.x, n.y 를 지금 회전에 맞춘다 (마우스 찾기 · 이름표 · 고른 것 표시 때만)."""
+        if self._full_proj or not self.data:
+            return
+        self._full_proj = True
+        cy_, sy_ = math.cos(self.yaw), math.sin(self.yaw)
+        cx_, sx_ = math.cos(self.pitch), math.sin(self.pitch)
+        D = self._radius * 4.0
         for n in self.data.nodes:
             x1 = n.bx * cy_ + n.bz * sy_
             z1 = -n.bx * sy_ + n.bz * cy_
@@ -432,8 +473,27 @@ class MapCanvas(Canvas):
             f = D / (D - z2)
             n.x, n.y = x1 * f, y2 * f
             n.depth = z2
-        self._centers = None
-        self.invalidate()
+
+    def update(self, *a):
+        super().update(*a)
+        gl = getattr(self, "_gl", None)
+        if gl is not None:
+            gl.update()                    # 그래픽카드 판은 언제나 통째로 다시 그린다 (빠름)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self._gl is not None:
+            self._gl.setGeometry(self.rect())
+
+    def gl_failed(self):
+        """OpenGL 준비에 실패하면 예전 방식(QPainter)으로 돌아간다."""
+        gl, self._gl = self._gl, None
+        if gl is not None:
+            gl.hide()
+            gl.deleteLater()
+        self._full_proj = False
+        self._groups_for = None
+        self.project()
 
     def _ordered(self):
         """뒤(먼 것)부터 그리도록 분류 순서를 정한다."""
@@ -443,6 +503,7 @@ class MapCanvas(Canvas):
     def invalidate(self):
         self._cache = None
         self._ver += 1
+        self._data_ver += 1
         self.update()
 
     def bounds(self) -> QRectF:
@@ -533,6 +594,7 @@ class MapCanvas(Canvas):
     def hit(self, pos):
         if not self.data:
             return None
+        self._ensure_proj()
         wx, wy = self.to_world(pos)
         # 길잡이 · 분류 중심점은 화면에서 크게 그리므로 먼저 본다
         for n in [self.data.root] + [self.data.nodes[c.node] for c in self.data.cats]:
@@ -548,15 +610,25 @@ class MapCanvas(Canvas):
                 best, bd = n.id, d
         return best
 
+    CPU_MAX = 6000          # 그래픽카드를 못 쓸 때 지도에 그리는 최대 파일 수
+
     def _split(self):
         """분류별로 파일 · 폴더 · 선을 나눠 둔다 (검색 결과가 있으면 밝은 것 / 흐린 것). 데이터 · 검색이 바뀔 때만."""
         d = self.data
         m = self.matches
         out = []
+        # 그래픽카드 없이 그릴 때는 파일을 고르게 솎아 CPU_MAX 개까지만 (검색에 걸린 것은 늘 그림)
+        nfiles = sum(1 for n in d.nodes if n.kind == "file")
+        step = 1 if self._gl is not None else max(1, math.ceil(nfiles / self.CPU_MAX))
+        k = 0
         for ci in range(len(d.cats)):
             files, dirs, files_dim, dirs_dim, pairs = [], [], [], [], []
             for nid in self._desc[ci]:
                 n = d.nodes[nid]
+                if n.kind == "file" and step > 1:
+                    k += 1
+                    if k % step and not (m and nid in m):
+                        continue
                 if n.parent is not None and n.parent != 0:
                     pairs.append(nid)
                     pairs.append(n.parent)
@@ -615,15 +687,37 @@ class MapCanvas(Canvas):
 
     def _paint_layer(self, p: QPainter):
         """움직일 때만 바뀌는 바탕 판: 배경 · 무리 빛 · 길잡이 선 · 폴더 안 선 · 점 · 이름표."""
-        d = self.data
         if self._cache is None:
             self._build()
         s = self.scale
-        dim_on = bool(self.matches)
         order = self._ordered()
+        self._paint_backdrop(p, order)
+        dim_on = bool(self.matches)
+        # 3) 폴더 안 선 · 점 (세계 좌표로 바꿔서 한 번에 그림)
+        self._paint_points_cpu(p, order, s, dim_on)
+        # 7-1) 확대하면 폴더 · 파일 이름표 (겹치지 않는 것만, 큰 폴더 · 앞쪽 먼저)
+        if s > 1.3:
+            self._paint_names(p, s, order)
+
+    def _paint_backdrop(self, p: QPainter, order):
+        """배경 · 1) 분류 무리 빛 · 2) 길잡이 → 분류 곡선."""
+        s = self.scale
+        dim_on = bool(self.matches)
         # 배경 + 1) 분류 무리의 은은한 빛: 흐릿한 빛이라 1/4 크기로 그려서 늘린다 (큰 원 그라데이션이 가장 느림)
         q = 4
         W, H = self.width(), self.height()
+        bkey = (self._ver, self._data_ver, self.cx, self.cy, s, W, H, C["bg1"])
+        img = self._backdrop[1] if self._backdrop and self._backdrop[0] == bkey else None
+        if img is None:
+            img = self._backdrop_img(order, q, W, H, s, dim_on)
+            self._backdrop = (bkey, img)
+        p.save()
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QRectF(0, 0, W, H), img, QRectF(0, 0, W / q, H / q))
+        p.restore()
+        self._paint_curves(p, order)
+
+    def _backdrop_img(self, order, q, W, H, s, dim_on):
         img = _QImage(max(1, math.ceil(W / q)), max(1, math.ceil(H / q)), _QImage.Format_ARGB32_Premultiplied)
         # 새 QImage 는 메모리를 비우지 않아서, 크기가 4로 나눠떨어지지 않으면 오른쪽 · 아래 끝 한 줄에
         # 쓰레기 값(알록달록한 점)이 남는다 → 먼저 배경색으로 채우고, 실제로 그린 부분만 늘려 쓴다.
@@ -646,10 +740,10 @@ class MapCanvas(Canvas):
             bp.setBrush(g)
             bp.drawEllipse(cen, rad, rad)
         bp.end()
-        p.save()
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.drawImage(QRectF(0, 0, W, H), img, QRectF(0, 0, W / q, H / q))
-        p.restore()
+        return img
+
+    def _paint_curves(self, p: QPainter, order):
+        d = self.data
         rp = self.to_screen(d.root.x, d.root.y)
         # 2) 길잡이 → 분류 선 (긴 곡선)
         for ci, c in order:
@@ -665,7 +759,9 @@ class MapCanvas(Canvas):
             path = QPainterPath(rp)
             path.quadTo(ctrl, q)
             p.drawPath(path)
-        # 3) 폴더 안 선 · 점 (세계 좌표로 바꿔서 한 번에 그림)
+
+    def _paint_points_cpu(self, p: QPainter, order, s, dim_on):
+        d = self.data
         p.save()
         p.translate(self.mid(), self.height() / 2)
         p.scale(s, s)
@@ -709,13 +805,25 @@ class MapCanvas(Canvas):
                     dp(QPointF(x, y), pm)
             p.restore()
         p.restore()
-        # 7-1) 확대하면 폴더 · 파일 이름표 (겹치지 않는 것만, 큰 폴더 · 앞쪽 먼저)
-        if s > 1.3:
-            self._paint_names(p, s, order)
 
     LABEL_CELL = 48
 
     def _paint_names(self, p: QPainter, s: float, order):
+        self._draw_names(p, self._place_names(s, order))
+
+    def _draw_names(self, p: QPainter, placed):
+        if not placed:
+            return
+        p.setFont(self._name_font())
+        p.setPen(qc(C["shadow"], 160))
+        for st, x, y in placed:
+            p.drawStaticText(QPointF(x + 0.8, y + 0.8), st)
+        p.setPen(QColor(C["mut"]))
+        for st, x, y in placed:
+            p.drawStaticText(QPointF(x, y), st)
+
+    def _place_names(self, s: float, order) -> list:
+        self._ensure_proj()
         d = self.data
         W, H = self.width(), self.height()
         mx, my = self.mid(), H / 2
@@ -740,7 +848,7 @@ class MapCanvas(Canvas):
                 continue
             cand.append((k == "file", -n.files, -n.depth, n.id, x, y))
         if not cand:
-            return
+            return []
         cand.sort()
         # 이미 자리를 차지한 것: 길잡이 · 분류 이름 (오버레이에서 그림)
         cell = self.LABEL_CELL
@@ -767,8 +875,6 @@ class MapCanvas(Canvas):
                 q = self.to_screen(d.nodes[c.node].x, d.nodes[c.node].y)
                 take(QRectF(q.x() - 8, q.y() - 10, 190, 20), False)
         f = self._name_font()
-        p.setFont(f)
-        ink, shadow = QColor(C["mut"]), qc(C["shadow"], 160)
         budget = max(30, min(300, int(W * H / 5200)))     # 화면 크기에 맞춘 최대 개수
         placed = []
         for _f, _n, _dp, nid, x, y in cand:
@@ -779,12 +885,7 @@ class MapCanvas(Canvas):
             placed.append((st, x + 6, y - h / 2))
             if len(placed) >= budget:
                 break
-        p.setPen(shadow)
-        for st, x, y in placed:
-            p.drawStaticText(QPointF(x + 0.8, y + 0.8), st)
-        p.setPen(ink)
-        for st, x, y in placed:
-            p.drawStaticText(QPointF(x, y), st)
+        return placed
 
     def _name_font(self) -> QFont:
         f = QFont(self.font())
@@ -805,7 +906,39 @@ class MapCanvas(Canvas):
             self._lbl[nid] = t
         return t
 
+    def paint_gl_frame(self, p: QPainter, view):
+        """그래픽카드 판 한 장: 배경(QPainter) → 점 · 선(그래픽카드) → 이름표 · 표시(QPainter)."""
+        t0 = time.perf_counter()
+        d = self.data
+        if not d or not d.cats:
+            self.paint_bg(p)
+            return
+        if self._gbuf_ver != self._data_ver or self._groups_for != (id(d), frozenset(self.matches)):
+            self._split()
+            vis = [self.visible_cat(ci) for ci in range(len(d.cats))]
+            pts, lns = brain_gl.build_buffers(d, self._groups, vis, [tone(c.color) for c in d.cats], bool(self.matches))
+            view.upload(pts, lns)
+            self._gbuf_ver = self._data_ver
+        s = self.scale
+        order = self._ordered()
+        self._paint_backdrop(p, order)
+        W, H = self.width(), self.height()
+        view.draw_scene(p, {
+            "rot": brain_gl.rot_uniform(self.yaw, self.pitch), "D": self._radius * 4.0, "c": (self.cx, self.cy),
+            "s": s, "mid": (self.mid(), H / 2), "size": (float(W), float(H)), "dot": max(1.6, min(2.4 * s, 7)),
+        }, bool(self.matches))
+        if s > 1.3:
+            nkey = (self._ver, self._data_ver, self.cx, self.cy, s, W, H, self.inset)
+            if not self._names or self._names[0] != nkey:
+                self._names = (nkey, self._place_names(s, order))
+            self._draw_names(p, self._names[1])
+        self._paint_overlay(p)
+        ms = (time.perf_counter() - t0) * 1000
+        self._layer_ms = ms if not self._layer_ms else self._layer_ms * 0.7 + ms * 0.3
+
     def paintEvent(self, e):
+        if self._gl is not None:
+            return                         # 위를 덮은 그래픽카드 판이 그린다
         d = self.data
         if not d or not d.cats:
             p = QPainter(self)
@@ -830,7 +963,14 @@ class MapCanvas(Canvas):
         p = QPainter(self)
         p.drawPixmap(0, 0, self._layer)
         p.setRenderHint(QPainter.Antialiasing)
+        self._paint_overlay(p)
+
+    def _paint_overlay(self, p: QPainter):
+        """매 장면 그리는 것: 고른 것의 선 · 분류 점 · 길잡이 · 이름 · 마우스 표시."""
+        d = self.data
         hi = self._focus_set()
+        if hi or self.sel is not None or self.hover is not None:
+            self._ensure_proj()
         root = d.root
         rp = self.to_screen(root.x, root.y)
         # 4) 고른 노드와 이어진 선을 밝게
@@ -923,18 +1063,25 @@ class MapCanvas(Canvas):
         return out
 
     def _cluster_center(self, ci) -> tuple[float, float]:
-        if self._centers is None:
+        if self._centers is None:            # 3D 상자 가운데를 지금 회전으로 (노드 수와 상관없이 빠름)
+            cy_, sy_ = math.cos(self.yaw), math.sin(self.yaw)
+            cx_, sx_ = math.cos(self.pitch), math.sin(self.pitch)
+            D = self._radius * 4.0
             cs = []
-            for ids in self._desc:
-                xs = [self.data.nodes[i].x for i in ids]
-                ys = [self.data.nodes[i].y for i in ids]
-                cs.append(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
+            for bx, by, bz in self._c3:
+                x1 = bx * cy_ + bz * sy_
+                z1 = -bx * sy_ + bz * cy_
+                y2 = by * cx_ - z1 * sx_
+                z2 = by * sx_ + z1 * cx_
+                f = D / (D - z2)
+                cs.append((x1 * f, y2 * f))
             self._centers = cs
         return self._centers[ci]
 
     def focus_node(self, nid: int):
         n = self.data.nodes[nid]
         s = self.scale
+        self._ensure_proj()
         if n.kind == "file":
             s = max(s, 2.6)
         elif n.kind == "dir":
