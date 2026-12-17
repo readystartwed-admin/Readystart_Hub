@@ -229,6 +229,7 @@ class HubWindow(QMainWindow):
         else:
             self.office_btn.setToolTip(T("READY START 사옥 3D"))
         self.rail.red = self.office_btn
+        self._office_access()
         self.rail.restyle()
         body.addWidget(self.rail)
         self.stack = QStackedWidget(objectName="stage")
@@ -386,8 +387,23 @@ class HubWindow(QMainWindow):
         self.go("apps", refresh=False)
 
     # 화면 -----------------------------------------------------------------
+    def office_allowed(self) -> bool:
+        """'레디스타트' 탭: 관리자가 회원 관리에서 승인한 회원만 (관리자는 늘 보임)."""
+        try:
+            return bool(self.model.can_use("office"))
+        except Exception:
+            return False
+
+    def _office_access(self):
+        ok = self.office_allowed()
+        if self.office_btn is not None:
+            self.office_btn.setVisible(ok)
+        if not ok and getattr(self, "page", "") == "office":
+            self.go("home")
+
     def rebuild(self):
         """모든 화면을 현재 상태로 다시 그린다."""
+        self._office_access()               # 승인이 바뀌면(관리자가 체크 · 해제) 바로 보이거나 숨음
         k = pal()
         self.setStyleSheet(style.sheet())
         from .formeditor import color_title_bar      # Windows 제목 표시줄도 Hub 머리글 색 (다크 = 검정)
@@ -432,6 +448,8 @@ class HubWindow(QMainWindow):
 
     def go(self, name: str, refresh=True):
         if name not in self.pages:
+            return
+        if name == "office" and not self.office_allowed():
             return
         if name != "detail" and self.page != "detail":
             self.prev = self.page
@@ -796,6 +814,8 @@ class HubWindow(QMainWindow):
         pnl.popup_under(self.b_help)
 
     def open_office(self):
+        if not self.office_allowed():
+            return
         from .office import open_office
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:

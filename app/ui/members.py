@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 from .. import theme
 from ..auth import ROLE_LABEL, STATUS_LABEL, Accounts, AuthError, User, generate_temp_password
 
-from ..products import APPS
+from ..products import GRANT_APPS as APPS   # 앱들 + '레디스타트' 탭 권한
 from hub.dashlang import T, en as is_en
 
 # 단추 이름: 같은 한국어라도 표 상태(Approved · Suspended)와 단추(Approve · Suspend)의 영어가 다름
