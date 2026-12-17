@@ -5,7 +5,6 @@ BannerCard: 왼쪽 검은 글 영역 + 오른쪽 그림 (추천 배너) / AppCar
 """
 from __future__ import annotations
 
-import os
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QMovie, QPainter, QPainterPath, QPen
@@ -138,24 +137,7 @@ def pal() -> dict:
                  line="#d9d9de", line2="#bdbdc4", hover="#dedee3",
                  chip_on_ink="#ffffff", g1="#fbeef0", g2="#eef1fb", hero_bg="#000000", link="#1d5bd8",
                  shadow=QColor(0, 0, 0, 28))
-    # 홈 구역 상자(group): 회색 바탕 위에 흰 기능 카드 · 버튼을 올린다
-    gray = "#161616" if theme.dark_mode else "#e4e4e8"
-    k["group"] = gray if GROUP_STYLE == "gray" else "transparent"
-    k["page_bg"] = {"flat": gray, "apps": k["stage"]}.get(GROUP_STYLE)   # flat/apps: 홈 큰 바탕을 회색으로
-    k["group_item"] = k["card"] if GROUP_STYLE == "apps" else (k["card2"] if theme.dark_mode else "#ffffff")
-    k["item_border"] = k["line"] if GROUP_STYLE == "apps" else None    # apps: 앱 화면 카드처럼 얇은 테두리
-    k["card_shadow"] = False
-    if GROUP_STYLE == "white_line" and not theme.dark_mode:     # 흰 바탕 + 진한 테두리 + 옅은 그림자
-        k.update(stage="#ffffff", page_bg="#ffffff", line="#d2d2d8", group_item="#ffffff", card_shadow=True)
-        k["item_border"] = k["line"]
-    elif GROUP_STYLE == "white_soft" and not theme.dark_mode:   # 흰 바탕 + 옅은 회색 카드 (테두리 없음)
-        k.update(stage="#ffffff", page_bg="#ffffff", card="#f4f4f6", group_item="#f4f4f6", line="#f4f4f6",
-                 card2="#e9e9ec", hover="#e9e9ec")
     return k
-
-
-# apps = 앱 화면과 같게 (회색 바탕 + 테두리 있는 흰 카드) / gray = 회색 상자 / flat = 회색 바탕 + 흰 카드(테두리 없음)
-GROUP_STYLE = os.environ.get("HUB_GROUP_STYLE", "apps")
 
 
 ACCENT_LIGHT, ACCENT_DARK = "#2b5ea7", "#5b8ee0"     # 대시보드 칸 위쪽 강조선과 같은 파랑
@@ -163,7 +145,7 @@ ACCENT_LIGHT, ACCENT_DARK = "#2b5ea7", "#5b8ee0"     # 대시보드 칸 위쪽 �
 
 class Card(QFrame):
     """둥근 카드. kind='card'(흰색) / 'soft'(옅은 회색) / 'grad'(옅은 분홍→파랑 그라데이션)
-    / 'section'(흰색 + 테두리 + 위쪽 파란 강조선: 대시보드 칸과 같은 모양, 홈 · 앱 · 업데이트 구역에 씀)."""
+    / 'section'(흰색 + 테두리, 홈 · 앱 · 업데이트 카드) / 'group'(투명: 홈 구역) / 'item'(흰색 + 테두리: 홈 구역 안 카드)."""
 
     def __init__(self, kind="card", radius=14, border=True, parent=None):
         super().__init__(parent)
@@ -175,16 +157,10 @@ class Card(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
-        if k.get("card_shadow") and self.kind in ("card", "section", "item"):
-            r = r.adjusted(1, 0, -1, -3)
-            for i, a in ((3, 10), (2, 14), (1, 18)):
-                sp = QPainterPath()
-                sp.addRoundedRect(r.translated(0, i), self.radius, self.radius)
-                p.fillPath(sp, QColor(0, 0, 0, a))
         path = QPainterPath()
         path.addRoundedRect(r, self.radius, self.radius)
-        if self.kind == "grad" and k.get("page_bg"):
-            p.fillPath(path, QColor(k["page_bg"]))
+        if self.kind == "group":
+            pass                                 # 홈 구역: 바탕만 보이게 (제목 + 흰 카드들)
         elif self.kind == "grad":
             g = QLinearGradient(r.topLeft(), r.bottomRight())
             g.setColorAt(0, QColor(k["g1"]))
@@ -192,14 +168,12 @@ class Card(QFrame):
             g.setColorAt(1, QColor(k["g2"]))
             p.fillPath(path, g)
         else:
-            fill = {"soft": k["card2"], "group": k["group"], "item": k["group_item"]}.get(self.kind, k["card"])
-            if fill != "transparent":
-                p.fillPath(path, QColor(fill))
+            p.fillPath(path, QColor(k["card2"] if self.kind == "soft" else k["card"]))
         if self.border and self.kind not in ("group", "item"):
             p.setPen(QPen(QColor(k["line"]), 1))
             p.drawPath(path)
-        elif self.kind == "item" and k.get("item_border"):
-            p.setPen(QPen(QColor(k["item_border"]), 1))
+        elif self.kind == "item":
+            p.setPen(QPen(QColor(k["line"]), 1))
             p.drawPath(path)
 
 

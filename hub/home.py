@@ -138,7 +138,7 @@ class HomePage(QWidget):
         clear(self.left)
         self.quick = QuickBar(self.win)
         self.left.addWidget(self.quick)
-        self.card = Card("grad", 16, False)
+        self.card = Card("group", 16, False)    # 앱 화면처럼 회색 바탕이 그대로 보이게
         self.card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         cv = QVBoxLayout(self.card)
         cv.setContentsMargins(24, 22, 24, 24)
@@ -247,8 +247,7 @@ class HomePage(QWidget):
             b.setIcon(icons.icon(ic, k["ink"], 18))
             b.setIconSize(QSize(18, 18))
             b.setCursor(Qt.PointingHandCursor)
-            bd = f"1px solid {k['item_border']}" if k.get('item_border') else "none"
-            b.setStyleSheet(f"QPushButton{{background:{k['group_item']};border:{bd};border-radius:8px;padding:11px 14px;"
+            b.setStyleSheet(f"QPushButton{{background:{k['card']};border:1px solid {k['line']};border-radius:8px;padding:11px 14px;"
                             f"text-align:left;font-weight:normal;color:{k['ink']};}}"
                             f"QPushButton:hover{{background:{k['hover']};}}")
             b.clicked.connect(fn)
