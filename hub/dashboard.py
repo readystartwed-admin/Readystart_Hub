@@ -30,7 +30,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIc
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QGraphicsBlurEffect, QSizePolicy, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget, QWidgetAction)
 
 from app import theme
 from app.ui import icons
@@ -592,10 +592,15 @@ class MonthView(QWidget):
                 self._due.setdefault(t["due"], []).append(t["text"])
                 line = T("마감") + " · " + t["text"]
                 events[t["due"]] = events[t["due"]] + "\n" + line if t["due"] in events else line
+        marks = {d: [ACCENT] for d in events}           # 날짜 → 밑줄 색 (캘린더마다 제 색, 할 일 마감 · 메모는 파랑)
         for e in (self.gcal.shown() if self.gcal is not None else []):
             line = (e.hm + " " if e.hm else "") + e.title
             for d in e.days:                           # 여러 날 일정은 걸친 날 모두 표시
                 events[d] = events[d] + "\n" + line if d in events else line
+                cs = marks.setdefault(d, [])
+                c = e.color or ACCENT
+                if c not in cs:
+                    cs.append(c)
         cal = calendar.Calendar(firstweekday=6)
         for r, week in enumerate(cal.monthdatescalendar(self.y, self.m)):
             for c, day in enumerate(week):
@@ -611,7 +616,7 @@ class MonthView(QWidget):
                 if day == today:
                     css = f"font-size:8.5pt; color:white; background:{ACCENT}; border-radius:{row_h // 2}px; font-weight:bold;"
                 elif key in events and not other:
-                    css += f"border-bottom:2px solid {ACCENT};"
+                    l.marks = marks.get(key, [ACCENT])[:4]      # 밑줄은 paintEvent 가 캘린더 색으로 (여럿이면 나눠서)
                 if key in events:
                     l.setToolTip(events[key])
                 l.setStyleSheet(css)
@@ -645,8 +650,96 @@ def _swatch(color: str) -> QIcon:
     return QIcon(pm)
 
 
+def _check_pm(color: str, on: bool, size=16) -> QPixmap:
+    """구글 캘린더 체크박스: 켜면 캘린더 색 네모 + 흰 체크, 끄면 캘린더 색 테두리만."""
+    dpr = 2
+    pm = QPixmap(size * dpr, size * dpr)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    r = QRectF(1.5, 1.5, size - 3, size - 3)
+    c = QColor(color)
+    if on:
+        p.setPen(Qt.NoPen)
+        p.setBrush(c)
+        p.drawRoundedRect(r, 3, 3)
+        pen = QPen(QColor("#202124") if c.lightnessF() > 0.75 else QColor("white"), 2)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        p.setPen(pen)
+        p.drawPolyline(QPolygonF([QPointF(size * 0.27, size * 0.52), QPointF(size * 0.43, size * 0.68),
+                                  QPointF(size * 0.74, size * 0.36)]))
+    else:
+        p.setPen(QPen(c, 2))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
+    p.end()
+    return pm
+
+
+class _CalCheck(QWidget):
+    """⋯ 메뉴의 캘린더 한 줄: 색 체크박스 + 이름. 눌러도 메뉴가 닫히지 않는다."""
+    toggled = Signal(bool)
+
+    def __init__(self, name: str, color: str, on: bool):
+        super().__init__()
+        self.color, self.on = color, on
+        self.setAttribute(Qt.WA_Hover)
+        self.setCursor(Qt.PointingHandCursor)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(12, 6, 18, 6)
+        h.setSpacing(10)
+        self.box = QLabel()
+        self.box.setStyleSheet("background:transparent;")
+        h.addWidget(self.box)
+        lb = QLabel(name)
+        lb.setStyleSheet("background:transparent;")
+        h.addWidget(lb, 1)
+        self._paint()
+
+    def _paint(self):
+        self.box.setPixmap(_check_pm(self.color, self.on))
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.on = not self.on
+            self._paint()
+            self.toggled.emit(self.on)
+
+    def event(self, e):
+        if e.type() in (QEvent.HoverEnter, QEvent.HoverLeave):
+            self.update()
+        return super().event(e)
+
+    def paintEvent(self, e):
+        if self.underMouse():
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.t("hover")))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(4, 0, -4, 0), 6, 6)
+            p.end()
+
+
 class _DayLabel(QLabel):
     clicked = Signal()
+    marks: list = []                                   # 밑줄 색 (일정이 있는 캘린더 색들)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self.marks:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        n, gap = len(self.marks), 2
+        x0, w = 1.0, self.width() - 2.0
+        seg = (w - gap * (n - 1)) / n
+        for i, c in enumerate(self.marks):
+            p.setBrush(QColor(c))
+            p.drawRoundedRect(QRectF(x0 + i * (seg + gap), self.height() - 2, seg, 2), 1, 1)
+        p.end()
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
@@ -993,15 +1086,22 @@ class CalendarSection(Section):
             mm = _tool("more", T("더 보기"))
             menu = QMenu(mm)
             menu.addAction(T("구글 캘린더 열기"), lambda: QDesktopServices.openUrl(QUrl(WEB_URL)))
-            cals = gc.google_calendars()
-            if len(cals) > 1:                           # 구글 캘린더의 '내 캘린더' 체크처럼 보일지 말지
+            cals = [dict(c) for c in gc.google_calendars()]
+            if gc.local_events():
+                from .gcal import LOCAL, LOCAL_COLOR
+                cals.append({"id": LOCAL, "name": T("Hub 내 일정"), "color": LOCAL_COLOR})
+            if cals:                                    # 구글 캘린더의 '내 캘린더' 처럼 캘린더 색 체크박스로 보이기 · 끄기
                 menu.addSection(T("보일 캘린더"))
-                hidden = gc.hidden()
+                hidden, changed = gc.hidden(), {}
                 for c in cals:
-                    a = menu.addAction(_swatch(c.get("color") or ACCENT), c.get("name", ""))
-                    a.setCheckable(True)
-                    a.setChecked(c["id"] not in hidden)
-                    a.toggled.connect(lambda on, cid=c["id"]: QTimer.singleShot(0, lambda: gc.set_hidden(cid, not on)))
+                    wa = QWidgetAction(menu)
+                    row = _CalCheck(c.get("name", ""), c.get("color") or ACCENT, c["id"] not in hidden)
+                    row.toggled.connect(lambda on, cid=c["id"]: changed.__setitem__(cid, on))
+                    wa.setDefaultWidget(row)
+                    menu.addAction(wa)
+                # 메뉴를 열어 둔 채 여러 개를 끄고 켤 수 있게: 닫힐 때 한 번에 반영 (칸을 다시 그리면 메뉴도 새로 만들어지므로)
+                menu.aboutToHide.connect(lambda ch=changed: ch and QTimer.singleShot(
+                    0, lambda: gc.set_hidden_many({cid: not on for cid, on in ch.items()})))
                 menu.addSeparator()
             menu.addAction(T("연결할 캘린더 바꾸기"), self.connect_dialog)
             menu.addSeparator()

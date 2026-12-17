@@ -197,6 +197,11 @@ EN: dict[str, str] = {
         "Auto-rotate on / off  ·  drag with the right button (or wheel button / Shift + left button) to rotate by hand",
     "속도": "Speed", "회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로":
         "Rotation speed 0.1–2.0x (1.0 = default)  ·  double-click to reset to 1.0",
+    "효과 설정": "Effects", "효과 설정 (회전 · 박동 속도)…": "Effects (rotation · pulse speed)…",
+    "자동 회전": "Auto-rotate", "네온 빛 박동 (심장 뛰듯 밝아졌다 어두워짐)": "Neon pulse (brightens and dims like a heartbeat)",
+    "박동 속도 0.2 ~ 2.0배 (1.0 = 2초에 한 번)  ·  두 번 누르면 1.0 으로":
+        "Pulse speed 0.2–2.0x (1.0 = once every 2 s)  ·  double-click to reset to 1.0",
+    "기본값으로": "Defaults",
     "모두 접기": "Collapse all", "계층을 모두 접기": "Collapse the whole tree",
     "‹ 도구": "‹ Tools", "도구 막대 숨기기": "Hide the toolbar", "도구 막대 표시 (회전 · 속도)": "Show the toolbar (rotation · speed)",
     "회전 멈춤": "Stop rotation", "회전": "Rotate", "아래 도구 막대 표시": "Show bottom toolbar", "회전 · 속도 막대 표시": "Show rotation · speed bar",
@@ -300,7 +305,10 @@ EN: dict[str, str] = {
     "첨부 도면 · 자료": "Attached drawings · files",
     "출장 보고서": "Business Trip Report", "출장 목적 · 일정 · 결과 · 경비": "Purpose · schedule · results · expenses",
     "출장자": "Traveller", "소속": "Team", "출장지": "Destination", "기간": "Dates", "목적": "Purpose",
-    "동행자": "Travelling with", "일정 · 방문처": "Schedule · visits", "일자": "Date", "방문처": "Visited",
+    "동행자": "Travelling with", "출장 업무 보고서": "Business Trip Work Report",
+    "일자별 업무 내용 · 장소를 기록하는 출장 업무 보고": "Day-by-day work and location log for a business trip",
+    "출장 제목": "Trip title", "일자별 업무": "Daily work", "업무 내용": "Work done",
+    "종합 의견 · 후속 조치": "Summary · follow-up", "일정 · 방문처": "Schedule · visits", "일자": "Date", "방문처": "Visited",
     "면담자": "Met with", "주요 내용": "Summary", "출장 결과": "Results", "경비 내역": "Expenses",
     "항목": "Category", "내용": "Details", "금액(원)": "Amount",
     "품의서": "Approval Request", "구매 · 지출 · 업무 승인 요청": "Request approval for a purchase, expense or task",

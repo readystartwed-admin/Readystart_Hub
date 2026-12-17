@@ -430,6 +430,7 @@ class MapCanvas(Canvas):
     """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (오른쪽 버튼 · 휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
     SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
     SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
+    BEAT_MIN, BEAT_MAX, BEAT_SEC = 0.2, 2.0, 2.0   # 박동 속도 범위, 1.0 배일 때 한 번 뛰는 데 걸리는 초
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -443,6 +444,12 @@ class MapCanvas(Canvas):
             self.speed = min(self.SPEED_MAX, max(self.SPEED_MIN, float(st.value("dashboard/brain_speed", 1.0))))
         except (TypeError, ValueError):
             self.speed = 1.0
+        try:                      # 네온 심장 박동 속도 0.2 ~ 2.0 (1.0 = 2초에 한 번)
+            self.beat = min(self.BEAT_MAX, max(self.BEAT_MIN, float(st.value("dashboard/brain_beat", 1.0))))
+        except (TypeError, ValueError):
+            self.beat = 1.0
+        self.beat_on = st.value("dashboard/brain_beat_on", "1") != "0"   # 박동 효과 끄기
+        self._beat_ph, self._beat_t = 0.0, None
         self._rot = None          # 회전 끌기 중: (시작 위치, yaw, pitch)
         self._rot_btn = Qt.NoButton
         self._rot_moved = False
@@ -490,6 +497,26 @@ class MapCanvas(Canvas):
     def set_speed(self, v: float):
         self.speed = min(self.SPEED_MAX, max(self.SPEED_MIN, v))
         QSettings("WorkManager", "NexusHub").setValue("dashboard/brain_speed", self.speed)
+
+    def set_beat(self, v: float):
+        self.beat = min(self.BEAT_MAX, max(self.BEAT_MIN, v))
+        QSettings("WorkManager", "NexusHub").setValue("dashboard/brain_beat", self.beat)
+        self.update()
+
+    def set_beat_on(self, on: bool):
+        self.beat_on = on
+        QSettings("WorkManager", "NexusHub").setValue("dashboard/brain_beat_on", "1" if on else "0")
+        self.update()
+
+    def _beat_now(self):
+        """심장 박동 위치 0 ~ 1. 속도를 바꿔도 튀지 않게 시간을 쌓아 간다. 끄면 -1."""
+        now = time.perf_counter()
+        dt = 0.0 if self._beat_t is None else min(0.25, max(0.0, now - self._beat_t))
+        self._beat_t = now
+        if not self.beat_on:
+            return -1.0
+        self._beat_ph = (self._beat_ph + dt * self.beat / self.BEAT_SEC) % 1.0
+        return self._beat_ph
 
     def set_spin(self, on: bool):
         self.spin = on
@@ -589,7 +616,10 @@ class MapCanvas(Canvas):
         else:
             self._pulse_update()           # 멈춰 있으면 깜빡이는 부분만 다시 그림 (판은 그대로)
         # 판 그리기가 오래 걸리는 PC 에서는 간격을 늘려 마우스 · 다른 화면이 버벅이지 않게
-        want = int(min(150, max(50, self._layer_ms * 2.5)))
+        if self._gl is not None:      # 그래픽카드: 네온 박동이 끊겨 보이지 않게 초당 약 30장
+            want = int(min(100, max(33, self._layer_ms * 2.0)))
+        else:
+            want = int(min(150, max(50, self._layer_ms * 2.5)))
         if abs(want - self._timer.interval()) >= 10:
             self._timer.setInterval(want)
 
@@ -1008,7 +1038,7 @@ class MapCanvas(Canvas):
         self._paint_backdrop(p, order)
         W, H = self.width(), self.height()
         view.draw_scene(p, {
-            "rot": brain_gl.rot_uniform(self.yaw, self.pitch), "D": self._radius * 4.0, "R": self._radius, "time": time.perf_counter() % 3600.0, "c": (self.cx, self.cy),
+            "rot": brain_gl.rot_uniform(self.yaw, self.pitch), "D": self._radius * 4.0, "R": self._radius, "time": time.perf_counter() % 3600.0, "beat": self._beat_now(), "c": (self.cx, self.cy),
             "s": s, "mid": (self.mid(), H / 2), "size": (float(W), float(H)), "dot": max(1.6, min(2.4 * s, 7)),
         }, bool(self.matches))
         if s > 1.3:
@@ -2495,12 +2525,17 @@ class FolderGuide(QFrame):
         a.setEnabled(self.data is not None and bool(self.data.cats))
         if not self.big:
             m.addAction(T("새 창에서 보기"), self.open_big)
+        m.addAction(T("효과 설정 (회전 · 박동 속도)…"), self.open_effects)
         bar = m.addAction(T("회전 · 속도 막대 표시"), lambda: self._set_bar(not self.bar_shown))
         bar.setCheckable(True)
         bar.setChecked(self.bar_shown)
         m.addSeparator()
         info = m.addAction(T("등록 폴더: ") + (" · ".join(os.path.basename(r.rstrip('\\/')) or r for r in roots) or T("없음")))
         info.setEnabled(False)
+
+    def open_effects(self):
+        EffectsDialog(self, self.map).exec()
+        self._spin_label()
 
     def _canvas(self) -> Canvas:
         w = self.stack.currentWidget()
@@ -2858,6 +2893,103 @@ class FolderGuide(QFrame):
 
 
 # 분류 설정 ---------------------------------------------------------------------
+class EffectsDialog(QDialog):
+    """세컨드 브레인 효과 설정: 자동 회전 · 회전 속도, 네온 박동 켜기 · 박동 속도. 바꾸면 바로 지도에 보인다."""
+
+    def __init__(self, guide, m: "MapCanvas"):
+        super().__init__(guide)
+        from PySide6.QtWidgets import QCheckBox, QSlider
+        self.guide, self.m = guide, m
+        self.setWindowTitle(T("효과 설정"))
+        self.setMinimumWidth(420)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 18, 20, 16)
+        v.setSpacing(8)
+        t = QLabel(T("효과 설정"))
+        t.setStyleSheet("font-size:14pt; font-weight:bold;")
+        v.addWidget(t)
+
+        def slider(lo, hi, val, tip):
+            row = QHBoxLayout()
+            row.setContentsMargins(22, 0, 0, 0)
+            sl = QSlider(Qt.Horizontal)
+            sl.setRange(lo, hi)
+            sl.setPageStep(1)
+            sl.setValue(val)
+            sl.setToolTip(tip)
+            sl.mouseDoubleClickEvent = lambda e: sl.setValue(10)
+            lb = QLabel()
+            lb.setFixedWidth(40)
+            row.addWidget(QLabel(T("속도")))
+            row.addWidget(sl, 1)
+            row.addWidget(lb)
+            v.addLayout(row)
+            return sl, lb
+
+        self.spin = QCheckBox(T("자동 회전"))
+        self.spin.setChecked(m.spin)
+        self.spin.toggled.connect(self._spin)
+        v.addWidget(self.spin)
+        self.sp, self.sp_l = slider(1, 20, round(m.speed * 10), T("회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로"))
+        self.sp.valueChanged.connect(self._speed)
+        v.addSpacing(6)
+        self.beat = QCheckBox(T("네온 빛 박동 (심장 뛰듯 밝아졌다 어두워짐)"))
+        self.beat.setChecked(m.beat_on)
+        self.beat.toggled.connect(self._beat_on)
+        v.addWidget(self.beat)
+        self.bt, self.bt_l = slider(2, 20, round(m.beat * 10), T("박동 속도 0.2 ~ 2.0배 (1.0 = 2초에 한 번)  ·  두 번 누르면 1.0 으로"))
+        self.bt.valueChanged.connect(self._beat)
+        if m._gl is None:          # 예전 그리기(그래픽카드 없음)에서는 박동이 없다
+            self.beat.setEnabled(False)
+            self.bt.setEnabled(False)
+        v.addSpacing(10)
+        row = QHBoxLayout()
+        rs = QPushButton(T("기본값으로"))
+        rs.clicked.connect(self._reset)
+        row.addWidget(rs)
+        row.addStretch(1)
+        ok = QPushButton(T("완료"))
+        ok.setDefault(True)
+        ok.clicked.connect(self.accept)
+        row.addWidget(ok)
+        v.addLayout(row)
+        self._sync()
+
+    def _sync(self):
+        self.sp_l.setText(f"{self.sp.value() / 10:.1f}x")
+        self.bt_l.setText(f"{self.bt.value() / 10:.1f}x")
+        self.sp.setEnabled(self.spin.isChecked())
+        self.bt.setEnabled(self.beat.isChecked() and self.beat.isEnabled())
+
+    def _spin(self, on):
+        if on != self.m.spin:
+            self.m.set_spin(on)
+            if hasattr(self.guide, "_spin_label"):
+                self.guide._spin_label()
+        self._sync()
+
+    def _speed(self, v):
+        if hasattr(self.guide, "speed") and hasattr(self.guide.speed, "setValue"):
+            self.guide.speed.setValue(v)      # 도구 막대의 속도 막대도 함께 (거기서 지도에 적용)
+        else:
+            self.m.set_speed(v / 10)
+        self._sync()
+
+    def _beat_on(self, on):
+        self.m.set_beat_on(on)
+        self._sync()
+
+    def _beat(self, v):
+        self.m.set_beat(v / 10)
+        self._sync()
+
+    def _reset(self):
+        self.spin.setChecked(True)
+        self.sp.setValue(10)
+        self.beat.setChecked(True)
+        self.bt.setValue(10)
+
+
 class SetupDialog(QDialog):
     """세컨드 브레인에 보여 줄 위치(폴더 · 드라이브)를 넣고 빼고, 그 안의 분류(바로 아래 폴더)를 켜고 끈다."""
 
