@@ -76,6 +76,9 @@ class HubApp:
         self.win.logout_requested.connect(self._on_logout)
         self.win.show()
         self.login.hide()
+        if "--members" in sys.argv and self.win.members is not None:   # Nexus 의 '회원 관리 · 작업 공유 (Hub)'
+            sys.argv.remove("--members")
+            self.win.go("members")
 
     def _on_logout(self):
         self.accounts.logout()
