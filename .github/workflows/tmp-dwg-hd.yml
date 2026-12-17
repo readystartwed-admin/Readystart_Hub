@@ -24,7 +24,7 @@ jobs:
           foreach ($pub in 'ODA','OpenDesignAlliance') {
             try { Write-Host "${pub} = $((Invoke-RestMethod -Headers $h "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/$pub").name)" } catch { Write-Host "${pub} none" }
             $base = "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/o/$pub/ODAFileConverter"
-            try { $vers = Invoke-RestMethod -Headers $h $base | Where-Object type -eq 'dir' | ForEach-Object name } catch { }
+            try { $r = Invoke-RestMethod -Headers $h $base; Write-Host ($r | ForEach-Object { "$($_.name):$($_.type)" }); $vers = @($r | Where-Object { $_.type -eq "dir" } | ForEach-Object { $_.name }) } catch { Write-Host "ERR $_" }
             if ($vers) { break }
           }
           Write-Host "versions: $vers"
