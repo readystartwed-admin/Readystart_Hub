@@ -131,7 +131,9 @@ def pal() -> dict:
                  chip_on_ink="#131313", g1="#2a1f2b", g2="#1f2333", hero_bg="#0b0b0b", link="#7aa2ff",
                  shadow=QColor(0, 0, 0, 120))
     else:
-        k.update(stage="#f4f4f5", card="#ffffff", card2="#f5f5f5", chip="#e8e8ea", chip_on="#222222",
+        # 라이트: 흰 카드 · 단추가 회색 바탕 위에서 또렷이 구분되게 (다크 모드처럼 명암 차이를 둔다)
+        k.update(stage="#f1f1f3", card="#ffffff", card2="#e9e9ec", chip="#e1e1e5", chip_on="#222222",
+                 line="#d9d9de", line2="#bdbdc4", hover="#dedee3",
                  chip_on_ink="#ffffff", g1="#fbeef0", g2="#eef1fb", hero_bg="#000000", link="#1d5bd8",
                  shadow=QColor(0, 0, 0, 28))
     return k
