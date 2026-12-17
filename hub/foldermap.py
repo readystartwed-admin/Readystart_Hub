@@ -625,6 +625,9 @@ class MapCanvas(Canvas):
         q = 4
         W, H = self.width(), self.height()
         img = _QImage(max(1, math.ceil(W / q)), max(1, math.ceil(H / q)), _QImage.Format_ARGB32_Premultiplied)
+        # 새 QImage 는 메모리를 비우지 않아서, 크기가 4로 나눠떨어지지 않으면 오른쪽 · 아래 끝 한 줄에
+        # 쓰레기 값(알록달록한 점)이 남는다 → 먼저 배경색으로 채우고, 실제로 그린 부분만 늘려 쓴다.
+        img.fill(QColor(C["bg2"]))
         bp = QPainter(img)
         bp.setRenderHint(QPainter.Antialiasing)
         bp.scale(1 / q, 1 / q)
@@ -645,7 +648,7 @@ class MapCanvas(Canvas):
         bp.end()
         p.save()
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.drawImage(QRectF(0, 0, W, H), img)
+        p.drawImage(QRectF(0, 0, W, H), img, QRectF(0, 0, W / q, H / q))
         p.restore()
         rp = self.to_screen(d.root.x, d.root.y)
         # 2) 길잡이 → 분류 선 (긴 곡선)
@@ -816,6 +819,7 @@ class MapCanvas(Canvas):
             if self._layer is None or self._layer.size() != size:
                 self._layer = QPixmap(size)
             self._layer.setDevicePixelRatio(dpr)
+            self._layer.fill(QColor(C["bg2"]))      # 화면 배율 반올림으로 남는 끝 1px 도 깨끗하게
             lp = QPainter(self._layer)
             lp.setRenderHint(QPainter.Antialiasing)
             self._paint_layer(lp)
