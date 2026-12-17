@@ -75,11 +75,15 @@ dashlang.EN.update({
     "3D 보기에서 찍은 그림": "Picture taken in the 3D view", "파일 안의 미리보기 그림": "Preview picture inside the file",
     "Windows 썸네일": "Windows thumbnail",
     "AutoCAD 로 그린 고화질 그림": "High-quality picture drawn by AutoCAD",
-    "AutoCAD 로 고화질 그림을 만드는 중… (지금은 파일 안의 작은 그림)":
-        "Drawing a high-quality picture with AutoCAD… (showing the small picture inside the file for now)",
-    "DWG — 고화질 (이 PC 에 AutoCAD 가 있으면 AutoCAD 로 또렷하게 다시 그림)":
-        "DWG — high quality (redrawn sharply by AutoCAD if it is installed on this PC)",
-    "DWG — 고화질 (이 PC 에서 AutoCAD 를 찾지 못함)": "DWG — high quality (AutoCAD not found on this PC)",
+    "ODA 로 다시 그린 고화질 도면": "High-quality drawing redrawn with ODA",
+    "고화질 도면을 그리는 중… (지금은 파일 안의 작은 그림)":
+        "Drawing a high-quality preview… (showing the small picture inside the file for now)",
+    "DWG — 고화질 (ODA File Converter 또는 AutoCAD 로 도면을 또렷하게 다시 그림)":
+        "DWG — high quality (redraws the drawing sharply with ODA File Converter or AutoCAD)",
+    "DWG — 고화질 (무료 ODA File Converter 를 설치하면 켜짐)": "DWG — high quality (install the free ODA File Converter to enable)",
+    "파일 안의 작은 그림이라 흐립니다. 무료 ODA File Converter 를 설치하면 도면을 또렷하게 다시 그립니다.":
+        "This small picture inside the file is blurry. Install the free ODA File Converter to redraw drawings sharply.",
+    "ODA File Converter 받기": "Get ODA File Converter",
     "미리보기가 꺼져 있습니다 (⚙ 미리보기 설정).": "Previews are turned off (⚙ Preview settings).",
     "저장할 때 미리보기 그림을 넣지 않은 파일일 수 있습니다. 오른쪽 버튼 → '미리보기 그림 넣기…' 로 직접 넣을 수 있습니다.":
         "The file may have been saved without a preview. Right-click → 'Set preview picture…' to add one yourself.",
@@ -247,8 +251,11 @@ class CadPanel(QFrame):
         self.b_pic.clicked.connect(self._pick)
         self.b_unpic = pill(T("미리보기 그림 지우기"), "chip")
         self.b_unpic.clicked.connect(self._unpick)
+        self.b_oda = pill(T("ODA File Converter 받기"), "chip")      # DWG 고화질용 무료 변환기 (hub/dwghd.py)
+        self.b_oda.clicked.connect(self._get_oda)
         row.addWidget(self.b_pic)
         row.addWidget(self.b_unpic)
+        row.addWidget(self.b_oda)
         row.addStretch(1)
         v.addLayout(row)
         self.show_item(None)
@@ -335,6 +342,7 @@ class CadPanel(QFrame):
             w.setVisible(on)
         self.b_win.setVisible(False)
         self.b_unpic.setVisible(False)
+        self.b_oda.setVisible(False)
         if not on:
             self.name.setText(T("미리보기"))
             self.meta.setText("")
@@ -374,10 +382,14 @@ class CadPanel(QFrame):
             if img is not None and ext == ".dwg" and f.get("library/pv_dwg_hd", True):
                 from . import dwghd
                 if dwghd.cached(it.path) is not None:
-                    self._set_image(img, "AutoCAD 로 그린 고화질 그림")
+                    self._set_image(img, dwghd.method())
                     return
                 if dwghd.hd().want(it.path, first=True):
-                    self._set_image(img, "AutoCAD 로 고화질 그림을 만드는 중… (지금은 파일 안의 작은 그림)")
+                    self._set_image(img, "고화질 도면을 그리는 중… (지금은 파일 안의 작은 그림)")
+                    return
+                if not dwghd.available():
+                    self._set_image(img, "파일 안의 작은 그림이라 흐립니다. 무료 ODA File Converter 를 설치하면 도면을 또렷하게 다시 그립니다.")
+                    self.b_oda.setVisible(True)
                     return
             if img is not None:
                 src = cp.source_name(ext)
@@ -390,6 +402,12 @@ class CadPanel(QFrame):
             return
         self._empty(T("이 파일에는 미리보기 그림이 없습니다.") + "\n\n" +
                     T("저장할 때 미리보기 그림을 넣지 않은 파일일 수 있습니다. 오른쪽 버튼 → '미리보기 그림 넣기…' 로 직접 넣을 수 있습니다."))
+
+    def _get_oda(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from . import dwghd
+        QDesktopServices.openUrl(QUrl(dwghd.ODA_PAGE))
 
     def _hd_done(self, path):
         if self.item is not None and self.item.path == path:
@@ -582,7 +600,7 @@ class PreviewSettingsDialog(QDialog):
         v.addSpacing(4)
         names = {"library/pv_on": "카드에 미리보기 그림 보이기",
                  "library/pv_dwg": "DWG — 파일 안에 저장된 미리보기 그림",
-                 "library/pv_dwg_hd": "DWG — 고화질 (이 PC 에 AutoCAD 가 있으면 AutoCAD 로 또렷하게 다시 그림)",
+                 "library/pv_dwg_hd": "DWG — 고화질 (ODA File Converter 또는 AutoCAD 로 도면을 또렷하게 다시 그림)",
                  "library/pv_step": "STEP · IGES — 3D 보기 (돌리기 · 확대), 카드에는 3D 그림",
                  "library/pv_prt": "PRT · SolidWorks — 파일 안에 들어 있는 미리보기 그림",
                  "library/pv_shell": "Windows 탐색기 썸네일도 쓰기 (NX · Creo · DWG TrueView 등이 깔려 있으면)",
@@ -594,7 +612,7 @@ class PreviewSettingsDialog(QDialog):
             if key == "library/pv_dwg_hd":
                 from . import dwghd
                 if not dwghd.available():
-                    label = "DWG — 고화질 (이 PC 에서 AutoCAD 를 찾지 못함)"
+                    label = "DWG — 고화질 (무료 ODA File Converter 를 설치하면 켜짐)"
             cb = QCheckBox(T(label))
             cb.setChecked(cp.opt(settings, key))
             cb.toggled.connect(lambda on, key=key: self._set(key, on))

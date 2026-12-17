@@ -1,5 +1,9 @@
-"""DWG 고화질 미리보기: PC 에 AutoCAD 가 깔려 있으면 AutoCAD Core Console(accoreconsole.exe, 창 없이 도는 AutoCAD)로
-도면을 PDF 로 출력하고, 그 PDF 를 큰 그림(긴 쪽 3000px)으로 그려 둔다.
+"""DWG 고화질 미리보기: 도면을 실제 선 · 글자로 다시 그려 큰 그림(긴 쪽 3000px)으로 남겨 둔다.
+
+방법 (앞의 것이 있으면 그것):
+1. ODA File Converter (무료, Open Design Alliance) 로 DWG → DXF 로 바꾸고, ezdxf 로 AutoCAD 화면처럼
+   검은 바탕 · 도면 색 그대로 그린다. AutoCAD LT 만 있어도, AutoCAD 가 없어도 된다.
+2. AutoCAD Core Console(accoreconsole.exe, 정식 AutoCAD 에 들어 있음)로 PDF 출력 → 그림 (흰 바탕 흑백).
 
 - DWG 파일 안의 미리보기 그림은 AutoCAD 가 저장할 때 넣는 작은 그림(보통 수백 px)이라 키우면 흐리다.
   여기서는 도면 전체(Extents)를 실제 선 · 글자로 다시 그리므로 캡처 도구로 찍은 것처럼 또렷하다.
@@ -24,7 +28,30 @@ from PySide6.QtGui import QImage
 
 LONG_SIDE = 3000                # 그림 긴 쪽 픽셀
 TIMEOUT = 120                   # 파일 하나에 기다리는 최대 초
+ODA_PAGE = "https://www.opendesign.com/guestfiles/oda_file_converter"
 _console: list[str | None] = []
+_oda: list[str] = []
+
+
+def _program_dirs() -> list[str]:
+    return [d for d in {os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramW6432", "")} if d]
+
+
+def oda() -> str | None:
+    """ODA File Converter 실행 파일 (설치 폴더 이름에 버전이 붙음: 'ODAFileConverter 26.4.0'). 환경 변수 READYSTART_ODAFC 가 먼저."""
+    if _oda:
+        return _oda[0]
+    env = os.environ.get("READYSTART_ODAFC")
+    found = env if env and os.path.isfile(env) else None
+    if found is None and sys.platform.startswith("win"):
+        cands = []
+        for root in _program_dirs():
+            cands += glob.glob(os.path.join(root, "ODA", "*", "ODAFileConverter.exe"))
+        cands.sort(reverse=True)
+        found = cands[0] if cands else None
+    if found:
+        _oda.append(found)                       # 없으면 저장하지 않음: 나중에 설치해도 Hub 를 다시 켜지 않고 바로 씀
+    return found
 
 
 def console() -> str | None:
@@ -37,9 +64,8 @@ def console() -> str | None:
         found = env
     elif sys.platform.startswith("win"):
         cands = []
-        for root in {os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramW6432", "")}:
-            if root:
-                cands += glob.glob(os.path.join(root, "Autodesk", "*", "accoreconsole.exe"))
+        for root in _program_dirs():
+            cands += glob.glob(os.path.join(root, "Autodesk", "*", "accoreconsole.exe"))
         cands.sort(key=lambda p: os.path.basename(os.path.dirname(p)), reverse=True)   # 'AutoCAD 2026' > 'AutoCAD 2024'
         found = cands[0] if cands else None
     _console.append(found)
@@ -47,7 +73,96 @@ def console() -> str | None:
 
 
 def available() -> bool:
-    return console() is not None
+    return oda() is not None or console() is not None
+
+
+def method() -> str:
+    """미리보기 칸에 보여 줄 '어떻게 그렸는지' (dashlang 키)."""
+    return "ODA 로 다시 그린 고화질 도면" if oda() else "AutoCAD 로 그린 고화질 그림"
+
+
+# 1) ODA File Converter + ezdxf --------------------------------------------------------------------
+def _hidden():
+    if not sys.platform.startswith("win"):
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0                                # SW_HIDE: ODA 창이 잠깐 뜨지 않게
+    return {"startupinfo": si, "creationflags": 0x08000000}
+
+
+def _oda_to_dxf(exe: str, src: str, work: str) -> str | None:
+    """ODAFileConverter "입력 폴더" "출력 폴더" 버전 형식 하위폴더 검사 [거르개]"""
+    din, dout = os.path.join(work, "in"), os.path.join(work, "out")
+    os.makedirs(din)
+    os.makedirs(dout)
+    shutil.copy2(src, os.path.join(din, "drawing.dwg"))
+    try:
+        subprocess.run([exe, din, dout, "ACAD2018", "DXF", "0", "1", "*.DWG"], timeout=TIMEOUT,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **_hidden())
+    except subprocess.TimeoutExpired:
+        pass
+    dxf = os.path.join(dout, "drawing.dxf")
+    return dxf if os.path.isfile(dxf) and os.path.getsize(dxf) > 0 else None
+
+
+_fonts_ready: list[bool] = []
+
+
+def _cad_fonts():
+    """AutoCAD(LT) · ODA 의 SHX 글꼴 폴더를 ezdxf 에 알려 도면 글자를 AutoCAD 와 같은 글꼴로 그린다."""
+    if _fonts_ready:
+        return
+    _fonts_ready.append(True)
+    try:
+        from ezdxf.fonts import fonts
+        dirs = []
+        for root in _program_dirs():
+            dirs += [d for d in glob.glob(os.path.join(root, "Autodesk", "*", "Fonts")) if os.path.isdir(d)]
+        if dirs:
+            fonts.font_manager.build(dirs, support_dirs=False)
+    except Exception:
+        pass
+
+
+def dxf_to_image(dxf: str) -> QImage | None:
+    """ezdxf 로 모형 공간을 AutoCAD 화면처럼 (검은 바탕, 도면 색) 그린다. 백그라운드 스레드에서 불러도 됨."""
+    import ezdxf
+    from ezdxf import recover
+    from ezdxf.addons.drawing import Frontend, RenderContext, config, layout, svg
+    from PySide6.QtCore import QByteArray, QRectF
+    from PySide6.QtGui import QColor, QPainter
+    from PySide6.QtSvg import QSvgRenderer
+    _cad_fonts()
+    try:
+        doc = ezdxf.readfile(dxf)
+    except Exception:
+        doc, _auditor = recover.readfile(dxf)
+    msp = doc.modelspace()
+    if not len(msp):
+        return None
+    be = svg.SVGBackend()
+    cfg = config.Configuration(background_policy=config.BackgroundPolicy.BLACK,
+                               color_policy=config.ColorPolicy.COLOR,
+                               min_lineweight=0.18)
+    Frontend(RenderContext(doc), be, config=cfg).draw_layout(msp, finalize=True)
+    s = be.get_string(layout.Page(0, 0, layout.Units.mm, margins=layout.Margins.all(2)),
+                      settings=layout.Settings(fit_page=True))
+    r = QSvgRenderer(QByteArray(s.encode("utf-8")))
+    sz = r.defaultSize()
+    if not r.isValid() or sz.width() <= 0 or sz.height() <= 0:
+        return None
+    sc = LONG_SIDE / max(sz.width(), sz.height())
+    img = QImage(max(1, round(sz.width() * sc)), max(1, round(sz.height() * sc)), QImage.Format_RGB32)
+    img.fill(QColor("black"))
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    r.render(p, QRectF(0, 0, img.width(), img.height()))
+    p.end()
+    return img
+
+
+# 2) AutoCAD Core Console ----------------------------------------------------------------------
 
 
 def _cache(path: str) -> str | None:
@@ -69,9 +184,18 @@ def cached(path: str) -> QImage | None:
     return None
 
 
+def _tools() -> str:
+    return f"{bool(oda())}|{bool(console())}"
+
+
 def failed(path: str) -> bool:
+    """이 PC 의 지금 도구들로 이미 실패한 파일 (ODA 를 새로 설치하는 등 도구가 바뀌면 다시 시도)."""
     c = _cache(path)
-    return bool(c) and os.path.isfile(c + ".fail")
+    try:
+        with open(c + ".fail", encoding="utf-8") as f:
+            return f.read().strip() == _tools()
+    except (OSError, TypeError):
+        return False
 
 
 # AutoCAD 명령 줄에 그대로 넣는 스크립트. 한 줄 = Enter. 빈 줄 = 기본값.
@@ -135,30 +259,37 @@ def pdf_to_image(pdf: str) -> QImage | None:
 
 
 def render(path: str) -> QImage | None:
-    """AutoCAD 로 그려 캐시에 남기고 돌려준다. 느리다 (몇 초): 백그라운드에서 부를 것."""
-    exe = console()
+    """ODA 또는 AutoCAD 로 그려 캐시에 남기고 돌려준다. 느리다 (몇 초): 백그라운드에서 부를 것."""
     out = _cache(path)
-    if not exe or not out:
+    if not out or not available():
         return None
     from .cadpreview import _blank, trim_margins
-    work = tempfile.mkdtemp(prefix="rs_dwg_")
     img = None
-    try:
-        pdf = _plot_pdf(exe, path, work)
-        if pdf:
-            img = pdf_to_image(pdf)
+    for kind, exe in (("oda", oda()), ("acad", console())):
+        if not exe:
+            continue
+        work = tempfile.mkdtemp(prefix="rs_dwg_")
+        try:
+            if kind == "oda":
+                dxf = _oda_to_dxf(exe, path, work)
+                img = dxf_to_image(dxf) if dxf else None
+            else:
+                pdf = _plot_pdf(exe, path, work)
+                img = pdf_to_image(pdf) if pdf else None
             if img is not None and _blank(img):
                 img = None                               # 모형 공간이 비어 있음 (배치에만 그린 도면) → 파일 안 그림을 씀
-            if img is not None:
-                img = trim_margins(img, pad=0.02)
-                img.save(out, "PNG")
-    except Exception:
-        img = None
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+        except Exception:
+            img = None
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        if img is not None:
+            img = trim_margins(img, pad=0.02)
+            img.save(out, "PNG")
+            break
     if img is None:
         try:
-            open(out + ".fail", "w").close()              # 같은 파일을 계속 다시 시도하지 않게
+            with open(out + ".fail", "w", encoding="utf-8") as f:     # 같은 파일을 계속 다시 시도하지 않게
+                f.write(_tools())
         except OSError:
             pass
     return img
@@ -218,3 +349,22 @@ def hd() -> DwgHD:
     if not _hd:
         _hd.append(DwgHD())
     return _hd[0]
+
+
+def smoke(dwg: str, out_png: str) -> int:
+    """ReadystartHub --dwg-hd-smoke 도면.dwg 결과.png : 고화질 그림을 만들어 저장 (결과.png.log 에 도구 · 크기 · 시간)."""
+    import time
+    t = time.time()
+    with open(out_png + ".log", "w", encoding="utf-8") as f:
+        f.write(f"oda={oda()} acad={console()}\n")
+        try:
+            img = render(dwg)
+        except Exception as e:
+            import traceback
+            f.write("EXCEPTION " + traceback.format_exc() + "\n")
+            img = None
+        f.write(f"img={None if img is None else (img.width(), img.height())} sec={time.time() - t:.1f}\n")
+    if img is None:
+        return 1
+    img.save(out_png)
+    return 0

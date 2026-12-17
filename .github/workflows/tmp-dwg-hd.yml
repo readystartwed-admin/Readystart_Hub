@@ -1,0 +1,57 @@
+# 임시 확인 (머지 전에 지움): Windows 에서 ODA File Converter + ezdxf 로 DWG 고화질 그림 만들기
+name: tmp DWG HD check
+on:
+  push:
+    branches: ['claude/dwg-hires-*']
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Install ODA File Converter
+        run: choco install oda-file-converter -y --no-progress
+      - name: Make test DWG (ezdxf DXF -> ODA -> DWG)
+        shell: pwsh
+        run: |
+          python tools/_ci_make_dxf.py
+          $exe = Get-ChildItem "C:\Program Files\ODA" -Recurse -Filter ODAFileConverter.exe | Select-Object -First 1
+          Write-Host "ODA: $($exe.FullName)"
+          New-Item -ItemType Directory -Force ci\dwg | Out-Null
+          Start-Process -Wait -FilePath $exe.FullName -ArgumentList '"ci"','"ci\dwg"','ACAD2018','DWG','0','1','*.DXF'
+          Get-ChildItem ci\dwg
+      - name: Render from source
+        shell: pwsh
+        run: |
+          python hub_main.py --dwg-hd-smoke ci\dwg\t.dwg ci\src.png
+          Get-Content ci\src.png.log
+      - name: Build exe and render with it
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm ReadystartHub.spec
+          Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Readystart Hub\dwg_hd" -ErrorAction SilentlyContinue
+          $p = Start-Process -Wait -PassThru dist\ReadystartHub.exe -ArgumentList '--dwg-hd-smoke','ci\dwg\t.dwg','ci\exe.png'
+          Write-Host "exit $($p.ExitCode)"
+          Get-Content ci\exe.png.log
+          (Get-Item dist\ReadystartHub.exe).Length / 1MB
+      - name: Pictures as annotations
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in 'src','exe') {
+            $f = "ci\$n.png"
+            if (!(Test-Path $f)) { Write-Host "::notice title=$n::missing"; continue }
+            $img = [System.Drawing.Image]::FromFile((Resolve-Path $f))
+            $w = 700; $h = [int]($img.Height * $w / $img.Width)
+            $bmp = New-Object System.Drawing.Bitmap $w, $h
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.InterpolationMode = 'HighQualityBicubic'; $g.DrawImage($img, 0, 0, $w, $h)
+            $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $b = [Convert]::ToBase64String($ms.ToArray())
+            for ($i = 0; $i -lt $b.Length; $i += 3900) { $part = $b.Substring($i, [Math]::Min(3900, $b.Length - $i)); Write-Host "::notice title=IMG $n $([int]($i/3900))::$part" }
+          }
