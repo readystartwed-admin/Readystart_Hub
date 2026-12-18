@@ -516,7 +516,7 @@ class CadPanel(QFrame):
                 st, snap = s.get("status"), s.get("snap", "")
                 if st == "ok" and snap == "saved":
                     state["ok"] += 1
-                if (st == "ok" and snap and snap != "saving") or st == "error" or time.time() - state["t"] > 120:
+                if (st == "ok" and snap and snap != "saving") or st == "error" or time.time() - state["t"] > 300:
                     state["i"] += 1
                     step()
                 else:
