@@ -29,7 +29,7 @@ a = Analysis(
                    collect_submodules('ezdxf', filter=lambda n: (not n.startswith('ezdxf.addons') or n.startswith('ezdxf.addons.drawing'))
                                       and n.split('.')[-1] not in ('matplotlib', 'pymupdf', 'pyqt', 'qtviewer')) +            # DWG 고화질 미리보기 (hub/dwghd.py, ODA → DXF → ezdxf)
                    (['PySide6.QtWebView'] if sys.platform.startswith('win') else []),
-    excludes=([] if sys.platform.startswith('win') else ['PySide6.QtWebView']) + ['tkinter', 'openpyxl', 'PIL', 'PySide6.QtWebEngineCore',
+    excludes=([] if sys.platform.startswith('win') else ['PySide6.QtWebView']) + ['tkinter', 'openpyxl', 'PySide6.QtWebEngineCore',
               'PySide6.QtWebEngineWidgets', 'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.Qt3DCore',
               'PySide6.QtMultimedia', 'PySide6.QtPdf', 'PySide6.QtCharts', 'PySide6.QtDataVisualization'],
     noarchive=False,
