@@ -17,6 +17,7 @@ from .dashlang import T
 MAX_FILES = 100_000       # 이보다 많으면 나머지는 세기만 하고 그리지 않는다 (지도는 그래픽카드로 그려서 수만 개도 괜찮음)
 MAX_DEPTH = 9            # 더 깊은 폴더는 미리보기에서 디스크를 바로 읽어 보여 준다
 MAX_PER_DIR = 5000
+MAX_DIRS = 50_000         # 폴더도 이만큼까지만 (드라이브 통째로 넣어도 지도 · 메모리가 끝없이 커지지 않게)
 BODY_EXTS = {".md", ".txt", ".csv", ".json", ".log"}
 BODY_MAX = 200_000        # 본문 검색용으로 읽는 파일 크기 한도 (바이트)
 BODY_FILES = 1500
@@ -143,6 +144,8 @@ class FolderData:
     cats: list[Category]
     skipped: int = 0          # 한도를 넘어 그리지 않은 파일 수
     scanned_at: float = 0.0
+    partial: bool = False     # 한도에 닿아 나머지 폴더는 열어 보지도 않음 (skipped 는 '최소' 개수)
+    scan_secs: float = 0.0    # 살펴보는 데 걸린 시간
 
     @property
     def root(self) -> Node:
@@ -257,7 +260,8 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
     """exclude: 분류 설정에서 끈 분류 (폴더 경로는 norm(), 낱개 파일은 files_key())."""
     nodes: list[Node] = [Node(0, T("내 업무 폴더"), "", "root", None, -1, 0)]
     cats: list[Category] = []
-    state = {"files": 0, "skipped": 0, "body": 0}
+    state = {"files": 0, "skipped": 0, "body": 0, "dirs": 0, "partial": False}
+    t_start = time.time()
 
     def add(name, path, kind, parent, cat, depth, size=0, mtime=0.0) -> Node:
         n = Node(len(nodes), name, path, kind, parent, cat, depth, size, mtime)
@@ -299,7 +303,15 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
         if progress and state["files"] % 200 == 0:
             progress(state["files"])
 
+    def full() -> bool:
+        return state["files"] >= MAX_FILES or state["dirs"] >= MAX_DIRS
+
     def walk(path, parent, cat, depth):
+        if full():
+            # 한도에 닿으면 더 내려가지 않는다. 예전에는 드라이브 전체를 끝까지 돌며 개수만 셌는데,
+            # 큰 드라이브(F:\ 전체 등)에서는 몇 분씩 걸려 그동안 화면이 버벅였다 (2026-12-18).
+            state["partial"] = True
+            return
         dirs, files = entries(path)
         for e in files[:MAX_PER_DIR]:
             add_file(e, parent, cat, depth)
@@ -312,7 +324,11 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
                 mt = e.stat(follow_symlinks=False).st_mtime
             except OSError:
                 mt = 0.0
+            if full():
+                state["partial"] = True
+                break
             d = add(e.name, e.path, "dir", parent, cat, depth, 0, mt)
+            state["dirs"] += 1
             walk(e.path, d.id, cat, depth + 1)
 
     for r in roots:
@@ -352,7 +368,7 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
     for c in cats:
         c.count = nodes[c.node].files
     # 빈 분류(파일 0개)는 뒤로
-    data = FolderData(list(roots), nodes, cats, state["skipped"], time.time())
+    data = FolderData(list(roots), nodes, cats, state["skipped"], time.time(), state["partial"], time.time() - t_start)
     layout_map(data)
     return data
 

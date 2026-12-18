@@ -2288,6 +2288,7 @@ class BrainSection(Section):
             old = self.guide
             self.body.removeWidget(old)
             old.hide()
+            old.release()
             old.deleteLater()
             self.guide = self._make_guide()
         if self.body.indexOf(self.guide) < 0:

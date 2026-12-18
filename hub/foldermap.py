@@ -2386,7 +2386,9 @@ class FolderGuide(QFrame):
         self.empty_btn.clicked.connect(self.open_setup)
         self.empty_btn.hide()
         self.st.loaded.connect(self.set_data)
-        self.st.started.connect(lambda: self._status(T("업무 폴더를 살펴보는 중…")))
+        # lambda 로 이으면 이 화면이 지워져도 연결이 남아 화면 전체(지도 데이터 포함)가 메모리에 계속 남고,
+        # 다시 살펴볼 때 지워진 글자칸을 건드려 오류가 났다 → 메서드로 이어 화면과 함께 끊기게 한다
+        self.st.started.connect(self._scan_started)
         self.st.progress.connect(self._progress)     # 다른 스레드에서 옴: 메서드로 이어야 화면 스레드에서 실행된다
         self.map.view_changed.connect(self._view_changed)
         self.set_view(0)
@@ -2594,7 +2596,9 @@ class FolderGuide(QFrame):
         nd = sum(1 for n in d.nodes if n.kind in ("dir", "cat"))
         nf = sum(1 for n in d.nodes if n.kind == "file")
         msg = T("분류 {c} · 폴더 {d} · 파일 {f}", c=len(d.cats), d=f"{nd:,}", f=f"{nf:,}")
-        if d.skipped:
+        if getattr(d, "partial", False):
+            msg += T(" (한도를 넘은 폴더 · 파일은 생략)")
+        elif d.skipped:
             msg += T(" (+{n} 생략)", n=f"{d.skipped:,}")
         self.stats_changed.emit(msg)
         if self.search.text():
@@ -2603,6 +2607,31 @@ class FolderGuide(QFrame):
 
     def _progress(self, n):
         self._status(T("업무 폴더를 살펴보는 중…  파일 {n}개", n=f"{n:,}"))
+
+    def release(self):
+        """화면을 지우기 전에 부른다: 지도 데이터 · 그림 캐시를 놓아 Python 쪽에 남은 참조가 있어도 메모리가 크게 남지 않게."""
+        for sig, slot in ((self.st.loaded, self.set_data), (self.st.started, self._scan_started),
+                          (self.st.progress, self._progress)):
+            try:
+                sig.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        try:
+            self.map._timer.stop()
+        except RuntimeError:
+            pass
+        for w in (self.map, self.tree):
+            for k in ("data", "_cache", "_names", "_names_img", "_backdrop", "_dir_nodes"):
+                if k in w.__dict__:
+                    w.__dict__[k] = None
+            if "_groups" in w.__dict__:
+                w.__dict__["_groups"] = []
+            if "_lbl" in w.__dict__:
+                w.__dict__["_lbl"] = {}
+        self.data = None
+
+    def _scan_started(self):
+        self._status(T("업무 폴더를 살펴보는 중…"))
 
     def _status(self, txt, button=False):
         self.status.setText(txt)
@@ -2862,6 +2891,7 @@ class FolderGuide(QFrame):
         top = self.window()
         dlg.resize(int(top.width() * 0.94), int(top.height() * 0.92))
         dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.finished.connect(g.release)
         dlg.show()
 
     @staticmethod
@@ -2887,7 +2917,9 @@ class FolderGuide(QFrame):
         QTimer.singleShot(0, self.place_overlays)
         # 대시보드로 돌아왔을 때 읽은 지 10분이 넘었으면 다시 읽는다 (그사이 바뀐 폴더 · 파일 반영)
         d = self.st.data
-        if d is not None and not self.st.busy and time.time() - d.scanned_at > 600 and not self.preview.isVisible():
+        # 살펴보는 데 오래 걸리는 큰 폴더(드라이브 전체 등)는 덜 자주: 걸린 시간의 60배, 최소 10분
+        again = max(600.0, getattr(d, "scan_secs", 0.0) * 60) if d is not None else 600.0
+        if d is not None and not self.st.busy and time.time() - d.scanned_at > again and not self.preview.isVisible():
             self.st.load(force=True)
 
     def place_overlays(self):
