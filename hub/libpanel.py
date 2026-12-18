@@ -171,6 +171,22 @@ class Web3D(QWidget):
         else:
             self.web.runJavaScript(f"rsOpen({json.dumps(path)})", lambda _r: None)   # 이 PySide 는 콜백이 꼭 있어야 함
 
+    def shutdown(self):
+        """WebView2 를 바로 없앤다. 남겨 두면 보이지 않아도 계속 그려 Hub 전체가 느려진다."""
+        w, self.web, self.loaded = self.web, None, False
+        if w is None:
+            return
+        try:
+            from PySide6.QtCore import QUrl
+            w.setUrl(QUrl("about:blank"))
+        except Exception:
+            pass
+        try:
+            w.hide()
+            w.deleteLater()
+        except Exception:
+            pass
+
     def ask(self, cb):
         """3D 보기 상태 (status: loading · ok · error, snap: saved …)."""
         if self.web is None:
@@ -410,6 +426,18 @@ class CadPanel(QFrame):
         from PySide6.QtGui import QDesktopServices
         from . import dwghd
         QDesktopServices.openUrl(QUrl(dwghd.ODA_PAGE))
+
+    def close_3d(self):
+        """창을 닫을 때: 3D 그림 만들기를 멈추고 WebView2 와 고화질 알림 연결을 정리한다."""
+        self.batch_cancel = True
+        self.batching = False
+        from . import dwghd
+        try:
+            dwghd.hd().done.disconnect(self._hd_done)
+        except (RuntimeError, TypeError):
+            pass
+        if self.web is not None:
+            self.web.shutdown()
 
     def _hd_done(self, path):
         if self.item is not None and self.item.path == path:
