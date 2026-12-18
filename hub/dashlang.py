@@ -127,9 +127,21 @@ EN: dict[str, str] = {
     "{name} 갤러리 열기 (추가 · 빼기 · 상태 정리)": "Open the {name} gallery (add · remove · status)",
     "격자로 보기": "Grid view", "목록으로 보기": "List view", "최근 수정 순": "Recently modified", "이름 순": "Name",
     "큰 파일 순": "Largest first", "＋ 추가": "＋ Add",
-    "두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  Delete 키로 고른 항목 빼기 (파일은 지우지 않음)":
+    "두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  Ctrl+S 고른 항목 내려받기 · Delete 키로 고른 항목 빼기 (파일은 지우지 않음)":
         "Double-click to open · right-click to show in folder, copy path, set status or remove  ·  "
-        "Delete removes the selected items from the library (files are not deleted)",
+        "Ctrl+S saves the selected files · Delete removes the selected items from the library (files are not deleted)",
+    # 라이브러리 내려받기 (hub/libsave.py)
+    "내려받기": "Download", "내려받기 ({n})": "Download ({n})",
+    "고른 파일을 원하는 폴더에 복사하거나 ZIP 하나로 묶어 저장 (Ctrl+S)":
+        "Copy the selected files to a folder, or save them as one ZIP (Ctrl+S)",
+    "폴더에 저장…": "Save to folder…", "다른 폴더에 저장…": "Save to another folder…",
+    "ZIP 으로 묶어 저장…": "Save as ZIP…", "다른 폴더에 저장 ({n}개)…": "Save {n} to a folder…",
+    "ZIP 으로 묶어 저장 ({n}개)…": "Save {n} as ZIP…", "ZIP 으로 묶어 저장 ({n}개)": "Save {n} files as ZIP",
+    "내려받을 폴더 고르기 ({n}개)": "Choose a folder for {n} files", "{n}개 파일을 복사하는 중…": "Copying {n} files…",
+    "{n}개 파일을 ZIP 으로 묶는 중…": "Zipping {n} files…", "저장하는 중: {name}": "Saving: {name}",
+    "{n}개 파일을 저장했습니다.": "Saved {n} files.", "라이브러리_{n}개": "Library_{n}_files",
+    "저장하지 못한 파일 {n}개 (열려 있거나 없어진 파일):": "{n} files could not be saved (open elsewhere or missing):",
+    "ZIP 파일을 만들지 못했습니다.": "Could not create the ZIP file.",
     "항목이 없습니다. '＋ 추가' 로 파일이나 폴더를 넣거나, 세컨드 브레인에 업무 폴더를 추가하세요.":
         "Nothing here yet. Use '＋ Add' to add files or folders, or add work folders to Second Brain.",
     "조건에 맞는 항목이 없습니다.": "Nothing matches.", "상태 정리 ({n}개)": "Set status ({n})",

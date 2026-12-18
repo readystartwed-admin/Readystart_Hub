@@ -1528,6 +1528,9 @@ def file_menu(parent, win, n, settings, after) -> QMenu:
     m.addAction(T("열기"), lambda: win.open_path(n.path))
     m.addAction(T("폴더에서 보기"), lambda: reveal(n.path))
     m.addAction(T("경로 복사"), lambda: QGuiApplication.clipboard().setText(n.path))
+    from . import libsave                                 # 내려받기: 다른 폴더에 복사 · ZIP
+    m.addAction(T("다른 폴더에 저장…"), lambda: libsave.save_to_folder(parent, settings, [n.path]))
+    m.addAction(T("ZIP 으로 묶어 저장…"), lambda: libsave.save_zip(parent, settings, [n.path]))
     m.addSeparator()
     sub = m.addMenu(T("상태 정리"))
     tag_menu(sub, parent, settings, _tags(settings).get(n.path), lambda t: _set_tag(settings, n.path, t, after))
@@ -1913,6 +1916,13 @@ class LibraryDialog(QDialog):
         am = QMenu(add)
         am.aboutToShow.connect(lambda: self._fill_add_menu(am))
         add.setMenu(am)
+        self.dl = pill(T("내려받기"), "outline")       # 고른 항목을 폴더에 복사 · ZIP 으로 저장
+        self.dl.setToolTip(T("고른 파일을 원하는 폴더에 복사하거나 ZIP 하나로 묶어 저장 (Ctrl+S)"))
+        dm = QMenu(self.dl)
+        dm.addAction(T("폴더에 저장…"), self.save_selected)
+        dm.addAction(T("ZIP 으로 묶어 저장…"), self.save_selected_zip)
+        self.dl.setMenu(dm)
+        bar.addWidget(self.dl)
         bar.addWidget(add)
         v.addLayout(bar)
         # 격자 / 목록
@@ -1977,15 +1987,17 @@ class LibraryDialog(QDialog):
         self.empty.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.stack.installEventFilter(self)
         v.addWidget(text(T("두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  "
-                           "Delete 키로 고른 항목 빼기 (파일은 지우지 않음)"), "sub"))
+                           "Ctrl+S 고른 항목 내려받기 · Delete 키로 고른 항목 빼기 (파일은 지우지 않음)"), "sub"))
         from PySide6.QtGui import QKeySequence, QShortcut
         QShortcut(QKeySequence.Delete, self, activated=self._hide_selected)
+        QShortcut(QKeySequence.Save, self, activated=self.save_selected)          # Ctrl+S: 고른 항목 내려받기
         QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self.close)       # Esc: 창 닫기
         self.set_panel(cadpreview.opt(self.st, "library/pv_panel"))
         self.view = int(self.st.value("library/view", 0) or 0)
         self.reload()
         self.set_kind(kind)
         self.set_view(self.view)
+        self._dl_state()
 
     # 데이터 ----------------------------------------------------------------
     def reload(self, fresh=False):
@@ -2059,7 +2071,13 @@ class LibraryDialog(QDialog):
         if on:
             self._sel_changed()
 
+    def _dl_state(self):
+        n = len(self.selected())
+        self.dl.setEnabled(n > 0)
+        self.dl.setText(T("내려받기 ({n})", n=n) if n else T("내려받기"))
+
     def _sel_changed(self):
+        self._dl_state()
         if not self.panel.isVisible():
             return
         sel = self.selected()
@@ -2110,6 +2128,8 @@ class LibraryDialog(QDialog):
         for j, b in enumerate(self.view_btns):
             b.setChecked(j == i)
         self.stack.setCurrentIndex(i)
+        if hasattr(self, "dl"):
+            self._dl_state()
 
     def shown(self) -> list[LibItem]:
         q = self.q.text().strip().lower()
@@ -2176,6 +2196,10 @@ class LibraryDialog(QDialog):
         m = QMenu(w)
         sub = m.addMenu(T("상태 정리 ({n}개)", n=len(sel)))
         tag_menu(sub, w, self.st, None, lambda t: self._tag_many(sel, t))
+        m.addSeparator()
+        m.addAction(T("다른 폴더에 저장 ({n}개)…", n=len(sel)), self.save_selected)
+        m.addAction(T("ZIP 으로 묶어 저장 ({n}개)…", n=len(sel)), self.save_selected_zip)
+        m.addSeparator()
         m.addAction(T("라이브러리에서 빼기 ({n}개, 파일은 그대로)", n=len(sel)), self._hide_selected)
         m.exec(gpos)
 
@@ -2188,6 +2212,14 @@ class LibraryDialog(QDialog):
                 tags.pop(it.path, None)
         self.st.setValue("library/tags", json.dumps(tags, ensure_ascii=False))
         self.changed()
+
+    def save_selected(self):
+        from . import libsave
+        libsave.save_to_folder(self, self.st, [x.path for x in self.selected()])
+
+    def save_selected_zip(self):
+        from . import libsave
+        libsave.save_zip(self, self.st, [x.path for x in self.selected()])
 
     def _hide_selected(self):
         sel = self.selected()
