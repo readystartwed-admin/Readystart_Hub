@@ -543,10 +543,30 @@ class GalleryMixin:
         """도구 줄 아래 길 안내 줄 (‹ 모든 갤러리 / 이름 ✎ · ＋ 새 갤러리) + 갤러리 카드 격자 (stack 3번째)."""
         k = pal()
         self.gal = None
-        self.kind_btns[-1].hide()                       # '모두' 탭 없음: 2D · 3D · 문서를 따로 관리
-        for i, b in enumerate(self.kind_btns[:-1]):     # 탭 = 그 종류의 갤러리 화면으로 가는 단추 (갤러리 안에서도)
-            b.clicked.disconnect()
-            b.clicked.connect(lambda _=False, i=i: self.switch_library(i))
+        # 위 단추 줄 = 지금 종류의 갤러리 (전체 · A · B …). 종류(2D · 3D · 문서)는 제목 옆 '2D 도면 ▾' 에서 바꾼다.
+        for b in self.kind_btns:
+            b.hide()
+        head = v.itemAt(0).layout()
+        from PySide6.QtWidgets import QToolButton
+        self.kind_pick = QToolButton()
+        self.kind_pick.setPopupMode(QToolButton.InstantPopup)
+        self.kind_pick.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.kind_pick.setCursor(Qt.PointingHandCursor)
+        self.kind_pick.setToolTip(T("2D 도면 · 3D 모델 · 문서 바꾸기"))
+        self.kind_pick.setStyleSheet(f"QToolButton {{ border:1px solid {k['line']}; border-radius:10px; padding:5px 10px;"
+                                     f" color:{k['ink']}; font-size:9.5pt; font-weight:bold; background:{k['card2']}; }}"
+                                     f"QToolButton:hover {{ border-color:{k['line2']}; }}"
+                                     "QToolButton::menu-indicator { subcontrol-position: right center; right:6px; }")
+        km = QMenu(self.kind_pick)
+        km.aboutToShow.connect(lambda: self._fill_kind_menu(km))
+        self.kind_pick.setMenu(km)
+        head.insertWidget(head.indexOf(self.seg), self.kind_pick)
+        self.gtab_btns = []
+        self.gtab_style = (f"QToolButton {{ border:none; border-radius:8px; padding:5px 12px; color:{k['mut']};"
+                           f" font-size:9pt; background:transparent; }}"
+                           f"QToolButton:hover {{ color:{k['ink']}; }}"
+                           f"QToolButton:checked {{ background:{k['card']}; color:{k['ink']}; font-weight:bold; }}"
+                           "QToolButton::menu-indicator { image:none; width:0; }")
         row = QHBoxLayout()
         row.setSpacing(8)
         self.g_back = pill(T("‹ 모든 갤러리"), "outline")
@@ -580,6 +600,69 @@ class GalleryMixin:
         from PySide6.QtGui import QKeySequence, QShortcut
         QShortcut(QKeySequence(Qt.Key_Backspace), self, activated=self._gal_backspace)
 
+    MAX_TABS = 7                                        # 위 단추 줄에 바로 보일 갤러리 수 (나머지는 '더 보기 ▾')
+
+    def _fill_kind_menu(self, m):
+        from .dashboard import _kind_of
+        m.clear()
+        for i, name in enumerate(KINDS):
+            n = sum(1 for x in self.items if _kind_of(x.ext) == i)
+            a = m.addAction(f"{T(name)}  {n:,}", lambda i=i: self.switch_library(i))
+            a.setCheckable(True)
+            a.setChecked(i == min(self.kind, 2))
+
+    def _gal_tabs(self):
+        """위 단추 줄: '전체' + 지금 종류의 갤러리들. 누르면 그 갤러리로 바로 간다."""
+        from PySide6.QtWidgets import QToolButton
+        from .dashboard import LIBRARY, _kind_of
+        lib = min(self.kind, 2)
+        n = sum(1 for x in self.items if _kind_of(x.ext) == lib)
+        self.kind_pick.setText(f"{T(KINDS[lib])}  {n:,}")
+        self.kind_pick.setIcon(icons.icon(LIBRARY[lib][1], pal()["ink"], 14))
+        lay = self.seg.layout()
+        for b in self.gtab_btns:
+            lay.removeWidget(b)
+            b.deleteLater()
+        self.gtab_btns = []
+        gals = [g for g in load(self.st) if g["kind"] == lib]
+
+        def tab(label, gid, tip=""):
+            b = QToolButton()
+            b.setText(label)
+            b.setToolTip(tip or label)
+            b.setCheckable(True)
+            b.setChecked(self.gal == gid)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setStyleSheet(self.gtab_style)
+            b.clicked.connect(lambda _=False, gid=gid: self._tab_go(gid))
+            lay.addWidget(b)
+            self.gtab_btns.append(b)
+            return b
+        tab(T("전체"), ALL, T("{k} 전체", k=T(KINDS[lib])))
+        for g in gals[:self.MAX_TABS]:
+            tab(g["name"] if len(g["name"]) <= 16 else g["name"][:15] + "…", g["id"], g["name"])
+        if len(gals) > self.MAX_TABS:
+            more = tab(T("더 보기 ▾"), "\0")
+            more.setCheckable(False)
+            mm = QMenu(more)
+            for g in gals[self.MAX_TABS:]:
+                a = mm.addAction(g["name"], lambda gid=g["id"]: self._tab_go(gid))
+                a.setCheckable(True)
+                a.setChecked(self.gal == g["id"])
+            more.setMenu(mm)
+            more.setPopupMode(QToolButton.InstantPopup)
+        self.seg.setVisible(True)
+
+    def _tab_go(self, gid):
+        if gid == "\0":
+            return
+        if self.gal == gid:                             # 지금 연 갤러리를 또 누르면 갤러리 카드 화면으로
+            self.go_galleries()
+        else:
+            self.grid.clearSelection()
+            self.tree.clearSelection()
+            self.open_gallery(gid)
+
     def switch_library(self, i):
         """2D 도면 · 3D 모델 · 문서 단추: 그 종류의 갤러리 카드 화면으로."""
         self.grid.clearSelection()
@@ -600,6 +683,7 @@ class GalleryMixin:
     def _gal_apply(self):
         """갤러리 카드 화면 ↔ 파일 화면에 맞게 도구를 보이고 숨긴다."""
         top = self.gal is None
+        self._gal_tabs()
         for w in (self.tag_box, self.sort_box, self.b_panel, *self.view_btns):
             w.setVisible(not top)
         kname = T(KINDS[min(self.kind, 2)])
@@ -654,6 +738,7 @@ class GalleryMixin:
 
     def gal_fill(self) -> bool:
         """갤러리 카드 화면이면 카드를 채우고 True."""
+        self._gal_tabs()                                # 갤러리를 만들거나 이름을 바꾸면 위 단추 줄도 새로
         if self.gal is not None:
             return False
         n = self.gview.fill(self.items, self.q.text().strip().lower(), min(self.kind, 2))
@@ -887,3 +972,6 @@ def _gal_menu_strings():
 
 
 _gal_menu_strings()
+
+
+dashlang.EN.update({"폴더를 읽는 중…": "Reading folders…", "전체": "All", "더 보기 ▾": "More ▾", "2D 도면 · 3D 모델 · 문서 바꾸기": "Switch 2D drawings · 3D models · documents"})
