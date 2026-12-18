@@ -170,11 +170,26 @@ class Web3D(QWidget):
         if self.web is not None:
             self.web.setGeometry(0, 0, self.width(), self.height())
 
+    def showEvent(self, e):
+        # 라이브러리 창을 닫았다 다시 열면(같은 창을 다시 씀) WebView2 창이 숨은 채 남아
+        # '3D 보기를 준비하는 중…' 글자만 보이는 일이 있었다. 보일 때마다 다시 띄운다.
+        super().showEvent(e)
+        self._reshow()
+
+    def _reshow(self):
+        if self.web is not None:
+            try:
+                self.web.setGeometry(0, 0, self.width(), self.height())
+                self.web.show()
+            except RuntimeError:
+                self.web, self.loaded = None, False
+
     def open(self, path: str):
         from PySide6.QtCore import QUrl
 
         from . import office
         self._make()
+        self._reshow()
         self.path = path
         if not self.loaded:
             self.loaded = True
@@ -289,6 +304,7 @@ class CadPanel(QFrame):
         self.watch.setInterval(1000)
         self.watch.timeout.connect(self._watch_3d)
         self.watch_t = 0.0
+        self.watch_fixed = False
         if self.web is not None:
             self.stack.addWidget(self.web)                         # 3
         v.addWidget(self.stack, 1)
@@ -423,6 +439,7 @@ class CadPanel(QFrame):
                 self.src.setText(note or (T("3D 보기에서 찍은 그림") if cp.snapshot(it.path) else ""))
                 self.web.open(self.model)
                 self.watch_t = time.time()
+                self.watch_fixed = False
                 self.watch.start()
                 return
             img = QImage(custom) if custom else cp.snapshot(self.model)
@@ -524,12 +541,24 @@ class CadPanel(QFrame):
         def got(s):
             if self.item is not it or self.model != model:
                 return
-            st = (s or {}).get("status")
+            s = s or {}
+            st = s.get("status")
+            from . import office
             if st == "ok":
                 self.watch.stop()
+                office.log("cad: 3d ok", os.path.basename(model), s.get("tris"), "tris",
+                           "cached" if s.get("cached") else f"read {s.get('ms')}ms")
             elif st == "error":
                 self.watch.stop()
-                self._no_3d((s or {}).get("msg", ""))
+                office.log("cad: 3d error", os.path.basename(model), s.get("msg", ""))
+                self._no_3d(s.get("msg", ""))
+            elif not st and not self.watch_fixed and time.time() - self.watch_t > 8:
+                # 3D 보기 페이지가 대답하지 않음 (WebView2 창이 사라졌거나 멈춤): 한 번 새로 만든다
+                self.watch_fixed = True
+                office.log("cad: 3d view not answering, recreating", os.path.basename(model))
+                self.web.shutdown()
+                self.web.open(model)
+                self.watch_t = time.time()
         self.web.ask(got)
 
     def _no_3d(self, why: str = ""):
