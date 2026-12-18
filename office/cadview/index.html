@@ -186,28 +186,36 @@ function frame(obj) {
 }
 
 async function putSnapshot(path) {
-  // 카드에 쓸 그림: 밝은 바탕 · 등각 · 480x360
+  // 카드에 쓸 그림: 밝은 바탕 · 등각 · 480x360. 화면의 WebGL 을 그대로 써서 찍는다
+  // (따로 WebGL 을 하나 더 만들면 큰 모델은 모양을 두 번 올리다 실패해서 카드 그림이 안 생겼음)
   const W = 480, H = 360;
-  const rt = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
-  rt.setSize(W, H, false);
-  rt.outputEncoding = THREE.sRGBEncoding;
-  rt.setClearColor(0xf3f4f6);
-  const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 1e7);
-  const l = new THREE.DirectionalLight(0xffffff, 0.75);
-  l.position.set(0.5, 1, 0.8);
-  cam.add(l);
-  const sc = new THREE.Scene();
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x50555f, 0.85));
-  sc.add(cam);
-  const parent = model.parent;
-  sc.add(model);
-  look("iso", cam, null, 0.8);
-  rt.render(sc, cam);
-  const url = rt.domElement.toDataURL("image/png");
-  parent.add(model);
-  rt.dispose();
-  rt.forceContextLoss();
   window.rsState.snap = "saving";
+  let url = "";
+  const size = new THREE.Vector2();
+  renderer.getSize(size);
+  const pr = renderer.getPixelRatio();
+  try {
+    const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 1e7);
+    cam.add(new THREE.DirectionalLight(0xffffff, 0.75).translateX(0.5).translateY(1).translateZ(0.8));
+    scene.add(cam);
+    sun.visible = false;
+    look("iso", cam, null, 0.8);
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    renderer.setClearColor(0xf3f4f6);
+    renderer.render(scene, cam);
+    url = renderer.domElement.toDataURL("image/png");
+    scene.remove(cam);
+    sun.visible = true;
+  } catch (e) {
+    window.rsState.snap = "error " + e;
+  } finally {
+    renderer.setPixelRatio(pr);
+    renderer.setClearColor(bg());
+    resize();
+    renderer.render(scene, camera);
+  }
+  if (!url) { if (window.rsState.snap === "saving") window.rsState.snap = "error render"; return; }
   try {
     const body = await (await fetch(url)).arrayBuffer();
     const r = await fetch("/__cad/thumb?p=" + encodeURIComponent(path), { method: "PUT", body,

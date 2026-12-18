@@ -23,7 +23,7 @@ import sys
 import tempfile
 import threading
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QImage
 
 LONG_SIDE = 3000                # 그림 긴 쪽 픽셀
@@ -221,10 +221,22 @@ def _cache(path: str) -> str | None:
     return os.path.join(data_dir("dwg_hd"), hashlib.sha1(k.encode("utf-8", "surrogatepass")).hexdigest()[:24] + ".png")
 
 
-def cached(path: str) -> QImage | None:
-    """이미 만들어 둔 고화질 그림 (없으면 None)."""
+CARD_SIDE = 520                 # 카드용 작은 그림 긴 쪽 픽셀 (카드마다 3000px 그림을 풀지 않게)
+
+
+def has(path: str) -> bool:
     c = _cache(path)
-    if c and os.path.isfile(c):
+    return bool(c) and os.path.isfile(c)
+
+
+def cached(path: str, small: bool = False) -> QImage | None:
+    """이미 만들어 둔 고화질 그림 (없으면 None). small=True 면 카드용 작은 그림."""
+    c = _cache(path)
+    if not c:
+        return None
+    if small and os.path.isfile(c[:-4] + "_s.png"):
+        c = c[:-4] + "_s.png"
+    if os.path.isfile(c):
         img = QImage(c)
         return None if img.isNull() else img
     return None
@@ -332,7 +344,8 @@ def render(path: str) -> QImage | None:
             shutil.rmtree(work, ignore_errors=True)
         if img is not None:
             img = trim_margins(img, pad=0.02)
-            img.save(out, "PNG")
+            img.scaled(CARD_SIDE, CARD_SIDE, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(out[:-4] + "_s.png", "PNG")
+            img.save(out, "PNG")                         # 큰 그림을 나중에 저장: 이것이 있으면 '다 됨'
             break
     if img is None:
         try:
@@ -343,41 +356,82 @@ def render(path: str) -> QImage | None:
     return img
 
 
-class _Job(QRunnable):
-    def __init__(self, hd, path):
-        super().__init__()
-        self.hd, self.path = hd, path
+def _child(path: str) -> bool:
+    """다른 프로세스(ProcessPoolExecutor)에서 도는 일: Hub 화면과 Python 을 나눠 쓰지 않아 화면이 버벅이지 않는다."""
+    from PySide6.QtGui import QGuiApplication
+    if QGuiApplication.instance() is None:
+        _child_app.append(QGuiApplication(["dwghd"]))        # 글자를 그리려면 Qt 앱이 하나 있어야 함 (창은 안 띄움)
+    try:
+        return render(path) is not None
+    except Exception:
+        return False
 
-    def run(self):
-        ok = False
-        try:
-            ok = render(self.path) is not None
-        except Exception:
-            ok = False
-        self.hd._finish(self.path, ok)
+
+_child_app: list = []
 
 
 class DwgHD(QObject):
-    """고화질 그림 만들기 줄. want(path) 로 부탁하면 한 번에 하나씩 만들고 done(path) 를 보낸다."""
+    """고화질 그림 만들기 줄. want(path) 로 부탁하면 따로 도는 프로세스 WORKERS 개가 나눠 만들고 done(path) 를 보낸다.
+    오른쪽 미리보기 칸에서 고른 파일(first=True)이 줄 맨 앞."""
     done = Signal(str)
+    WORKERS = 2
 
     def __init__(self):
         super().__init__()
-        self.pool = QThreadPool(self)
-        self.pool.setMaxThreadCount(1)
-        self.busy: set[str] = set()
+        self.busy: set[str] = set()                 # 줄에 있거나 만드는 중
+        self.queue: list[tuple[int, int, str]] = []  # (우선순위, 순번, 경로) — 작은 것이 먼저
+        self.running = 0
+        self.seq = 0
         self.lock = threading.Lock()
+        self.pool = None
+        from PySide6.QtCore import QCoreApplication
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.shutdown)       # Hub 를 끄면 그리던 프로세스도 기다리지 않고 정리
+
+    def _pool(self):
+        if self.pool is None:
+            import multiprocessing
+            from concurrent.futures import ProcessPoolExecutor
+            n = max(1, min(self.WORKERS, (os.cpu_count() or 2) // 2))
+            self.WORKERS = n
+            self.pool = ProcessPoolExecutor(max_workers=n, mp_context=multiprocessing.get_context("spawn"))
+        return self.pool
 
     def want(self, path: str, first: bool = False) -> bool:
-        """만들어야 하면 줄에 넣는다. first=True 면 줄 맨 앞 (오른쪽 미리보기 칸에서 고른 파일)."""
-        if not available() or cached(path) is not None or failed(path):
+        """만들어야 하면 줄에 넣는다."""
+        if not available() or has(path) or failed(path):
             return False
         with self.lock:
             if path in self.busy:
+                if first:                            # 이미 줄에 있으면 맨 앞으로
+                    for i, (_p, n, q) in enumerate(self.queue):
+                        if q == path:
+                            self.queue[i] = (-1, n, q)
+                            self.queue.sort()
+                            break
                 return True
             self.busy.add(path)
-        self.pool.start(_Job(self, path), 10 if first else 0)
+            self.seq += 1
+            self.queue.append((-1 if first else 0, self.seq, path))
+            self.queue.sort()
+        self._pump()
         return True
+
+    def _pump(self):
+        while True:
+            with self.lock:
+                if self.running >= self.WORKERS or not self.queue:
+                    return
+                _p, _n, path = self.queue.pop(0)
+                self.running += 1
+            try:
+                fut = self._pool().submit(_child, path)
+            except Exception:
+                self._finish(path, False)
+                continue
+            fut.add_done_callback(lambda f, path=path: self._finish(path, not f.cancelled() and f.exception() is None
+                                                                    and bool(f.result())))
 
     def pending(self, path: str) -> bool:
         with self.lock:
@@ -386,8 +440,14 @@ class DwgHD(QObject):
     def _finish(self, path, ok):
         with self.lock:
             self.busy.discard(path)
+            self.running = max(0, self.running - 1)
         if ok:
             self.done.emit(path)                         # 다른 스레드에서 보내도 Qt 가 화면 스레드로 넘겨 준다
+        self._pump()
+
+    def shutdown(self):
+        if self.pool is not None:
+            self.pool.shutdown(wait=False, cancel_futures=True)
 
 
 _hd: list[DwgHD] = []
@@ -406,7 +466,18 @@ def smoke(dwg: str, out_png: str) -> int:
     with open(out_png + ".log", "w", encoding="utf-8") as f:
         f.write(f"oda={oda()} acad={console()}\n")
         try:
-            img = render(dwg)
+            if os.environ.get("DWG_HD_POOL"):              # 실제 Hub 처럼 따로 도는 프로세스로 만들기
+                from PySide6.QtCore import QEventLoop, QTimer
+                loop = QEventLoop()
+                hd().done.connect(lambda _p: loop.quit())
+                QTimer.singleShot(TIMEOUT * 1000, loop.quit)
+                f.write(f"want={hd().want(dwg, first=True)}\n")
+                loop.exec()
+                img = cached(dwg)
+                f.write(f"small={None if cached(dwg, small=True) is None else cached(dwg, small=True).size().toTuple()}\n")
+                hd().shutdown()
+            else:
+                img = render(dwg)
         except Exception as e:
             import traceback
             f.write("EXCEPTION " + traceback.format_exc() + "\n")
