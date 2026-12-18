@@ -2394,7 +2394,7 @@ class MailPreview(QFrame):
 
 class MailSection(Section):
     def __init__(self, page):
-        super().__init__(page, "mail", "E-Mail")
+        super().__init__(page, "mail", T("이메일"))
         self.box = Mailbox()
         self.box.updated.connect(self.refresh)
         self.box.body_ready.connect(self._body_ready)
