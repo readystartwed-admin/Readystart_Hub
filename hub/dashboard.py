@@ -1644,8 +1644,25 @@ class LibrarySection(Section):
             else:
                 row.addWidget(b, 1)
 
+    _open_dlg = None
+
     def open_all(self):
-        LibraryDialog(self.win, self.kind, self.page).exec()
+        d = LibrarySection._open_dlg
+        try:
+            if d is not None and d.isVisible():             # 이미 열려 있으면 새로 만들지 않고 그 창을 앞으로
+                d.set_kind(self.kind)
+                d.raise_()
+                d.activateWindow()
+                return
+        except RuntimeError:
+            pass
+        d = LibraryDialog(self.win, self.kind, self.page)
+        d.setAttribute(Qt.WA_DeleteOnClose, True)            # 닫으면 창 · 3D 보기(WebView2) · 그림 만들기를 모두 정리
+        LibrarySection._open_dlg = d
+        try:
+            d.exec()
+        finally:
+            LibrarySection._open_dlg = None
 
     def _kind(self, i):
         """종류 판을 누르면 그 종류를 고르고 갤러리(추가 · 빼기 · 상태 정리)를 연다."""
@@ -2098,6 +2115,11 @@ class LibraryDialog(GalleryMixin, QDialog):
     def done(self, r):
         from . import office
         office.on_cad_thumb = None                     # 창을 닫으면 3D 그림 알림을 받을 곳이 없다
+        try:
+            self.panel.close_3d()                      # 3D 보기(WebView2)는 닫을 때 바로 없앤다: 남아 있으면 계속 그려 대시보드가 느려짐
+            self.delegate.loader.stop()
+        except Exception:
+            pass
         super().done(r)
 
     def _custom_changed(self, path):
@@ -2137,6 +2159,8 @@ class LibraryDialog(GalleryMixin, QDialog):
         """3D 모델 카드 중 그림이 없는 것을 미리보기 칸의 3D 보기로 하나씩 열어 카드 그림을 저절로 만든다.
         파일을 고르면 멈추고, 한 번 해 본 파일은 이 창에서 다시 하지 않는다."""
         p = self.panel
+        if self.kind != 1:                             # 3D 모델 탭을 볼 때만 (다른 탭에서 3D 보기를 띄우지 않음)
+            return
         if not self.isVisible() or not p.isVisible() or p.web is None or p.batching or p.item is not None \
                 or not cadpreview.opt(self.st, "library/pv_step"):
             return
