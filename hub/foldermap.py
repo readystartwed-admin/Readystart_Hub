@@ -121,6 +121,37 @@ def reveal(path: str):
         pass
 
 
+import weakref  # noqa: E402
+_LIVE_MAPS: "weakref.WeakSet" = weakref.WeakSet()     # 살아 있는 지도 (진단 기록용)
+
+
+def _proc_mem_mb() -> int:
+    """이 프로그램이 쓰는 메모리(MB). Windows = Private Bytes, 그 밖 = 상주 메모리."""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+                            ("PrivateUsage", ctypes.c_size_t)]
+            c = PMC()
+            c.cb = ctypes.sizeof(PMC)
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            if ctypes.windll.psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+                return int(c.PrivateUsage // 2 ** 20)
+            return -1
+        with open("/proc/self/statm") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 2 ** 20
+    except Exception:
+        return -1
+
+
 # 데이터 (대시보드 · 크게 보기 창이 같이 쓴다) ---------------------------------------
 class Store(QObject):
     loaded = Signal(object)        # FolderData
@@ -304,10 +335,12 @@ class Canvas(QWidget):
         self.update()
         self.view_changed.emit()
 
+    ZOOM_MAX = 12.0
+
     def zoom(self, f, at: QPointF | None = None):
         at = at or self.view_rect().center()
         wx, wy = self.to_world(at)
-        self.scale = max(0.05, min(self.scale * f, 12.0))
+        self.scale = max(0.05, min(self.scale * f, self.ZOOM_MAX))
         self.cx = wx - (at.x() - self.mid()) / self.scale
         self.cy = wy - (at.y() - self.height() / 2) / self.scale
         self.update()
@@ -431,11 +464,14 @@ class MapCanvas(Canvas):
     """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (오른쪽 버튼 · 휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
     SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
     SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
-    SPIN_ZOOM = 2.5                     # 이보다 크게 확대하면 자동 회전을 잠시 멈춤
+    FILE_NAMES_ZOOM = 3.2               # 이만큼 확대하면 파일 이름까지 보임
+    ZOOM_MAX = 40.0                     # 마우스 휠 최대 확대 (예전 12배, 사용자 2026-12-18 더 크게)
+    SPIN_ZOOM = 12.0                    # 예전 최대 확대(12배)까지 확대하면 자동 회전을 잠시 멈춤 (사용자 2026-12-18)
     BEAT_MIN, BEAT_MAX, BEAT_SEC = 0.2, 2.0, 2.0   # 박동 속도 범위, 1.0 배일 때 한 번 뛰는 데 걸리는 초
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        _LIVE_MAPS.add(self)
         self._cache = None        # 분류별 선 · 점 (회전 · 숨김 · 검색이 바뀌면 다시 만든다)
         self._pulse = 0.0
         self._timer = QTimer(self, interval=50, timeout=self._tick)
@@ -606,8 +642,28 @@ class MapCanvas(Canvas):
         r = self.data.root if self.data else None
         return (r.x, r.y) if r is not None else (0.0, 0.0)
 
+    def _diag(self, now):
+        """1분마다 hub_log.txt 에 한 줄: 초당 그린 장 수, 한 장 시간, 노드 수, 메모리 (버벅임 원인 찾기용)."""
+        st = self.__dict__.setdefault("_dg", {"t": now, "frames": 0, "ticks": 0})
+        st["ticks"] += 1
+        if now - st["t"] < 60:
+            return
+        try:
+            from . import office
+            mem = _proc_mem_mb()
+            live = len(_LIVE_MAPS)
+            office.log("brain:", f"fps={st['frames'] / (now - st['t']):.1f}", f"ticks={st['ticks'] / (now - st['t']):.1f}",
+                       f"paint_ms={self._layer_ms:.1f}", f"nodes={len(self.data.nodes) if self.data else 0}",
+                       f"scale={self.scale:.2f}", f"spin={int(self._spinning())}", f"gl={int(self._gl is not None)}",
+                       f"maps={live}", f"data_objs={fs.LIVE_DATA[0]}", f"scan_busy={int(store().busy)}",
+                       f"mem_mb={mem}")
+        except Exception:
+            pass
+        st.update(t=now, frames=0, ticks=0)
+
     def _tick(self):
         now = time.perf_counter()
+        self._diag(now)
         dt = min(0.25, now - self._last_tick) if self._last_tick else 0.05
         self._last_tick = now
         k = dt / 0.05                      # 간격이 늘어도 도는 속도 · 맥박은 그대로
@@ -937,7 +993,7 @@ class MapCanvas(Canvas):
         W, H = self.width(), self.height()
         mx, my = self.mid(), H / 2
         cx, cy = self.cx, self.cy
-        show_files = s >= 3.2 and not limit      # 움직이는 중에는 폴더 이름만 (파일 수만 개 위치 계산을 건너뜀)
+        show_files = s >= self.FILE_NAMES_ZOOM and not limit      # 움직이는 중에는 폴더 이름만 (파일 수만 개 위치 계산을 건너뜀)
         hidden = self.hidden
         cand = []
         if show_files:
@@ -1039,6 +1095,8 @@ class MapCanvas(Canvas):
     def paint_gl_frame(self, p: QPainter, view):
         """그래픽카드 판 한 장: 배경(QPainter) → 점 · 선(그래픽카드) → 이름표 · 표시(QPainter)."""
         t0 = time.perf_counter()
+        if "_dg" in self.__dict__:
+            self._dg["frames"] += 1
         d = self.data
         if not d or not d.cats:
             self.paint_bg(p)
@@ -2382,7 +2440,9 @@ class FolderGuide(QFrame):
         self.empty_btn.clicked.connect(self.open_setup)
         self.empty_btn.hide()
         self.st.loaded.connect(self.set_data)
-        self.st.started.connect(lambda: self._status(T("업무 폴더를 살펴보는 중…")))
+        # lambda 로 이으면 이 화면이 지워져도 연결이 남아 화면 전체(지도 데이터 포함)가 메모리에 계속 남고,
+        # 다시 살펴볼 때 지워진 글자칸을 건드려 오류가 났다 → 메서드로 이어 화면과 함께 끊기게 한다
+        self.st.started.connect(self._scan_started)
         self.st.progress.connect(self._progress)     # 다른 스레드에서 옴: 메서드로 이어야 화면 스레드에서 실행된다
         self.map.view_changed.connect(self._view_changed)
         self.set_view(0)
@@ -2590,7 +2650,9 @@ class FolderGuide(QFrame):
         nd = sum(1 for n in d.nodes if n.kind in ("dir", "cat"))
         nf = sum(1 for n in d.nodes if n.kind == "file")
         msg = T("분류 {c} · 폴더 {d} · 파일 {f}", c=len(d.cats), d=f"{nd:,}", f=f"{nf:,}")
-        if d.skipped:
+        if getattr(d, "partial", False):
+            msg += T(" (한도를 넘은 폴더 · 파일은 생략)")
+        elif d.skipped:
             msg += T(" (+{n} 생략)", n=f"{d.skipped:,}")
         self.stats_changed.emit(msg)
         if self.search.text():
@@ -2599,6 +2661,31 @@ class FolderGuide(QFrame):
 
     def _progress(self, n):
         self._status(T("업무 폴더를 살펴보는 중…  파일 {n}개", n=f"{n:,}"))
+
+    def release(self):
+        """화면을 지우기 전에 부른다: 지도 데이터 · 그림 캐시를 놓아 Python 쪽에 남은 참조가 있어도 메모리가 크게 남지 않게."""
+        for sig, slot in ((self.st.loaded, self.set_data), (self.st.started, self._scan_started),
+                          (self.st.progress, self._progress)):
+            try:
+                sig.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        try:
+            self.map._timer.stop()
+        except RuntimeError:
+            pass
+        for w in (self.map, self.tree):
+            for k in ("data", "_cache", "_names", "_names_img", "_backdrop", "_dir_nodes"):
+                if k in w.__dict__:
+                    w.__dict__[k] = None
+            if "_groups" in w.__dict__:
+                w.__dict__["_groups"] = []
+            if "_lbl" in w.__dict__:
+                w.__dict__["_lbl"] = {}
+        self.data = None
+
+    def _scan_started(self):
+        self._status(T("업무 폴더를 살펴보는 중…"))
 
     def _status(self, txt, button=False):
         self.status.setText(txt)
@@ -2858,6 +2945,7 @@ class FolderGuide(QFrame):
         top = self.window()
         dlg.resize(int(top.width() * 0.94), int(top.height() * 0.92))
         dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.finished.connect(g.release)
         dlg.show()
 
     @staticmethod
@@ -2883,7 +2971,9 @@ class FolderGuide(QFrame):
         QTimer.singleShot(0, self.place_overlays)
         # 대시보드로 돌아왔을 때 읽은 지 10분이 넘었으면 다시 읽는다 (그사이 바뀐 폴더 · 파일 반영)
         d = self.st.data
-        if d is not None and not self.st.busy and time.time() - d.scanned_at > 600 and not self.preview.isVisible():
+        # 살펴보는 데 오래 걸리는 큰 폴더(드라이브 전체 등)는 덜 자주: 걸린 시간의 60배, 최소 10분
+        again = max(600.0, getattr(d, "scan_secs", 0.0) * 60) if d is not None else 600.0
+        if d is not None and not self.st.busy and time.time() - d.scanned_at > again and not self.preview.isVisible():
             self.st.load(force=True)
 
     def place_overlays(self):

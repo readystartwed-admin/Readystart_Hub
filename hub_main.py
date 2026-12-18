@@ -136,6 +136,10 @@ def main():
         from hub.libpanel import smoke as lib_smoke
         i = sys.argv.index("--library-smoke")
         sys.exit(lib_smoke(sys.argv[i + 1], sys.argv[i + 2] if i + 2 < len(sys.argv) else "library_smoke.png"))
+    if "--dwg-hd-smoke" in sys.argv:            # CI 확인용: DWG 고화질 그림 (ODA → ezdxf / AutoCAD) 만들어 보기
+        from hub import dwghd
+        i = sys.argv.index("--dwg-hd-smoke")
+        sys.exit(dwghd.smoke(sys.argv[i + 1], sys.argv[i + 2]))
     if "--office-smoke" in sys.argv:            # CI 확인용: 설계사무소 화면만 띄워 보고 종료
         from hub.office import smoke
         i = sys.argv.index("--office-smoke")

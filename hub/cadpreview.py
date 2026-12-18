@@ -33,6 +33,7 @@ CUSTOM_KEY = "library/custom_thumbs"                         # {파일 경로: �
 OPTS = [
     ("library/pv_on", True),          # 카드에 미리보기 그림
     ("library/pv_dwg", True),         # DWG 안의 미리보기 그림
+    ("library/pv_dwg_hd", True),      # DWG 고화질: PC 에 AutoCAD 가 있으면 AutoCAD 로 다시 그림 (hub/dwghd.py)
     ("library/pv_step", True),        # STEP 3D 보기 · 3D 그림
     ("library/pv_prt", True),         # PRT · SolidWorks 안의 미리보기 그림
     ("library/pv_shell", True),       # Windows 탐색기 썸네일 (CAD 프로그램이 깔려 있으면)
@@ -374,7 +375,14 @@ def auto_thumbnail(path: str, ext: str, flags: dict) -> QImage | None:
     img = None
     try:
         if ext == ".dwg" and flags.get("library/pv_dwg", True):
-            img = dwg_thumbnail(path)
+            img = None
+            if flags.get("library/pv_dwg_hd", True):
+                from . import dwghd
+                img = dwghd.cached(path)
+                if img is None:
+                    dwghd.hd().want(path)                  # 다 되면 dwghd.hd().done → Loader 가 다시 그림
+            if img is None:
+                img = dwg_thumbnail(path)
         elif ext in STEP_EXTS and flags.get("library/pv_step", True):
             img = snapshot(path)
         elif ext in (".prt", ".asm") and flags.get("library/pv_prt", True):
@@ -420,6 +428,12 @@ class Loader(QObject):
         self.cache: dict[str, QImage | None] = {}
         self.busy: set[str] = set()
         self.lock = threading.Lock()
+        from . import dwghd
+        dwghd.hd().done.connect(self._hd_done)
+
+    def _hd_done(self, path):
+        self.forget(path)
+        self.ready.emit(path)
 
     def get(self, path: str, ext: str, flags: dict, size: QSize) -> QImage | None:
         with self.lock:

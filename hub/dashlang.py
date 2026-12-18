@@ -35,6 +35,7 @@ def T(s: str, **kw) -> str:
 
 
 EN: dict[str, str] = {
+    "이메일": "E-Mail",
     # 공통
     "열기": "Open", "폴더에서 보기": "Show in folder", "경로 복사": "Copy path", "상태 정리": "Set status",
     "상태 지우기": "Clear status", "새로 고침": "Refresh", "더 보기": "More", "취소": "Cancel", "연결": "Connect",
@@ -145,7 +146,7 @@ EN: dict[str, str] = {
     "오른쪽 버튼: 폴더에서 보기 · 상태 정리": "Right-click: show in folder · set status",
     # 세컨드 브레인
     "세컨드 브레인": "Second Brain", "업무 폴더를 살펴보는 중…": "Scanning work folders…",
-    "분류 {c} · 폴더 {d} · 파일 {f}": "{c} categories · {d} folders · {f} files", " (+{n} 생략)": " (+{n} skipped)",
+    "분류 {c} · 폴더 {d} · 파일 {f}": "{c} categories · {d} folders · {f} files", " (+{n} 생략)": " (+{n} skipped)", " (한도를 넘은 폴더 · 파일은 생략)": " (folders · files over the limit skipped)",
     "업무 폴더를 살펴보는 중…  파일 {n}개": "Scanning work folders…  {n} files",
     "분류 설정 — 보여 줄 폴더 · 드라이브와 분류를 고릅니다": "Category settings — choose folders, drives and categories to show",
     "분류 목록 숨기기 / 보기": "Hide / show the category list",
