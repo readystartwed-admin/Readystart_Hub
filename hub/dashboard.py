@@ -1528,6 +1528,9 @@ def file_menu(parent, win, n, settings, after) -> QMenu:
     m.addAction(T("열기"), lambda: win.open_path(n.path))
     m.addAction(T("폴더에서 보기"), lambda: reveal(n.path))
     m.addAction(T("경로 복사"), lambda: QGuiApplication.clipboard().setText(n.path))
+    from . import libsave                                 # 내려받기: 다른 폴더에 복사 · ZIP
+    m.addAction(T("다른 폴더에 저장…"), lambda: libsave.save_to_folder(parent, settings, [n.path]))
+    m.addAction(T("ZIP 으로 묶어 저장…"), lambda: libsave.save_zip(parent, settings, [n.path]))
     m.addSeparator()
     sub = m.addMenu(T("상태 정리"))
     tag_menu(sub, parent, settings, _tags(settings).get(n.path), lambda t: _set_tag(settings, n.path, t, after))
@@ -1721,11 +1724,11 @@ class CardDelegate(QStyledItemDelegate):
             if f.get("library/pv_doc", True):
                 try:
                     st = os.stat(path)
-                    pv = docpreview.preview(path, ext, st.st_mtime) if st.st_size < 50_000_000 else None
+                    img = docpreview.card_image(path, ext, st.st_mtime) if st.st_size < 50_000_000 else None
                 except OSError:
-                    pv = None
-                if pv is not None and pv.image is not None:
-                    pm = self._fit(path, pv.image, fill=True)
+                    img = None
+                if img is not None:                      # PDF 첫 쪽 · 워드 · 엑셀 · 피피티 · 한글 첫 쪽
+                    pm = self._fit(path, img, fill=True)
         else:
             img = self.loader.get(path, ext, f, QSize(self.W, self.TH))
             if img is None and not self.loader.known(path):
@@ -1830,8 +1833,11 @@ class CardDelegate(QStyledItemDelegate):
         p.restore()
 
 
-class LibraryDialog(QDialog):
-    """라이브러리 갤러리: 2D 도면 · 3D 모델 · 문서 · 모두 / 상태 · 검색 / 격자 · 목록 / 추가 · 빼기 · 상태 정리."""
+from .libgallery import GalleryMixin  # noqa: E402  (갤러리 카드 화면)
+
+
+class LibraryDialog(GalleryMixin, QDialog):
+    """라이브러리: 갤러리 카드 → 그 안의 2D 도면 · 3D 모델 · 문서 · 모두 / 상태 · 검색 / 격자 · 목록 / 추가 · 빼기 · 상태 정리."""
 
     def __init__(self, win, kind, page):
         super().__init__(win)
@@ -1878,6 +1884,7 @@ class LibraryDialog(QDialog):
             sh.addWidget(b)
             self.kind_btns.append(b)
         head.addWidget(seg)
+        self.seg = seg
         head.addStretch(1)
         b_pv = _tool("sliders", T("미리보기 설정"), 30)
         b_pv.clicked.connect(self.preview_settings)
@@ -1913,6 +1920,13 @@ class LibraryDialog(QDialog):
         am = QMenu(add)
         am.aboutToShow.connect(lambda: self._fill_add_menu(am))
         add.setMenu(am)
+        self.dl = pill(T("내려받기"), "outline")       # 고른 항목을 폴더에 복사 · ZIP 으로 저장
+        self.dl.setToolTip(T("고른 파일을 원하는 폴더에 복사하거나 ZIP 하나로 묶어 저장 (Ctrl+S)"))
+        dm = QMenu(self.dl)
+        dm.addAction(T("폴더에 저장…"), self.save_selected)
+        dm.addAction(T("ZIP 으로 묶어 저장…"), self.save_selected_zip)
+        self.dl.setMenu(dm)
+        bar.addWidget(self.dl)
         bar.addWidget(add)
         v.addLayout(bar)
         # 격자 / 목록
@@ -1967,6 +1981,7 @@ class LibraryDialog(QDialog):
         split.setStretchFactor(1, 2)
         self.split = split
         self._fit_cols(cadpreview.opt(self.st, "library/pv_panel"))
+        self._gal_setup(v)                          # 길 안내 줄 + 갤러리 카드 격자 (hub/libgallery.py)
         v.addWidget(split, 1)
         self.grid.itemSelectionChanged.connect(self._sel_changed)
         self.tree.itemSelectionChanged.connect(self._sel_changed)
@@ -1976,16 +1991,20 @@ class LibraryDialog(QDialog):
         self.empty.setAlignment(Qt.AlignCenter)
         self.empty.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.stack.installEventFilter(self)
-        v.addWidget(text(T("두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리 · 라이브러리에서 빼기  ·  "
-                           "Delete 키로 고른 항목 빼기 (파일은 지우지 않음)"), "sub"))
+        self.help = text(T("두 번 누르면 열기 · 오른쪽 버튼으로 갤러리에 넣기 · 폴더에서 보기 · 상태 정리 · 라이브러리에서 빼기  ·  "
+                           "Ctrl+S 고른 항목 내려받기 · Backspace 갤러리로 돌아가기"), "sub")
+        v.addWidget(self.help)
         from PySide6.QtGui import QKeySequence, QShortcut
         QShortcut(QKeySequence.Delete, self, activated=self._hide_selected)
+        QShortcut(QKeySequence.Save, self, activated=self.save_selected)          # Ctrl+S: 고른 항목 내려받기
         QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self.close)       # Esc: 창 닫기
         self.set_panel(cadpreview.opt(self.st, "library/pv_panel"))
         self.view = int(self.st.value("library/view", 0) or 0)
         self.reload()
         self.set_kind(kind)
         self.set_view(self.view)
+        self._gal_apply()                           # 처음에는 갤러리 카드 화면
+        self._dl_state()
 
     # 데이터 ----------------------------------------------------------------
     def reload(self, fresh=False):
@@ -2002,8 +2021,9 @@ class LibraryDialog(QDialog):
         i = self.tag_box.findData(cur) if cur is not None else 0
         self.tag_box.setCurrentIndex(max(0, i))
         self.tag_box.blockSignals(False)
+        scope = self.scope_items()                  # 지금 연 갤러리 안의 파일
         for i, b in enumerate(self.kind_btns):
-            n = len(self.items) if i == len(LIBRARY) else sum(1 for x in self.items if _kind_of(x.ext) == i)
+            n = len(scope) if i == len(LIBRARY) else sum(1 for x in scope if _kind_of(x.ext) == i)
             name = LIBRARY[i][0] if i < len(LIBRARY) else "모두"
             b.setText(f"{T(name)}  {n:,}")
 
@@ -2047,7 +2067,7 @@ class LibraryDialog(QDialog):
         self.split.setSizes([gw, self.PANEL_W])
 
     def set_panel(self, on: bool):
-        self.panel.setVisible(on)
+        self.panel.setVisible(on and self.gal is not None)     # 갤러리 카드 화면에서는 미리보기 칸을 숨긴다
         self.b_panel.setChecked(on)
 
     def toggle_panel(self):
@@ -2059,11 +2079,19 @@ class LibraryDialog(QDialog):
         if on:
             self._sel_changed()
 
+    def _dl_state(self):
+        n = len(self.selected())
+        self.dl.setEnabled(n > 0)
+        self.dl.setText(T("내려받기 ({n})", n=n) if n else T("내려받기"))
+
     def _sel_changed(self):
+        self._dl_state()
         if not self.panel.isVisible():
             return
         sel = self.selected()
         it = sel[0] if len(sel) == 1 else None
+        if it is not None and self.panel.batching:
+            self.panel.batch_cancel = True              # 저절로 만들던 3D 카드 그림은 멈추고 고른 파일을 보여 준다
         if it is not self.panel.item:
             self.panel.show_item(it)
 
@@ -2103,20 +2131,45 @@ class LibraryDialog(QDialog):
         for j, b in enumerate(self.kind_btns):
             b.setChecked(j == i)
         self.fill()
+        QTimer.singleShot(900, self._auto_3d)
+
+    def _auto_3d(self):
+        """3D 모델 카드 중 그림이 없는 것을 미리보기 칸의 3D 보기로 하나씩 열어 카드 그림을 저절로 만든다.
+        파일을 고르면 멈추고, 한 번 해 본 파일은 이 창에서 다시 하지 않는다."""
+        p = self.panel
+        if not self.isVisible() or not p.isVisible() or p.web is None or p.batching or p.item is not None \
+                or not cadpreview.opt(self.st, "library/pv_step"):
+            return
+        tried = self.__dict__.setdefault("_auto_tried", set())
+        paths = [it.path for it in self.shown() if it.ext in cadpreview.STEP_EXTS and it.path not in tried
+                 and cadpreview.snapshot(it.path) is None and not cadpreview.custom_image(self.st, it.path)]
+        if not paths:
+            return
+
+        def progress(i, n):
+            tried.add(paths[i - 1])
+            p.src.setText(T("3D 카드 그림 만드는 중 {i} / {n}… (파일을 고르면 멈춤)", i=i, n=n))
+
+        def done(_n):
+            if p.item is None:
+                p.show_item(None)
+        p.batch_snapshots(paths, progress, done)
 
     def set_view(self, i):
         self.view = i
         self.st.setValue("library/view", i)
         for j, b in enumerate(self.view_btns):
             b.setChecked(j == i)
-        self.stack.setCurrentIndex(i)
+        self.stack.setCurrentIndex(i if self.gal is not None else 2)
+        if hasattr(self, "dl"):
+            self._dl_state()
 
     def shown(self) -> list[LibItem]:
         q = self.q.text().strip().lower()
         tv = self.tag_box.currentData()             # "" = 모든 상태, "\0" = 상태 없음, 그 밖 = 상태 이름 (저장 값은 한국어)
         tsel = None if tv == "\0" else (tv or "")
         out = []
-        for it in self.items:
+        for it in self.scope_items():
             if self.kind < len(LIBRARY) and _kind_of(it.ext) != self.kind:
                 continue
             if q and q not in it.path.lower():
@@ -2130,6 +2183,8 @@ class LibraryDialog(QDialog):
         return out
 
     def fill(self):
+        if self.gal_fill():
+            return
         rows = self.shown()
         from PySide6.QtWidgets import QListWidgetItem
         self.grid.clear()
@@ -2151,7 +2206,9 @@ class LibraryDialog(QDialog):
         self.empty.setVisible(not rows)
         QTimer.singleShot(0, self._place_empty)
         no_dirs = not _jget(self.st, LIB_DIRS, []) and not lib_use_brain(self.st)
-        if not rows:
+        if not rows and self.gal_empty_text():
+            self.empty.setText(self.gal_empty_text())
+        elif not rows:
             if no_dirs:
                 self.empty.setText(T("라이브러리에 보일 폴더를 아직 고르지 않았습니다.") + "\n" +
                                    T("위 '＋ 추가' 로 폴더를 넣으면 그 안의 도면 · 3D 모델 · 문서가 여기에 보입니다."))
@@ -2161,6 +2218,8 @@ class LibraryDialog(QDialog):
 
     # 고르기 · 메뉴 --------------------------------------------------------------
     def selected(self) -> list[LibItem]:
+        if self.gal is None:
+            return []
         if self.view == 0:
             return [x.data(Qt.UserRole) for x in self.grid.selectedItems()]
         return [x.data(0, Qt.UserRole) for x in self.tree.selectedItems()]
@@ -2171,11 +2230,17 @@ class LibraryDialog(QDialog):
             return
         gpos = (w.viewport() if hasattr(w, "viewport") else w).mapToGlobal(pos)
         if len(sel) == 1:
-            file_menu(w, self.win, sel[0], self.st, self.changed).exec(gpos)
+            m = file_menu(w, self.win, sel[0], self.st, self.changed)
+            self.gal_menu(m, sel)
+            m.exec(gpos)
             return
         m = QMenu(w)
         sub = m.addMenu(T("상태 정리 ({n}개)", n=len(sel)))
         tag_menu(sub, w, self.st, None, lambda t: self._tag_many(sel, t))
+        m.addSeparator()
+        m.addAction(T("다른 폴더에 저장 ({n}개)…", n=len(sel)), self.save_selected)
+        m.addAction(T("ZIP 으로 묶어 저장 ({n}개)…", n=len(sel)), self.save_selected_zip)
+        self.gal_menu(m, sel)
         m.addAction(T("라이브러리에서 빼기 ({n}개, 파일은 그대로)", n=len(sel)), self._hide_selected)
         m.exec(gpos)
 
@@ -2188,6 +2253,14 @@ class LibraryDialog(QDialog):
                 tags.pop(it.path, None)
         self.st.setValue("library/tags", json.dumps(tags, ensure_ascii=False))
         self.changed()
+
+    def save_selected(self):
+        from . import libsave
+        libsave.save_to_folder(self, self.st, [x.path for x in self.selected()])
+
+    def save_selected_zip(self):
+        from . import libsave
+        libsave.save_zip(self, self.st, [x.path for x in self.selected()])
 
     def _hide_selected(self):
         sel = self.selected()
@@ -2205,7 +2278,7 @@ class LibraryDialog(QDialog):
         hidden = _jget(self.st, LIB_HIDDEN, [])
         if dirs or extra:
             m.addSeparator()
-            sub = m.addMenu(T("추가한 위치 관리 ({n})", n=len(dirs) + len(extra)))
+            sub = m.addMenu(T("폴더 관리 ({n})", n=len(dirs) + len(extra)))
             for d in dirs:
                 sub.addAction(T("빼기: {p}", p=d), lambda d=d: self._remove_dir(d))
             if extra:
