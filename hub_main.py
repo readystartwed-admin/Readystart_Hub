@@ -144,6 +144,11 @@ def main():
         from hub.office import smoke
         i = sys.argv.index("--office-smoke")
         sys.exit(smoke(sys.argv[i + 1] if i + 1 < len(sys.argv) else "office_smoke.png"))
+    try:
+        from hub import watchdog
+        watchdog.start(qapp)                    # '응답 없음' 일 때 무엇을 하고 있었는지 hub_log.txt 에 남김
+    except Exception:
+        pass
     ctl = HubApp(qapp, auto)  # noqa: F841
     sys.exit(qapp.exec())
 

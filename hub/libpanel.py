@@ -169,7 +169,7 @@ class Web3D(QWidget):
             self.loaded = True
             self.web.setUrl(QUrl(office.cad_url(path, "en" if dashlang.en() else "ko", not theme.dark_mode)))
         else:
-            self.web.runJavaScript(f"rsOpen({json.dumps(path)})")
+            self.web.runJavaScript(f"rsOpen({json.dumps(path)})", lambda _r: None)   # 이 PySide 는 콜백이 꼭 있어야 함
 
     def ask(self, cb):
         """3D 보기 상태 (status: loading · ok · error, snap: saved …)."""
