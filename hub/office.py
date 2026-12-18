@@ -40,6 +40,7 @@ mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("model/gltf-binary", ".glb")
 mimetypes.add_type("application/json", ".json")
 mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("text/javascript", ".js")   # Windows 레지스트리가 .js 를 text/plain 으로 바꿔 두면 3D 보기 worker 가 막힐 수 있음
 
 _server: http.server.ThreadingHTTPServer | None = None
 _port = 0
@@ -76,7 +77,8 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
 
     # ------------------------------------------------ 라이브러리 3D 미리보기 (office/cadview ↔ hub/cadpreview.py)
     def _cad(self, method: str):
-        """GET /__cad/file?p=경로 : STEP · IGES 파일 내용,  PUT /__cad/thumb?p=경로 : 3D 보기가 찍은 카드 그림 저장.
+        """GET /__cad/file?p=경로 : STEP · IGES 파일 내용,  PUT /__cad/thumb?p=경로 : 3D 보기가 찍은 카드 그림 저장,
+        GET · PUT /__cad/mesh?p=경로 : 한 번 읽은 3D 모양 (다음에는 STEP 을 다시 읽지 않고 바로 연다).
         이 Hub 가 연 페이지만 (X-Readystart = SYNC_KEY), 3D 모델 파일만 읽는다."""
         from urllib.parse import parse_qs, urlsplit
 
@@ -99,6 +101,24 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
                 with open(p, "rb") as f:
                     shutil.copyfileobj(f, self.wfile, 1024 * 1024)
                 return
+            if u.path == "/__cad/mesh" and method == "GET":     # 한 번 읽어 맡겨 둔 모양 (없으면 204)
+                mp = cadpreview.mesh_file(p)
+                if not mp:
+                    return self._send(204)
+                size = os.path.getsize(mp)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(size))
+                self.end_headers()
+                with open(mp, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile, 1024 * 1024)
+                return
+            if u.path == "/__cad/mesh" and method == "PUT":
+                n = int(self.headers.get("Content-Length") or 0)
+                ok = cadpreview.save_mesh(p, self.rfile, n)
+                log("cad: mesh saved" if ok else "cad: mesh not saved", os.path.basename(p),
+                    f"{n // 1024}KB read {self.headers.get('X-Read-Ms', '?')}ms")
+                return self._json({"ok": ok}, 200 if ok else 413)
             if u.path == "/__cad/thumb" and method == "PUT":
                 n = int(self.headers.get("Content-Length") or 0)
                 if n <= 0 or n > 8 * 1024 * 1024:
