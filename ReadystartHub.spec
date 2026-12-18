@@ -25,7 +25,7 @@ a = Analysis(
            ('assets/banner_01.jpg', 'assets'), ('assets/banner_04.jpg', 'assets'), ('assets/banner_05.jpg', 'assets'),
            ('assets/banner_06.jpg', 'assets'),
            ('office', 'office')],   # 3D 설계사무소 (hub/office.py)
-    hiddenimports=['truststore', 'pypdfium2', 'pypdfium2_raw', 'PySide6.QtSvg'] +   # pypdfium2: 세컨드 브레인 PDF 미리보기
+    hiddenimports=['truststore', 'pypdfium2', 'pypdfium2_raw', 'PySide6.QtSvg', 'xlrd'] +   # pypdfium2: 세컨드 브레인 PDF 미리보기
                    collect_submodules('ezdxf', filter=lambda n: (not n.startswith('ezdxf.addons') or n.startswith('ezdxf.addons.drawing'))
                                       and n.split('.')[-1] not in ('matplotlib', 'pymupdf', 'pyqt', 'qtviewer')) +            # DWG 고화질 미리보기 (hub/dwghd.py, ODA → DXF → ezdxf)
                    (['PySide6.QtWebView'] if sys.platform.startswith('win') else []),
