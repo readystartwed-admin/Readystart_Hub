@@ -2064,6 +2064,8 @@ class LibraryDialog(QDialog):
             return
         sel = self.selected()
         it = sel[0] if len(sel) == 1 else None
+        if it is not None and self.panel.batching:
+            self.panel.batch_cancel = True              # 저절로 만들던 3D 카드 그림은 멈추고 고른 파일을 보여 준다
         if it is not self.panel.item:
             self.panel.show_item(it)
 
@@ -2103,6 +2105,29 @@ class LibraryDialog(QDialog):
         for j, b in enumerate(self.kind_btns):
             b.setChecked(j == i)
         self.fill()
+        QTimer.singleShot(900, self._auto_3d)
+
+    def _auto_3d(self):
+        """3D 모델 카드 중 그림이 없는 것을 미리보기 칸의 3D 보기로 하나씩 열어 카드 그림을 저절로 만든다.
+        파일을 고르면 멈추고, 한 번 해 본 파일은 이 창에서 다시 하지 않는다."""
+        p = self.panel
+        if not self.isVisible() or not p.isVisible() or p.web is None or p.batching or p.item is not None \
+                or not cadpreview.opt(self.st, "library/pv_step"):
+            return
+        tried = self.__dict__.setdefault("_auto_tried", set())
+        paths = [it.path for it in self.shown() if it.ext in cadpreview.STEP_EXTS and it.path not in tried
+                 and cadpreview.snapshot(it.path) is None and not cadpreview.custom_image(self.st, it.path)]
+        if not paths:
+            return
+
+        def progress(i, n):
+            tried.add(paths[i - 1])
+            p.src.setText(T("3D 카드 그림 만드는 중 {i} / {n}… (파일을 고르면 멈춤)", i=i, n=n))
+
+        def done(_n):
+            if p.item is None:
+                p.show_item(None)
+        p.batch_snapshots(paths, progress, done)
 
     def set_view(self, i):
         self.view = i

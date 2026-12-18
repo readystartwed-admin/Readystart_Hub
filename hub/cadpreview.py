@@ -22,7 +22,7 @@ import sys
 import threading
 
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage
 
 STEP_EXTS = {".step", ".stp", ".igs", ".iges"}              # 3D 보기(office/cadview)로 그리는 것
 SW_EXTS = {".sldprt", ".sldasm", ".slddrw"}
@@ -239,6 +239,19 @@ def trim_margins(img: QImage, tol: int = 40, pad: float = 0.03) -> QImage:
 _trim_box = [0, 0]
 
 
+def mostly_blank(img: QImage) -> bool:
+    """거의 한 가지 색뿐인 그림 (NX · Creo 가 넣어 둔 하얀 빈 미리보기 같은 것): 카드가 하얗게 비어 보이지 않게 쓰지 않는다."""
+    s = img.scaled(64, 64, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGB32)
+    c0 = QColor(s.pixel(0, 0))
+    n = 0
+    for y in range(64):
+        for x in range(64):
+            c = QColor(s.pixel(x, y))
+            if abs(c.red() - c0.red()) + abs(c.green() - c0.green()) + abs(c.blue() - c0.blue()) > 60:
+                n += 1
+    return n < 12                                      # 4096 칸 중 0.3% 미만만 다름
+
+
 def _blank(img: QImage) -> bool:
     """한 가지 색뿐인 그림(미리보기를 저장하지 않은 DWG 의 빈 그림)인지."""
     s = img.scaled(24, 24)
@@ -415,6 +428,8 @@ def auto_thumbnail(path: str, ext: str, flags: dict, big: bool = False) -> QImag
                 img = trim_margins(img)
         except Exception:
             img = None
+    if img is not None and ext in ({".prt", ".asm"} | SW_EXTS) and mostly_blank(img):
+        img = None                                     # 하얀 빈 그림이면 'PRT' 기본 카드를 보여 준다
     return img
 
 

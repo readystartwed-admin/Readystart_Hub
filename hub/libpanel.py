@@ -84,6 +84,7 @@ dashlang.EN.update({
     "파일 안의 작은 그림이라 흐립니다. 무료 ODA File Converter 를 설치하면 도면을 또렷하게 다시 그립니다.":
         "This small picture inside the file is blurry. Install the free ODA File Converter to redraw drawings sharply.",
     "ODA File Converter 받기": "Get ODA File Converter",
+    "3D 카드 그림 만드는 중 {i} / {n}… (파일을 고르면 멈춤)": "Making 3D card pictures {i} / {n}… (stops when you pick a file)",
     "미리보기가 꺼져 있습니다 (⚙ 미리보기 설정).": "Previews are turned off (⚙ Preview settings).",
     "저장할 때 미리보기 그림을 넣지 않은 파일일 수 있습니다. 오른쪽 버튼 → '미리보기 그림 넣기…' 로 직접 넣을 수 있습니다.":
         "The file may have been saved without a preview. Right-click → 'Set preview picture…' to add one yourself.",
@@ -194,6 +195,7 @@ class CadPanel(QFrame):
         self.st, self.opener = settings, opener
         self.item = None
         self.zoom, self.page, self.pages = 1.0, 0, 0
+        self.batching, self.batch_cancel = False, False
         from . import dwghd
         dwghd.hd().done.connect(self._hd_done)
         k = pal()
@@ -464,9 +466,11 @@ class CadPanel(QFrame):
             done(0)
             return
         state = {"i": 0, "ok": 0, "t": 0.0}
+        self.batching, self.batch_cancel = True, False
 
         def step():
-            if state["i"] >= len(paths):
+            if state["i"] >= len(paths) or self.batch_cancel:
+                self.batching = False
                 done(state["ok"])
                 return
             progress(state["i"] + 1, len(paths))
@@ -476,6 +480,10 @@ class CadPanel(QFrame):
             QTimer.singleShot(700, poll)
 
         def poll():
+            if self.batch_cancel:                        # 사용자가 다른 파일을 골랐음: 거기서 멈춤
+                step()
+                return
+
             def got(s):
                 st, snap = s.get("status"), s.get("snap", "")
                 if st == "ok" and snap == "saved":
