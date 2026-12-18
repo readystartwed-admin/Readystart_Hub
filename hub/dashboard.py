@@ -2205,7 +2205,7 @@ class LibraryDialog(QDialog):
         hidden = _jget(self.st, LIB_HIDDEN, [])
         if dirs or extra:
             m.addSeparator()
-            sub = m.addMenu(T("추가한 위치 관리 ({n})", n=len(dirs) + len(extra)))
+            sub = m.addMenu(T("폴더 관리 ({n})", n=len(dirs) + len(extra)))
             for d in dirs:
                 sub.addAction(T("빼기: {p}", p=d), lambda d=d: self._remove_dir(d))
             if extra:

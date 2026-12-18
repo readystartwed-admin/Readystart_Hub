@@ -135,7 +135,7 @@ EN: dict[str, str] = {
     "조건에 맞는 항목이 없습니다.": "Nothing matches.", "상태 정리 ({n}개)": "Set status ({n})",
     "라이브러리에서 빼기 ({n}개, 파일은 그대로)": "Remove {n} from library (files stay)",
     "파일 추가": "Add files", "폴더 추가": "Add folder",
-    "추가한 위치 관리 ({n})": "Manage added locations ({n})", "빼기: {p}": "Remove: {p}",
+    "폴더 관리 ({n})": "Manage folders ({n})", "빼기: {p}": "Remove: {p}",
     "직접 추가한 파일 {n}개 모두 빼기": "Remove all {n} added files", "뺀 항목 {n}개 다시 넣기": "Restore {n} removed items",
     "라이브러리에 파일 추가": "Add files to library", "라이브러리에 폴더 추가": "Add a folder to library",
     "두 번 누르면 열기 · 오른쪽 버튼으로 폴더에서 보기 · 경로 복사 · 상태 정리(사용 중 · 검토 중 · 승인 · 보관)":
