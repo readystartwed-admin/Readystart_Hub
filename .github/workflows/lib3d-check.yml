@@ -22,7 +22,8 @@ jobs:
           $log = Join-Path $PWD "out.log"
           $a = @("tools\lib3d_reuse_check.py", (Join-Path $PWD "m"), $log)
           if ("${{ matrix.mode }}" -eq "noreshow") { $a += "noreshow" }
-          $p = Start-Process python -ArgumentList $a -PassThru -Wait
+          python @a
+          if (-not (Test-Path $log)) { exit 1 }
           Get-Content $log | ForEach-Object { if ($_ -like "IMGPART*") { $t = $_.Split(" ")[1]; Write-Host "::notice title=img $t::$_".Substring(0, [Math]::Min(60, $_.Length)) } else { Write-Host $_ } }
           $hl = Join-Path $env:LOCALAPPDATA "Readystart Hub\hub_log.txt"
           if (Test-Path $hl) { Get-Content $hl | Select-String "cad|library" | ForEach-Object { Write-Host $_ } }

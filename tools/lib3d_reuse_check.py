@@ -8,7 +8,7 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSettings, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QWidget
 app = QApplication(sys.argv)
 folder, logf = sys.argv[1], sys.argv[2]
-from hub import theme, cadpreview as cp
+from app import theme
 from hub import libpanel
 if "noreshow" in sys.argv:
     libpanel.Web3D._reshow = lambda self: None
@@ -50,6 +50,8 @@ def check(tag, then):
         web = dlg.panel.web.web if dlg.panel.web else None
         log(tag, "state", s, "stack", dlg.panel.stack.currentIndex(), "webvisible", None if web is None else web.isVisible())
         shot(tag); QTimer.singleShot(300, then)
+    if dlg.panel.web is None:
+        log(tag, "no web view"); shot(tag); QTimer.singleShot(300, then); return
     dlg.panel.web.ask(got)
 
 def step1(): pick("as1-oc-214.stp"); QTimer.singleShot(20000, lambda: check("first", close))

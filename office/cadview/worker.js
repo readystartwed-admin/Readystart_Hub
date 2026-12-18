@@ -101,11 +101,11 @@ onmessage = async (ev) => {
     let res = read(params);
     if (res && res.success && res.meshes && res.meshes.length && count(res) === 0) {
       // 면은 읽었는데 삼각형이 하나도 없음: 모델 크기(경계 상자)를 잘못 재서 면 나누기가 안 된 경우.
-      // 크기에 기대지 않는 고정 간격(0.2mm)으로 한 번 더 읽는다
+      // 크기에 기대지 않는 고정 간격(0.5mm, 메모리도 덜 씀)으로 한 번 더 읽는다
       say("retry", { bytes: data.length });
       res = null;
-      res = read({ linearUnit: "millimeter", linearDeflectionType: "absolute_value", linearDeflection: 0.2,
-                   angularDeflection: 0.5 });
+      res = read({ linearUnit: "millimeter", linearDeflectionType: "absolute_value", linearDeflection: 0.5,
+                   angularDeflection: 0.8 });
     }
     if (!res || !res.success || !res.meshes || !res.meshes.length) throw new Error("no geometry");
     if (count(res) === 0) throw new Error("no surfaces (0 triangles)");
