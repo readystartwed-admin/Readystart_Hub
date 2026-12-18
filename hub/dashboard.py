@@ -1651,25 +1651,42 @@ class LibrarySection(Section):
             else:
                 row.addWidget(b, 1)
 
-    _open_dlg = None
+    _dlg = None             # 라이브러리 창은 하나를 만들어 두고 다시 쓴다 (3D 보기 WebView2 를 매번 만들고 지우면 화면이 몇 초씩 멈춤)
+    _dlg_key = None
 
     def open_all(self):
-        d = LibrarySection._open_dlg
+        cls = LibrarySection
+        d, key = cls._dlg, (theme.dark_mode, dashlang.en())
         try:
             if d is not None and d.isVisible():             # 이미 열려 있으면 새로 만들지 않고 그 창을 앞으로
                 d.set_kind(self.kind)
                 d.raise_()
                 d.activateWindow()
                 return
-        except RuntimeError:
-            pass
-        d = LibraryDialog(self.win, self.kind, self.page)
-        d.setAttribute(Qt.WA_DeleteOnClose, True)            # 닫으면 창 · 3D 보기(WebView2) · 그림 만들기를 모두 정리
-        LibrarySection._open_dlg = d
+            if d is not None and cls._dlg_key != key:       # 테마 · 언어가 바뀌었으면 새로 만든다
+                d.deleteLater()
+                d = None
+        except RuntimeError:                                 # 이미 지워졌음
+            d = None
+        t0 = time.perf_counter()
+        if d is None:
+            d = LibraryDialog(self.win, self.kind, self.page)
+            cls._dlg, cls._dlg_key = d, key
+            how = "new"
+        else:
+            d.reopen(self.kind)
+            how = "reuse"
         try:
-            d.exec()
-        finally:
-            LibrarySection._open_dlg = None
+            from . import office
+            office.log(f"library: open {how} {time.perf_counter() - t0:.2f}s")
+        except Exception:
+            pass
+        d.exec()
+        try:
+            from . import office
+            office.log("library: closed")
+        except Exception:
+            pass
 
     def _kind(self, i):
         """종류 판을 누르면 그 종류를 고르고 갤러리(추가 · 빼기 · 상태 정리)를 연다."""
@@ -2122,12 +2139,24 @@ class LibraryDialog(GalleryMixin, QDialog):
     def done(self, r):
         from . import office
         office.on_cad_thumb = None                     # 창을 닫으면 3D 그림 알림을 받을 곳이 없다
-        try:
-            self.panel.close_3d()                      # 3D 보기(WebView2)는 닫을 때 바로 없앤다: 남아 있으면 계속 그려 대시보드가 느려짐
-            self.delegate.loader.stop()
-        except Exception:
-            pass
+        self.panel.batch_cancel = True                 # 3D 카드 그림 만들기는 멈춘다 (창은 다음에 다시 씀)
         super().done(r)
+
+    def reopen(self, kind):
+        """닫아 두었던 창을 다시 연다: 갤러리 카드 화면부터, 폴더 내용은 새로."""
+        from . import office
+        office.on_cad_thumb = self.panel.snapped.emit
+        self.gal = None
+        self.q.blockSignals(True)
+        self.q.clear()
+        self.q.blockSignals(False)
+        self.grid.clearSelection()
+        self.panel.item = None
+        self.delegate.forget()
+        self.reload()
+        self.set_kind(kind)
+        self._gal_apply()
+        self._sel_changed()
 
     def _custom_changed(self, path):
         self.delegate.forget(path)
