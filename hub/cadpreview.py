@@ -446,7 +446,22 @@ class _Job(QRunnable):
                 img = img.scaled(self.size * 2, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         except Exception:
             img = None
-        self.loader._done(self.path, img)
+        try:
+            self.loader._done(self.path, img)
+        except RuntimeError:                # 창이 이미 닫혀 지워졌음
+            pass
+
+
+_POOL = None
+
+
+def _pool():
+    """카드 그림 일꾼은 하나를 같이 쓴다. 창마다 만들면 창을 지울 때 일이 끝날 때까지 화면이 멈춘다."""
+    global _POOL
+    if _POOL is None:
+        _POOL = QThreadPool()
+        _POOL.setMaxThreadCount(2)
+    return _POOL
 
 
 class Loader(QObject):
@@ -455,8 +470,8 @@ class Loader(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.pool = QThreadPool(self)
-        self.pool.setMaxThreadCount(2)
+        self.pool = _pool()
+        self.stopped = False
         self.cache: dict[str, QImage | None] = {}
         self.busy: set[str] = set()
         self.lock = threading.Lock()
@@ -466,6 +481,16 @@ class Loader(QObject):
     def _hd_done(self, path):
         self.forget(path)
         self.ready.emit(path)
+
+    def stop(self):
+        """창을 닫을 때: 기다리는 그림 일을 버리고 고화질 알림을 끊는다 (닫힌 창을 다시 그리지 않게)."""
+        self.stopped = True
+        self.pool.clear()                   # 같이 쓰는 일꾼이라 다른 창 일도 지우지만, 라이브러리 창은 하나만 열린다
+        from . import dwghd
+        try:
+            dwghd.hd().done.disconnect(self._hd_done)
+        except (RuntimeError, TypeError):
+            pass
 
     def get(self, path: str, ext: str, flags: dict, size: QSize) -> QImage | None:
         with self.lock:
@@ -482,6 +507,8 @@ class Loader(QObject):
             return path in self.cache
 
     def _done(self, path, img):
+        if self.stopped:
+            return
         with self.lock:
             self.cache[path] = img
             self.busy.discard(path)
