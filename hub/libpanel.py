@@ -148,6 +148,7 @@ class Web3D(QWidget):
         self.web = None
         self.path = ""
         self.loaded = False
+        self.asked_at = 0.0           # 대답을 기다리는 물음을 처음 보낸 때 (페이지가 죽으면 대답이 영영 안 옴)
         v = QVBoxLayout(self)
         self.wait = QLabel(T("3D 보기를 준비하는 중…"), self)
         self.wait.setAlignment(Qt.AlignCenter)
@@ -199,7 +200,7 @@ class Web3D(QWidget):
 
     def shutdown(self):
         """WebView2 를 바로 없앤다. 남겨 두면 보이지 않아도 계속 그려 Hub 전체가 느려진다."""
-        w, self.web, self.loaded = self.web, None, False
+        w, self.web, self.loaded, self.asked_at = self.web, None, False, 0.0
         if w is None:
             return
         try:
@@ -218,8 +219,11 @@ class Web3D(QWidget):
         if self.web is None:
             cb({})
             return
+        if not self.asked_at:
+            self.asked_at = time.time()
 
         def got(r):
+            self.asked_at = 0.0
             try:
                 cb(json.loads(r) if isinstance(r, str) else (r or {}))
             except ValueError:
@@ -537,6 +541,18 @@ class CadPanel(QFrame):
         if it is None or not model or self.web is None or time.time() - self.watch_t > 600:
             self.watch.stop()
             return
+        w = self.web
+        if w.asked_at and time.time() - w.asked_at > 12 and not self.watch_fixed:
+            # 3D 보기 페이지가 대답하지 않음 (WebView2 가 죽었음): 한 번 새로 만든다
+            from . import office
+            self.watch_fixed = True
+            office.log("cad: 3d view not answering, recreating", os.path.basename(model))
+            w.shutdown()
+            w.open(model)
+            self.watch_t = time.time()
+            return
+        if w.asked_at:
+            return                                          # 앞 물음의 대답을 아직 기다림
 
         def got(s):
             if self.item is not it or self.model != model:
@@ -552,13 +568,6 @@ class CadPanel(QFrame):
                 self.watch.stop()
                 office.log("cad: 3d error", os.path.basename(model), s.get("msg", ""))
                 self._no_3d(s.get("msg", ""))
-            elif not st and not self.watch_fixed and time.time() - self.watch_t > 8:
-                # 3D 보기 페이지가 대답하지 않음 (WebView2 창이 사라졌거나 멈춤): 한 번 새로 만든다
-                self.watch_fixed = True
-                office.log("cad: 3d view not answering, recreating", os.path.basename(model))
-                self.web.shutdown()
-                self.web.open(model)
-                self.watch_t = time.time()
         self.web.ask(got)
 
     def _no_3d(self, why: str = ""):

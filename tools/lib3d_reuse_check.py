@@ -58,7 +58,7 @@ def step1(): pick("as1-oc-214.stp"); QTimer.singleShot(20000, lambda: check("fir
 def close(): dlg.done(0); log("closed"); QTimer.singleShot(2000, again)
 def again():
     dlg.reopen(1); dlg.show(); log("reopened")
-    QTimer.singleShot(1500, lambda: (pick("io1-cm-214.stp"), QTimer.singleShot(15000, lambda: check("second", lambda: app.exit(0)))))
+    QTimer.singleShot(1500, lambda: (pick("io1-cm-214.stp"), QTimer.singleShot(25000, lambda: check("second", lambda: app.exit(0)))))
 dlg.show()
 QTimer.singleShot(2500, step1)
 QTimer.singleShot(120000, lambda: (log("timeout"), app.exit(1)))

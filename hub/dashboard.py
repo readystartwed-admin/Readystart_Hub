@@ -2209,6 +2209,10 @@ class LibraryDialog(GalleryMixin, QDialog):
         from . import office
         office.on_cad_thumb = None                     # 창을 닫으면 3D 그림 알림을 받을 곳이 없다
         self.panel.batch_cancel = True                 # 3D 카드 그림 만들기는 멈춘다 (창은 다음에 다시 씀)
+        if self.panel.web is not None:
+            # 숨긴 창 안의 WebView2 는 다시 보여 줘도 살아나지 않는다 (3D 보기가 '준비하는 중…' 에서 멈춤).
+            # 닫을 때 지우고, 다음에 3D 파일을 고르면 새로 만든다
+            self.panel.web.shutdown()
         super().done(r)
 
     def reopen(self, kind):
