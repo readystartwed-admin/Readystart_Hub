@@ -5,6 +5,7 @@
 - STEP · IGES: 그림이 파일 안에 없어서, 라이브러리 미리보기 칸의 3D 보기(office/cadview)가 모델을 그린 뒤
   찍은 그림을 %LOCALAPPDATA%\\Readystart Hub\\thumbs 에 남겨 카드에 쓴다 (save_snapshot).
 - PRT(NX · Creo): 파일 안에 PNG · JPEG 미리보기가 들어 있으면 찾아 쓴다. 없으면 아래 Windows 썸네일.
+  3D 보기: PRT 모양은 비공개 형식이라 못 읽으므로, 같은 이름의 STEP · IGES(twin_3d)가 근처에 있으면 그것을 연다.
 - SolidWorks(.sldprt · .sldasm · .slddrw): 파일 안의 PreviewPNG.
 - Windows 탐색기 썸네일: NX · Creo · DWG TrueView 처럼 썸네일을 그려 주는 프로그램이 깔려 있으면 그 그림을 쓴다.
 - 직접 넣은 그림: 카드 오른쪽 버튼 '미리보기 그림 넣기…' 로 고른 그림을 복사해 두고 무엇보다 먼저 쓴다.
@@ -57,6 +58,68 @@ def lib_ext(name: str) -> str:
     if m and m.group(1) in (".prt", ".asm", ".drw"):
         return m.group(1)
     return os.path.splitext(base)[1]
+
+
+# PRT 의 3D 짝 파일 -----------------------------------------------------------------------
+# PRT(NX · Creo) 는 회사마다 비공개 형식이라 Hub 가 모양을 직접 읽을 수 없다. 대신 같은 이름으로
+# 내보낸 STEP · IGES 가 근처에 있으면 그 파일을 3D 보기로 연다 (보통 납품 · 공유용으로 같이 둔다).
+TWIN_DIRS = ("", "step", "stp", "iges", "igs", "3d", "export", "..")   # PRT 폴더 기준으로 찾아보는 곳
+_twin_ls: dict = {}                                                      # 폴더 → (mtime, {이름(소문자): 실제 이름})
+
+
+def _listing(d: str) -> dict:
+    try:
+        mt = os.path.getmtime(d)
+    except OSError:
+        return {}
+    hit = _twin_ls.get(d)
+    if hit and hit[0] == mt:
+        return hit[1]
+    try:
+        names = {n.lower(): n for n in os.listdir(d)}
+    except OSError:
+        names = {}
+    if len(_twin_ls) > 256:
+        _twin_ls.clear()
+    _twin_ls[d] = (mt, names)
+    return names
+
+
+def model_stem(path: str) -> str:
+    """'Bracket_A.prt.3' → 'bracket_a' (확장자와 Creo 버전 번호를 뗀 이름, 소문자)."""
+    base = os.path.basename(path).lower()
+    ext = lib_ext(base)
+    i = base.rfind(ext)
+    return base[:i] if i > 0 else os.path.splitext(base)[0]
+
+
+def twin_3d(path: str) -> str | None:
+    """PRT · ASM 과 이름이 같은 STEP · IGES 파일 (같은 폴더 → STEP 같은 하위 폴더 → 위 폴더 순). 없으면 None."""
+    if lib_ext(path) not in (".prt", ".asm"):
+        return None
+    stem = model_stem(path)
+    if not stem:
+        return None
+    home = os.path.dirname(os.path.abspath(path))
+    here = _listing(home)
+    for sub in TWIN_DIRS:
+        if sub == "..":
+            d = os.path.dirname(home)
+        elif sub:
+            real = here.get(sub)
+            if real is None:
+                continue
+            d = os.path.join(home, real)
+        else:
+            d = home
+        names = here if d == home else _listing(d)
+        for ext in (".step", ".stp", ".igs", ".iges"):
+            real = names.get(stem + ext)
+            if real:
+                f = os.path.join(d, real)
+                if os.path.isfile(f):
+                    return f
+    return None
 
 
 def data_dir(*parts) -> str:
@@ -417,6 +480,11 @@ def auto_thumbnail(path: str, ext: str, flags: dict, big: bool = False) -> QImag
             img = snapshot(path)
         elif ext in (".prt", ".asm") and flags.get("library/pv_prt", True):
             img = prt_thumbnail(path)
+            if (img is None or mostly_blank(img)) and flags.get("library/pv_step", True):
+                twin = twin_3d(path)                        # 그림이 없으면 같은 이름 STEP 의 3D 그림
+                shot = snapshot(twin) if twin else None
+                if shot is not None:
+                    return shot
         elif ext in SW_EXTS and flags.get("library/pv_prt", True):
             img = sw_thumbnail(path)
     except Exception:

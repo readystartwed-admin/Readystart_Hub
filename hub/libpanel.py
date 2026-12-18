@@ -72,7 +72,10 @@ dashlang.EN.update({
     "직접 넣은 그림": "Picture set by you", "3D 창으로 보기": "Open 3D in a window",
     "이 파일에는 미리보기 그림이 없습니다.": "This file has no preview picture.",
     "DWG 파일 안의 미리보기 그림": "Preview picture inside the DWG file",
-    "3D 보기에서 찍은 그림": "Picture taken in the 3D view", "파일 안의 미리보기 그림": "Preview picture inside the file",
+    "3D 보기에서 찍은 그림": "Picture taken in the 3D view",
+    "같은 이름의 STEP 파일로 3D 보기": "3D view from the STEP file with the same name",
+    "3D 로 보려면 같은 이름의 STEP 파일을 같은 폴더나 'STEP' 하위 폴더에 두세요 (CAD 에서 STEP 으로 내보내기).":
+        "To see it in 3D, put a STEP file with the same name in the same folder or a 'STEP' subfolder (export STEP from your CAD).", "파일 안의 미리보기 그림": "Preview picture inside the file",
     "Windows 썸네일": "Windows thumbnail",
     "AutoCAD 로 그린 고화질 그림": "High-quality picture drawn by AutoCAD",
     "ODA 로 다시 그린 고화질 도면": "High-quality drawing redrawn with ODA",
@@ -116,6 +119,9 @@ def pick_custom_image(parent, settings, path: str) -> bool:
 
 def flags(settings) -> dict:
     return {k: cp.opt(settings, k) for k, _d in cp.OPTS}
+
+
+PRT_HINT = "3D 로 보려면 같은 이름의 STEP 파일을 같은 폴더나 'STEP' 하위 폴더에 두세요 (CAD 에서 STEP 으로 내보내기)."
 
 
 # 3D 보기 (Hub 창 안 WebView2) -----------------------------------------------------------------
@@ -259,6 +265,8 @@ class CadPanel(QFrame):
         from . import office
         office.on_cad_thumb = self.snapped.emit           # '3D 창으로 보기' 별도 창에서 찍은 그림도 같이 받는다
         self.snapped.connect(self.changed.emit)
+        self.snapped.connect(self._twin_snapped)          # PRT 의 짝 STEP 그림이 찍히면 PRT 카드도 다시 그린다
+        self.model = None
         if self.web is not None:
             self.stack.addWidget(self.web)                         # 3
         v.addWidget(self.stack, 1)
@@ -373,19 +381,24 @@ class CadPanel(QFrame):
         f = flags(self.st)
         ext = it.ext
         is3d = ext in cp.STEP_EXTS and f.get("library/pv_step", True)
-        self.b_win.setVisible(is3d)
+        self.model = it.path if is3d else None             # 3D 보기로 여는 파일 (PRT 면 같은 이름 STEP)
+        if not is3d and ext in (".prt", ".asm") and f.get("library/pv_step", True) and f.get("library/pv_prt", True):
+            self.model = cp.twin_3d(it.path)
+        twin = bool(self.model) and not is3d
+        self.b_win.setVisible(bool(self.model))
         custom = cp.custom_image(self.st, it.path)
         self.b_unpic.setVisible(bool(custom))
         if custom and not is3d:
             self._set_image(QImage(custom), "직접 넣은 그림")
             return
-        if is3d:
+        if self.model:
+            note = (T("같은 이름의 STEP 파일로 3D 보기") + f": {os.path.basename(self.model)}") if twin else ""
             if self.web is not None:
                 self.stack.setCurrentIndex(3)
-                self.src.setText(T("3D 보기에서 찍은 그림") if cp.snapshot(it.path) else "")
-                self.web.open(it.path)
+                self.src.setText(note or (T("3D 보기에서 찍은 그림") if cp.snapshot(it.path) else ""))
+                self.web.open(self.model)
                 return
-            img = QImage(custom) if custom else cp.snapshot(it.path)
+            img = QImage(custom) if custom else cp.snapshot(self.model)
             if not self._set_image(img, "직접 넣은 그림" if custom else "3D 보기에서 찍은 그림"):
                 self._empty(T("3D 보기는 Windows 의 Microsoft Edge WebView2 로 Hub 창 안에 열립니다. 여기서는 '3D 창으로 보기' 를 눌러 주세요."))
             return
@@ -414,9 +427,14 @@ class CadPanel(QFrame):
                 if ext not in (".dwg",) and ext not in cp.STEP_EXTS and img is not None and src == "":
                     src = "Windows 썸네일"
                 self._set_image(img, src or "Windows 썸네일")
+                if ext in (".prt", ".asm"):
+                    self.src.setText(self.src.text() + "\n" + T(PRT_HINT))
                 return
         if not f.get("library/pv_on", True):
             self._empty(T("미리보기가 꺼져 있습니다 (⚙ 미리보기 설정)."))
+            return
+        if ext in (".prt", ".asm"):
+            self._empty(T("이 파일에는 미리보기 그림이 없습니다.") + "\n\n" + T(PRT_HINT))
             return
         self._empty(T("이 파일에는 미리보기 그림이 없습니다.") + "\n\n" +
                     T("저장할 때 미리보기 그림을 넣지 않은 파일일 수 있습니다. 오른쪽 버튼 → '미리보기 그림 넣기…' 로 직접 넣을 수 있습니다."))
@@ -467,11 +485,17 @@ class CadPanel(QFrame):
         return True
 
     # 버튼 ------------------------------------------------------------------------------------
+    def _twin_snapped(self, path):
+        it = self.item
+        if it is not None and self.model and it.path != self.model and \
+                os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(self.model)):
+            self.changed.emit(it.path)
+
     def _open_window(self):
         if self.item is None:
             return
         from . import office
-        err = office.open_app_window(office.cad_url(self.item.path, "en" if dashlang.en() else "ko",
+        err = office.open_app_window(office.cad_url(self.model or self.item.path, "en" if dashlang.en() else "ko",
                                                     not theme.dark_mode))
         if err:
             self.src.setText(err)
