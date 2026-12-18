@@ -1505,8 +1505,15 @@ def lib_items(settings, kind: int | None = None, fresh=False) -> list[LibItem]:
         for p, size, mt in _scan_dir(root, fresh):
             cat = os.path.relpath(os.path.dirname(p), base).replace("\\", " › ").replace("/", " › ")   # 분류: 폴더 › 하위 폴더
             out.setdefault(fs.norm(p), LibItem(p, os.path.basename(p), cadpreview.lib_ext(p), mt, size, cat, True))
+    from .libgallery import gallery_sources           # 갤러리마다 따로 지정한 폴더 · 넣은 파일
+    g_dirs, g_files = gallery_sources(settings)
+    for root in g_dirs:
+        base = os.path.dirname(root.rstrip("\\/")) or root
+        for p, size, mt in _scan_dir(root, fresh):
+            cat = os.path.relpath(os.path.dirname(p), base).replace("\\", " › ").replace("/", " › ")
+            out.setdefault(fs.norm(p), LibItem(p, os.path.basename(p), cadpreview.lib_ext(p), mt, size, cat, True))
     mine = T("직접 추가")
-    for p in _jget(settings, LIB_EXTRA, []):
+    for p in _jget(settings, LIB_EXTRA, []) + g_files:
         it = _stat_item(p, mine)
         if it:
             out.setdefault(fs.norm(p), it)
@@ -2021,7 +2028,7 @@ class LibraryDialog(GalleryMixin, QDialog):
         i = self.tag_box.findData(cur) if cur is not None else 0
         self.tag_box.setCurrentIndex(max(0, i))
         self.tag_box.blockSignals(False)
-        scope = self.scope_items()                  # 지금 연 갤러리 안의 파일
+        scope = self.items                          # 종류 단추 = 그 종류 전체 수 (갤러리 안에서도)
         for i, b in enumerate(self.kind_btns):
             n = len(scope) if i == len(LIBRARY) else sum(1 for x in scope if _kind_of(x.ext) == i)
             name = LIBRARY[i][0] if i < len(LIBRARY) else "모두"
@@ -2127,6 +2134,7 @@ class LibraryDialog(GalleryMixin, QDialog):
         self._sel_changed()
 
     def set_kind(self, i):
+        i = i if 0 <= i < len(LIBRARY) else 0      # '모두' 없음: 2D · 3D · 문서를 따로 관리
         self.kind = i
         for j, b in enumerate(self.kind_btns):
             b.setChecked(j == i)
@@ -2271,6 +2279,8 @@ class LibraryDialog(GalleryMixin, QDialog):
     # 추가 --------------------------------------------------------------------
     def _fill_add_menu(self, m):
         m.clear()
+        if self.gal_fill_add_menu(m):               # 갤러리 안: 그 갤러리의 폴더 · 파일
+            return
         m.addAction(T("파일 추가"), self.add_files)
         m.addAction(T("폴더 추가"), self.add_folder)
         dirs = _jget(self.st, LIB_DIRS, [])
