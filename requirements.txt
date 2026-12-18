@@ -3,5 +3,6 @@ PySide6-Addons>=6.12      # Qt WebView (설계사무소를 Hub 창 안에, Windo
 openpyxl>=3.1
 pillow>=10
 pypdfium2>=4.30
+ezdxf>=1.4          # DWG 고화질 미리보기 (ODA File Converter 로 바꾼 DXF 를 그림)
 pyinstaller>=6.10
 truststore>=0.10
