@@ -28,7 +28,8 @@ from .dashlang import T
 from .widgets import pal, pill, text
 
 KEY = "library/galleries"
-ALL = "__all__"                    # '모든 파일' 카드 (갤러리로 묶지 않고 전부 보기)
+ALL = "__all__"                    # '2D 도면 전체' 같은 종류별 전체 카드 (갤러리로 묶지 않은 것까지 전부 보기)
+KINDS = ("2D 도면", "3D 모델", "문서")   # 갤러리는 종류 하나에만 속한다 (2D · 3D · 문서를 따로 관리)
 
 dashlang.EN.update({
     "두 번 누르면 열기 · 오른쪽 버튼으로 갤러리에 넣기 · 폴더에서 보기 · 상태 정리 · 라이브러리에서 빼기  ·  "
@@ -43,9 +44,9 @@ dashlang.EN.update({
     "표지 그림": "Cover picture", "그림 고르기…": "Choose picture…", "그림 지우기": "Remove picture",
     "고른 그림이 없으면 갤러리 안 최근 도면의 미리보기를 표지로 씁니다.":
         "Without a picture, the preview of the newest drawing in the gallery is used as the cover.",
-    "연결한 폴더": "Linked folders", "폴더 연결…": "Link folder…", "연결 끊기": "Unlink",
-    "연결한 폴더 안의 도면 · 모델 · 문서는 저절로 이 갤러리에 들어갑니다.":
-        "Drawings, models and documents inside linked folders go into this gallery automatically.",
+    "이 갤러리의 폴더": "This gallery's folders", "폴더 지정…": "Assign folder…", "지정 해제": "Unassign",
+    "여기 지정한 폴더(하위 폴더 포함)의 파일이 이 갤러리에 들어갑니다. 갤러리마다 따로 지정합니다.":
+        "Files in these folders (and subfolders) go into this gallery. Each gallery has its own folders.",
     "직접 넣은 파일 {n}개": "{n} files added by hand", "저장": "Save",
     "갤러리 지우기": "Delete gallery",
     "'{name}' 갤러리를 지울까요? 안의 파일은 그대로 남습니다.":
@@ -56,9 +57,9 @@ dashlang.EN.update({
     "아직 갤러리가 없습니다. '＋ 새 갤러리' 로 프로젝트 · 제품별 갤러리를 만들고 도면을 넣어 보세요.":
         "No galleries yet. Click '＋ New gallery' to group drawings by project or product.",
     "갤러리가 비어 있습니다. '모든 갤러리' 로 돌아가 '모든 파일' 에서 파일을 고르고 오른쪽 버튼 → '갤러리에 넣기' 를 누르거나, "
-    "편집에서 폴더를 연결하세요.":
+    "'＋ 추가' 로 이 갤러리에 폴더를 지정하세요.":
         "This gallery is empty. Go back to 'All galleries', open 'All files', right-click files → 'Add to gallery', "
-        "or link a folder in Edit.",
+        "or assign a folder with '＋ Add'.",
     "하위 폴더 {n}개로 갤러리 {m}개를 만들었습니다.": "Made {m} galleries from {n} subfolders.",
     "하위 폴더가 없습니다.": "That folder has no subfolders.",
     "두 번 누르면 갤러리 열기 · 오른쪽 버튼으로 이름 · 표지 그림 편집": "Double-click to open a gallery · right-click to edit its name and cover",
@@ -80,6 +81,7 @@ def load(settings) -> list[dict]:
                 g.setdefault(k, [])
             g.setdefault("image", "")
             g.setdefault("cover", "")
+            g["kind"] = g.get("kind") if g.get("kind") in (0, 1, 2) else 0
             out.append(g)
     return out
 
@@ -92,8 +94,9 @@ def find(gals: list[dict], gid) -> dict | None:
     return next((g for g in gals if g["id"] == gid), None)
 
 
-def new(name: str) -> dict:
-    return {"id": uuid.uuid4().hex[:12], "name": name, "image": "", "cover": "", "files": [], "folders": [], "out": []}
+def new(name: str, kind: int = 0) -> dict:
+    return {"id": uuid.uuid4().hex[:12], "name": name, "kind": kind, "image": "", "cover": "", "files": [], "folders": [],
+            "out": []}
 
 
 def _nc(p: str) -> str:
@@ -254,7 +257,8 @@ class GalleryDelegate(QStyledItemDelegate):
             g.setColorAt(0, base.lighter(135))
             g.setColorAt(1, base.darker(140) if theme.dark_mode else base)
             p.fillRect(tr, g)
-            ip = icons.pixmap("grid" if d["kind"] == "all" else "drawing", "#ffffff", 40)
+            from .dashboard import LIBRARY
+            ip = icons.pixmap(LIBRARY[d.get("lib", 0)][1], "#ffffff", 40)
             p.setOpacity(0.85)
             p.drawPixmap(int(tr.center().x() - 20), int(tr.center().y() - 20), ip)
             p.setOpacity(1)
@@ -277,15 +281,19 @@ class GalleryDelegate(QStyledItemDelegate):
         p.setFont(f)
         p.setPen(QColor(k["ink"]))
         nr = QRectF(r.left() + 12, r.top() + self.TH + 8, r.width() - 24, 22)
-        name = T("모든 파일") if d["kind"] == "all" else d["g"]["name"]
+        name = T("{k} 전체", k=T(KINDS[d.get("lib", 0)])) if d["kind"] == "all" else d["g"]["name"]
         p.drawText(nr, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(name, Qt.ElideRight, int(nr.width())))
         f.setPointSizeF(7.6)
         f.setBold(False)
         p.setFont(f)
         p.setPen(QColor(k["sub"]))
-        a, b, c = d["kinds"]
         mr = QRectF(r.left() + 12, nr.bottom() + 1, r.width() - 24, 18)
-        p.drawText(mr, Qt.AlignLeft | Qt.AlignVCenter, T("2D {a} · 3D {b} · 문서 {c}", a=f"{a:,}", b=f"{b:,}", c=f"{c:,}"))
+        if d["kind"] == "all":
+            sub = T("갤러리로 묶지 않은 것까지 모두")
+        else:
+            dirs = d["g"].get("folders") or []
+            sub = T("파일 {n}개", n=f"{d['n']:,}") + (" · " + os.path.basename(dirs[0].rstrip("\\/")) if dirs else "")
+        p.drawText(mr, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(sub, Qt.ElideRight, int(mr.width())))
         p.restore()
 
 
@@ -326,10 +334,11 @@ class GalleryView(QListWidget):
         elif d.get("kind") == "gal":
             self.opened.emit(d["g"]["id"])
 
-    def fill(self, items, q: str):
-        """items = 라이브러리 파일 전부. 갤러리마다 들어 있는 파일 수 · 자동 표지 후보를 센다."""
+    def fill(self, items, q: str, lib: int = 0):
+        """items = 라이브러리 파일 전부, lib = 지금 종류 (0 2D · 1 3D · 2 문서). 그 종류의 갤러리 카드만 보인다."""
         from .dashboard import _kind_of
-        gals = load(self.dlg.st)
+        gals = [g for g in load(self.dlg.st) if g["kind"] == lib]
+        items = [x for x in items if _kind_of(x.ext) == lib]
         self.clear()
         self.gd.forget()
 
@@ -339,17 +348,17 @@ class GalleryView(QListWidget):
                 kk = _kind_of(x.ext)
                 if kk >= 0:
                     kinds[kk] += 1
-            rank = {0: 0, 1: 1}                         # 표지 후보: 2D 도면 > 3D 모델 > 그림 파일 (최근 것 먼저)
-            auto = sorted((x for x in its if _kind_of(x.ext) in rank or x.ext in cp.IMG_EXTS),
-                          key=lambda x: (rank.get(_kind_of(x.ext), 2), -x.mtime))[:4]
-            return {"kind": kind, "g": g, "n": len(its), "kinds": kinds, "auto": [x.path for x in auto]}
-        rows = [entry("all", None, items)] if not q or q in T("모든 파일").lower() else []
+            # 표지 후보: 갤러리 안 최근 파일 (문서는 그림 파일 먼저)
+            auto = sorted(its, key=lambda x: (lib == 2 and x.ext not in cp.IMG_EXTS, -x.mtime))[:4]
+            return {"kind": kind, "lib": lib, "g": g, "n": len(its), "kinds": kinds, "auto": [x.path for x in auto]}
+        all_name = T("{k} 전체", k=T(KINDS[lib])).lower()
+        rows = [entry("all", None, items)] if not q or q in all_name else []
         for g in gals:
             if q and q not in g["name"].lower():
                 continue
             m = Member(g)
             rows.append(entry("gal", g, [x for x in items if x.path in m]))
-        rows.append({"kind": "new"})
+        rows.append({"kind": "new", "lib": lib})
         for d in rows:
             li = QListWidgetItem()
             li.setData(Qt.UserRole, d)
@@ -389,7 +398,7 @@ class GalleryEditDialog(QDialog):
         self.new_image = None          # 새로 고른 그림 경로 / "" = 지움 / None = 그대로
         k = pal()
         self.setWindowTitle(title)
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(520)
         self.setStyleSheet(f"QDialog {{ background:{k['stage']}; }}")
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 18, 20, 16)
@@ -399,6 +408,16 @@ class GalleryEditDialog(QDialog):
         self.name.setMaxLength(60)
         self.name.selectAll()
         v.addWidget(self.name)
+        from PySide6.QtWidgets import QComboBox
+        kr = QHBoxLayout()
+        kr.addWidget(text(T("종류"), "h3"))
+        self.kind = QComboBox()
+        self.kind.addItems([T(x) for x in KINDS])
+        self.kind.setCurrentIndex(self.g.get("kind", 0))
+        kr.addWidget(self.kind)
+        kr.addStretch(1)
+        v.addSpacing(4)
+        v.addLayout(kr)
         v.addSpacing(6)
         v.addWidget(text(T("표지 그림"), "h3"))
         row = QHBoxLayout()
@@ -419,18 +438,18 @@ class GalleryEditDialog(QDialog):
         row.addLayout(col)
         row.addStretch(1)
         v.addLayout(row)
-        v.addWidget(text(T("고른 그림이 없으면 갤러리 안 최근 도면의 미리보기를 표지로 씁니다."), "sub", wrap=True))
+        v.addWidget(text(T("고른 그림이 없으면 갤러리 안 최근 도면의 미리보기를 표지로 씁니다."), "sub"))
         v.addSpacing(6)
-        v.addWidget(text(T("연결한 폴더"), "h3"))
+        v.addWidget(text(T("이 갤러리의 폴더"), "h3"))
         self.dirs = QListWidget()
         self.dirs.setFixedHeight(96)
         self.dirs.addItems(self.g.get("folders", []))
         v.addWidget(self.dirs)
         drow = QHBoxLayout()
-        b3 = pill(T("폴더 연결…"))
+        b3 = pill(T("폴더 지정…"))
         b3.clicked.connect(self._add_dir)
         drow.addWidget(b3)
-        b4 = pill(T("연결 끊기"))
+        b4 = pill(T("지정 해제"))
         b4.clicked.connect(lambda: [self.dirs.takeItem(self.dirs.row(i)) for i in self.dirs.selectedItems()])
         drow.addWidget(b4)
         drow.addStretch(1)
@@ -438,7 +457,8 @@ class GalleryEditDialog(QDialog):
         if nf:
             drow.addWidget(text(T("직접 넣은 파일 {n}개", n=nf), "sub"))
         v.addLayout(drow)
-        v.addWidget(text(T("연결한 폴더 안의 도면 · 모델 · 문서는 저절로 이 갤러리에 들어갑니다."), "sub", wrap=True))
+        v.addWidget(text(T("여기 지정한 폴더(하위 폴더 포함)의 파일이 이 갤러리에 들어갑니다. 갤러리마다 따로 지정합니다.")
+                         .replace(". ", ".\n", 1), "sub"))
         v.addSpacing(8)
         bot = QHBoxLayout()
         bot.addStretch(1)
@@ -482,7 +502,7 @@ class GalleryEditDialog(QDialog):
         self._show_pic()
 
     def _add_dir(self):
-        d = QFileDialog.getExistingDirectory(self, T("폴더 연결…"), self.st.value("library/last_dir", "") or "")
+        d = QFileDialog.getExistingDirectory(self, T("폴더 지정…"), self.st.value("library/last_dir", "") or "")
         if d:
             d = os.path.normpath(d)
             if d not in [self.dirs.item(i).text() for i in range(self.dirs.count())]:
@@ -490,6 +510,7 @@ class GalleryEditDialog(QDialog):
 
     def _ok(self):
         self.g["name"] = self.name.text().strip() or T("새 갤러리")
+        self.g["kind"] = self.kind.currentIndex()
         self.g["folders"] = [self.dirs.item(i).text() for i in range(self.dirs.count())]
         self.accept()
 
@@ -515,12 +536,17 @@ dashlang.EN.update({
 
 
 class GalleryMixin:
-    """LibraryDialog 에 갤러리 화면을 더한다. self.gal: None = 갤러리 카드 화면, ALL = 모든 파일, 그 밖 = 갤러리 id."""
+    """LibraryDialog 에 갤러리 화면을 더한다. self.gal: None = 갤러리 카드 화면, ALL = 지금 종류 전체, 그 밖 = 갤러리 id.
+    2D 도면 · 3D 모델 · 문서는 따로 관리한다: 종류 탭(모두 탭 없음)마다 그 종류의 갤러리만 보인다."""
 
     def _gal_setup(self, v):
         """도구 줄 아래 길 안내 줄 (‹ 모든 갤러리 / 이름 ✎ · ＋ 새 갤러리) + 갤러리 카드 격자 (stack 3번째)."""
         k = pal()
         self.gal = None
+        self.kind_btns[-1].hide()                       # '모두' 탭 없음: 2D · 3D · 문서를 따로 관리
+        for i, b in enumerate(self.kind_btns[:-1]):     # 탭 = 그 종류의 갤러리 화면으로 가는 단추 (갤러리 안에서도)
+            b.clicked.disconnect()
+            b.clicked.connect(lambda _=False, i=i: self.switch_library(i))
         row = QHBoxLayout()
         row.setSpacing(8)
         self.g_back = pill(T("‹ 모든 갤러리"), "outline")
@@ -554,6 +580,18 @@ class GalleryMixin:
         from PySide6.QtGui import QKeySequence, QShortcut
         QShortcut(QKeySequence(Qt.Key_Backspace), self, activated=self._gal_backspace)
 
+    def switch_library(self, i):
+        """2D 도면 · 3D 모델 · 문서 단추: 그 종류의 갤러리 카드 화면으로."""
+        self.grid.clearSelection()
+        self.tree.clearSelection()
+        self.gal = None
+        self.q.blockSignals(True)
+        self.q.clear()
+        self.q.blockSignals(False)
+        self.set_kind(i)
+        self._gal_apply()
+        self._sel_changed()
+
     def _gal_backspace(self):
         if self.gal is not None and not self.q.hasFocus():
             self.go_galleries()
@@ -562,8 +600,10 @@ class GalleryMixin:
     def _gal_apply(self):
         """갤러리 카드 화면 ↔ 파일 화면에 맞게 도구를 보이고 숨긴다."""
         top = self.gal is None
-        for w in (self.seg, self.tag_box, self.sort_box, self.b_panel, *self.view_btns):
+        for w in (self.tag_box, self.sort_box, self.b_panel, *self.view_btns):
             w.setVisible(not top)
+        kname = T(KINDS[min(self.kind, 2)])
+        self.g_back.setText(T("‹ {k} 갤러리", k=kname))
         self.panel.setVisible(not top and cadpreview_opt(self.st, "library/pv_panel"))
         self.g_back.setVisible(not top)
         self.g_edit.setVisible(self.gal not in (None, ALL))
@@ -572,9 +612,9 @@ class GalleryMixin:
             self.help.setVisible(not top)               # 맨 아래 파일 도움말은 파일 화면에서만
         self.g_new.setVisible(top)
         if top:
-            self.g_title.setText(T("갤러리"))
+            self.g_title.setText(T("{k} 갤러리", k=kname))
         elif self.gal == ALL:
-            self.g_title.setText(T("모든 파일"))
+            self.g_title.setText(T("{k} 전체", k=kname))
         else:
             g = find(load(self.st), self.gal)
             self.g_title.setText(g["name"] if g else "")
@@ -582,6 +622,11 @@ class GalleryMixin:
         self.stack.setCurrentIndex(2 if top else self.view)
 
     def open_gallery(self, gid):
+        g = find(load(self.st), gid) if gid not in (None, ALL) else None
+        if g is not None and g["kind"] != self.kind:       # 갤러리는 자기 종류의 파일만 보여 준다
+            self.kind = g["kind"]
+            for j, b in enumerate(self.kind_btns):
+                b.setChecked(j == self.kind)
         self.gal = gid
         self.q.blockSignals(True)
         self.q.clear()
@@ -611,18 +656,19 @@ class GalleryMixin:
         """갤러리 카드 화면이면 카드를 채우고 True."""
         if self.gal is not None:
             return False
-        n = self.gview.fill(self.items, self.q.text().strip().lower())
+        n = self.gview.fill(self.items, self.q.text().strip().lower(), min(self.kind, 2))
         self.count.setText(T("갤러리 {n}개", n=n))
         self.empty.setVisible(n == 0 and not self.q.text().strip())
-        self.empty.setText(T("아직 갤러리가 없습니다. '＋ 새 갤러리' 로 프로젝트 · 제품별 갤러리를 만들고 도면을 넣어 보세요."))
+        self.empty.setText(T("아직 {k} 갤러리가 없습니다. '＋ 새 갤러리' 로 프로젝트 · 제품별 갤러리를 만들어 보세요.",
+                             k=T(KINDS[min(self.kind, 2)])))
         from PySide6.QtCore import QTimer
         QTimer.singleShot(0, self._place_empty)
         return True
 
     def gal_empty_text(self) -> str | None:
         if self.gal not in (None, ALL) and not self.scope_items():
-            return T("갤러리가 비어 있습니다. '모든 갤러리' 로 돌아가 '모든 파일' 에서 파일을 고르고 오른쪽 버튼 → '갤러리에 넣기' 를 누르거나, "
-                     "편집에서 폴더를 연결하세요.")
+            return T("갤러리가 비어 있습니다. 돌아가서 '{k} 전체' 에서 파일을 고르고 오른쪽 버튼 → '갤러리에 넣기' 를 누르거나, "
+                     "'＋ 추가' 로 이 갤러리에 폴더를 지정하세요.", k=T(KINDS[min(self.kind, 2)]))
         return None
 
     # 파일 메뉴 -----------------------------------------------------------------------------
@@ -630,7 +676,7 @@ class GalleryMixin:
         paths = [x.path for x in sel]
         m.addSeparator()
         sub = m.addMenu(T("갤러리에 넣기"))
-        for g in load(self.st):
+        for g in [g for g in load(self.st) if g["kind"] == min(self.kind, 2)]:     # 같은 종류의 갤러리에만
             a = sub.addAction(g["name"], lambda gid=g["id"]: self._gal_add(gid, paths))
             a.setEnabled(g["id"] != self.gal)
         sub.addSeparator()
@@ -658,7 +704,7 @@ class GalleryMixin:
 
     # 갤러리 만들기 · 편집 -------------------------------------------------------------------------
     def new_gallery(self, paths=None):
-        g = new(T("새 갤러리"))
+        g = new(T("새 갤러리"), min(self.kind, 2))
         d = GalleryEditDialog(self, self.st, g, T("새 갤러리"))
         if not d.exec():
             return
@@ -684,25 +730,64 @@ class GalleryMixin:
         if cur is None:
             cur = dict(g)
             gals.append(cur)
-        cur["name"], cur["folders"] = d.g["name"], d.g["folders"]
+        cur["name"], cur["folders"], cur["kind"] = d.g["name"], d.g["folders"], d.g.get("kind", cur.get("kind", 0))
         if d.new_image == "":
             _drop_image(cur)
             cur["cover"] = ""
         elif d.new_image:
             set_image(self.st, cur, d.new_image)
         save(self.st, gals)
-        self._gal_link_dirs(cur["folders"])
+        self.reload(fresh=True)                         # 갤러리 폴더는 갤러리마다 따로 읽는다 (라이브러리 폴더 목록과 별개)
         self.gview.gd.forget()
 
-    def _gal_link_dirs(self, folders):
-        """갤러리에 연결한 폴더가 라이브러리 폴더 밖이면 라이브러리 폴더로도 넣는다 (그래야 안의 파일이 보임)."""
-        from .dashboard import LIB_DIRS, _jget, _jset
-        dirs = _jget(self.st, LIB_DIRS, [])
-        have = [_nc(x).rstrip("\\/") + os.sep for x in dirs]
-        add = [f for f in folders if not any((_nc(f).rstrip("\\/") + os.sep).startswith(h) for h in have)]
-        if add:
-            _jset(self.st, LIB_DIRS, dirs + add)
+    def gal_fill_add_menu(self, m) -> bool:
+        if self.gal in (None, ALL):
+            return False
+        g = find(load(self.st), self.gal)
+        if g is None:
+            return False
+        m.addAction(T("이 갤러리에 폴더 지정…"), self._gal_pick_folder)
+        m.addAction(T("이 갤러리에 파일 넣기…"), self._gal_pick_files)
+        if g["folders"]:
+            m.addSeparator()
+            sub = m.addMenu(T("이 갤러리 폴더 ({n})", n=len(g["folders"])))
+            for d in g["folders"]:
+                sub.addAction(T("지정 해제: {p}", p=d), lambda d=d: self._gal_unlink(d))
+        m.addSeparator()
+        m.addAction(T("편집…"), lambda: self.edit_gallery(self.gal))
+        return True
+
+    def _gal_pick_folder(self):
+        d = QFileDialog.getExistingDirectory(self, T("갤러리 폴더"), self.st.value("library/last_dir", "") or "")
+        if not d:
+            return
+        d = os.path.normpath(d)
+        self.st.setValue("library/last_dir", d)
+        gals = load(self.st)
+        g = find(gals, self.gal)
+        if g is not None and d not in g["folders"]:
+            g["folders"].append(d)
+            save(self.st, gals)
             self.reload(fresh=True)
+            self.changed()
+
+    def _gal_pick_files(self):
+        from .dashboard import LIBRARY
+        exts = " ".join("*" + e for e in sorted(LIBRARY[min(self.kind, 2)][2]))
+        paths, _ = QFileDialog.getOpenFileNames(self, T("이 갤러리에 파일 넣기…"), self.st.value("library/last_dir", "") or "",
+                                                T(KINDS[min(self.kind, 2)]) + f" ({exts})")
+        if paths:
+            self.st.setValue("library/last_dir", os.path.dirname(paths[0]))
+            add_files(self.st, self.gal, [os.path.normpath(p) for p in paths])
+            self.changed()
+
+    def _gal_unlink(self, d):
+        gals = load(self.st)
+        g = find(gals, self.gal)
+        if g is not None:
+            g["folders"] = [x for x in g["folders"] if x != d]
+            save(self.st, gals)
+            self.changed()
 
     def pick_gallery_image(self, gid):
         f, _ = QFileDialog.getOpenFileName(self, T("표지 그림"), self.st.value("library/last_img_dir", "") or "",
@@ -751,18 +836,18 @@ class GalleryMixin:
             QMessageBox.information(self, T("새 갤러리"), T("하위 폴더가 없습니다."))
             return
         gals = load(self.st)
-        linked = {_nc(f) for g in gals for f in g["folders"]}
+        linked = {(_nc(f), g["kind"]) for g in gals for f in g["folders"]}
         made = 0
         for s in subs:
-            if _nc(s) in linked:
+            if (_nc(s), min(self.kind, 2)) in linked:
                 continue
-            g = new(os.path.basename(s))
+            g = new(os.path.basename(s), min(self.kind, 2))
             g["folders"] = [os.path.normpath(s)]
             gals.append(g)
             made += 1
         save(self.st, gals)
         self.st.setValue("library/last_dir", os.path.normpath(d))
-        self._gal_link_dirs([os.path.normpath(d)])
+        self.reload(fresh=True)
         self.changed()
         QMessageBox.information(self, T("새 갤러리"), T("하위 폴더 {n}개로 갤러리 {m}개를 만들었습니다.", n=len(subs), m=made))
 
@@ -772,3 +857,33 @@ def cadpreview_opt(st, key):
 
 
 dashlang.EN.update({"갤러리 {n}개": "{n} galleries"})
+
+
+dashlang.EN.update({
+    "{k} 전체": "All {k}", "{k} 갤러리": "{k} galleries", "‹ {k} 갤러리": "‹ {k} galleries",
+    "갤러리로 묶지 않은 것까지 모두": "Everything, grouped or not",
+    "아직 {k} 갤러리가 없습니다. '＋ 새 갤러리' 로 프로젝트 · 제품별 갤러리를 만들어 보세요.":
+        "No {k} galleries yet. Click '＋ New gallery' to group them by project or product.",
+    "갤러리가 비어 있습니다. 돌아가서 '{k} 전체' 에서 파일을 고르고 오른쪽 버튼 → '갤러리에 넣기' 를 누르거나, '＋ 추가' 로 이 갤러리에 폴더를 지정하세요.":
+        "This gallery is empty. Go back to 'All {k}', right-click files → 'Add to gallery', or assign a folder with '＋ Add'.",
+})
+
+
+def gallery_sources(settings) -> tuple[list[str], list[str]]:
+    """모든 갤러리의 (지정 폴더, 넣은 파일) — 라이브러리 폴더 목록과 따로 읽어 라이브러리 항목에 더한다."""
+    dirs, files = [], []
+    for g in load(settings):
+        dirs += [d for d in g["folders"] if d not in dirs]
+        files += g["files"]
+    return dirs, files
+
+
+def _gal_menu_strings():
+    dashlang.EN.update({
+        "이 갤러리에 폴더 지정…": "Assign a folder to this gallery…", "이 갤러리에 파일 넣기…": "Add files to this gallery…",
+        "이 갤러리 폴더 ({n})": "This gallery's folders ({n})", "지정 해제: {p}": "Unassign: {p}",
+        "갤러리 폴더": "Gallery folder",
+    })
+
+
+_gal_menu_strings()
