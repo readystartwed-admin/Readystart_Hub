@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import os
 import html
 import re
 import struct
@@ -22,7 +23,7 @@ from PySide6.QtGui import QImage
 
 from .dashlang import T
 
-DOC_EXTS = {".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".hwpx", ".hwp"}
+DOC_EXTS = {".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xls", ".hwpx", ".hwp"}
 MAX_TEXT = 6000
 
 
@@ -83,11 +84,24 @@ def _xml_text(xml: str, tag: str) -> list[str]:
     return [html.unescape(m) for m in re.findall(rf"<{tag}(?:\s[^>]*)?>([^<]*)</{tag}>", xml)]
 
 
+def _blank(img: QImage) -> bool:
+    """거의 한 가지 색뿐인 그림 (프로그램이 만든 빈 미리보기 그림) 인가."""
+    s = img.scaled(24, 24).convertToFormat(QImage.Format_RGB32)
+    base = s.pixel(0, 0)
+    br, bg, bb = (base >> 16) & 255, (base >> 8) & 255, base & 255
+    for y in range(s.height()):
+        for x in range(s.width()):
+            c = s.pixel(x, y)
+            if abs(((c >> 16) & 255) - br) + abs(((c >> 8) & 255) - bg) + abs((c & 255) - bb) > 30:
+                return False
+    return True
+
+
 def _thumb(z: zipfile.ZipFile, names) -> QImage | None:
     for n in names:
         if n in z.namelist():
             img = QImage.fromData(z.read(n))
-            if not img.isNull():
+            if not img.isNull() and not _blank(img):       # 빈 그림이면 글 · 표 미리보기를 쓴다
                 return img
     return None
 
@@ -679,7 +693,8 @@ def _xlsx(path: str, page: int = 0, mtime: float = 0.0) -> Preview:
         page = max(0, min(page, len(sheets) - 1))
         if page:
             img = None
-        xml = z.read(sheets[page]).decode("utf-8", errors="replace")
+        with z.open(sheets[page]) as fh:                # 앞 30줄만 쓰므로 큰 시트도 앞부분만 읽는다
+            xml = fh.read(3_000_000).decode("utf-8", errors="replace")
     grid: dict[tuple[int, int], str] = {}
     for m in re.finditer(r"<c ([^>]*?)(?:/>|>(.*?)</c>)", xml, re.S):
         attrs, inner = m.group(1), m.group(2) or ""
@@ -702,17 +717,53 @@ def _xlsx(path: str, page: int = 0, mtime: float = 0.0) -> Preview:
                 val = f"{float(val):,.4g}"
         if val:
             grid[(r, c)] = val
+    return _grid_preview(img, grid, sheet_names[page] if page < len(sheet_names) else "", len(sheets), page)
+
+
+def _grid_preview(img, grid: dict, title: str, n: int, page: int) -> Preview:
     if not grid:
-        return Preview(img, f"<p>{_esc(T('빈 시트입니다.'))}</p>", len(sheets), page)
+        return Preview(img, f"<p>{_esc(T('빈 시트입니다.'))}</p>", n, page)
     used_r = sorted({r for r, _ in grid})          # 빈 줄 · 빈 열(병합 칸 자리)은 빼고 보여 준다
     used_c = sorted({c for _, c in grid})
     rows = []
     for r in used_r:
         cells = "".join(f"<td style='white-space:nowrap'>{_esc(grid.get((r, c), ''))}</td>" for c in used_c)
         rows.append(f"<tr>{cells}</tr>")
-    title = f"<p style='margin:0 0 4px 0'><b>{_esc(sheet_names[page] if page < len(sheet_names) else '')}</b></p>"
+    title = f"<p style='margin:0 0 4px 0'><b>{_esc(title)}</b></p>"
     return Preview(img, title + "<table border='1' cellspacing='0' cellpadding='3' style='border-color:#777777'>"
-                   + "".join(rows) + "</table>", len(sheets), page)
+                   + "".join(rows) + "</table>", n, page)
+
+
+def _xls(path: str, page: int = 0, mtime: float = 0.0) -> Preview:
+    """예전 엑셀 .xls (Excel 97-2003): xlrd 로 시트 앞 30줄 · 10열."""
+    import xlrd
+    book = xlrd.open_workbook(path, on_demand=True)
+    try:
+        n = book.nsheets
+        if not n:
+            return Preview(None, "")
+        page = max(0, min(page, n - 1))
+        sh = book.sheet_by_index(page)
+        grid: dict[tuple[int, int], str] = {}
+        for r in range(min(sh.nrows, 30)):
+            for c in range(min(sh.ncols, 10)):
+                cell = sh.cell(r, c)
+                v = cell.value
+                if cell.ctype == xlrd.XL_CELL_NUMBER:
+                    v = f"{int(v):,}" if float(v).is_integer() else f"{v:,.4f}".rstrip("0").rstrip(".")
+                elif cell.ctype == xlrd.XL_CELL_DATE:
+                    try:
+                        v = xlrd.xldate.xldate_as_datetime(v, book.datemode).strftime("%Y-%m-%d")
+                    except Exception:
+                        v = str(v)
+                elif cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK, xlrd.XL_CELL_ERROR):
+                    v = ""
+                v = str(v).strip()
+                if v:
+                    grid[(r, c)] = v
+        return _grid_preview(None, grid, sh.name, n, page)
+    finally:
+        book.release_resources()
 
 
 def _hwpx(path: str, page: int = 0, mtime: float = 0.0) -> Preview:
@@ -822,7 +873,7 @@ def preview(path: str, ext: str, mtime: float = 0.0, page: int = 0) -> Preview |
     key = (path, mtime, page)
     if key in _cache:
         return _cache[key]
-    fn = {".pdf": _pdf, ".docx": _docx, ".pptx": _pptx, ".xlsx": _xlsx, ".xlsm": _xlsx,
+    fn = {".pdf": _pdf, ".docx": _docx, ".pptx": _pptx, ".xlsx": _xlsx, ".xlsm": _xlsx, ".xls": _xls,
           ".hwpx": _hwpx, ".hwp": _hwp}.get(ext)
     if fn is None:
         return None
@@ -841,3 +892,77 @@ def preview(path: str, ext: str, mtime: float = 0.0, page: int = 0) -> Preview |
         _cache.clear()
     _cache[key] = pv
     return pv
+
+
+# 라이브러리 카드 그림 ------------------------------------------------------------------------
+# 워드 · 피피티 · 엑셀 · 한글은 미리보기가 글(HTML)이라 카드에 그림이 없었다. 첫 쪽(슬라이드 · 시트)을
+# 흰 종이에 그려 PDF 카드처럼 보이게 한다. 파일 안에 미리보기 그림이 있으면 그것이 먼저.
+_PAGE = {".docx": (560, 792), ".hwpx": (560, 792), ".hwp": (560, 792),          # 세로 A4
+         ".pptx": (640, 360),                                                     # 16:9 슬라이드
+         ".xlsx": (560, 360), ".xlsm": (560, 360), ".xls": (560, 360)}                                # 시트 왼쪽 위
+_card_cache: dict[tuple, QImage | None] = {}
+
+
+def render_html(h: str, images: dict | None, w: int, ht: int, pad: int = 26, px: int = 13) -> QImage | None:
+    """HTML 한 쪽을 흰 종이(w × ht) 위에 그린다. 넘치는 부분은 잘린다."""
+    from PySide6.QtCore import QRectF, QUrl
+    from PySide6.QtGui import QColor, QFont, QPainter, QTextDocument
+    doc = QTextDocument()
+    f = QFont("Malgun Gothic")
+    f.setPixelSize(px)
+    doc.setDefaultFont(f)
+    doc.setDocumentMargin(0)
+    for name, img in (images or {}).items():
+        doc.addResource(QTextDocument.ImageResource, QUrl(name), img)
+    doc.setDefaultStyleSheet("body{color:#1f1f1f} td{color:#1f1f1f}")
+    doc.setHtml(h)
+    doc.setTextWidth(w - pad * 2)
+    if doc.isEmpty():
+        return None
+    dpr = 2
+    img = QImage(w * dpr, ht * dpr, QImage.Format_RGB32)
+    img.fill(QColor("#ffffff"))
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.TextAntialiasing)
+    p.scale(dpr, dpr)
+    p.translate(pad, pad)
+    from PySide6.QtGui import QAbstractTextDocumentLayout, QPalette
+    ctx = QAbstractTextDocumentLayout.PaintContext()     # 어두운 테마여도 종이 위 글자는 검게
+    ctx.palette.setColor(QPalette.Text, QColor("#1f1f1f"))
+    ctx.clip = QRectF(0, 0, w - pad * 2, ht - pad * 2)
+    p.setClipRect(ctx.clip)
+    doc.documentLayout().draw(p, ctx)
+    p.end()
+    return img
+
+
+def card_image(path: str, ext: str, mtime: float = 0.0) -> QImage | None:
+    """라이브러리 카드에 쓸 첫 쪽 그림. PDF · 파일 안 미리보기 그림은 그대로, 글뿐인 문서는 종이에 그려서."""
+    key = (path, mtime)
+    if key in _card_cache:
+        return _card_cache[key]
+    img = None
+    try:
+        if ext != ".pdf" and os.path.getsize(path) > 30_000_000:   # 아주 큰 오피스 파일은 카드 그림을 만들지 않는다 (창이 멈추지 않게)
+            pv = None
+        else:
+            pv = preview(path, ext, mtime)
+        if pv is not None:
+            if pv.image is not None and not pv.image.isNull():
+                img = pv.image
+            elif pv.html and ext in _PAGE:
+                w, ht = _PAGE[ext]
+                h, px = pv.html, 13
+                if ext == ".pptx":                      # 슬라이드처럼: '슬라이드 1' 머리는 빼고 첫 줄을 제목으로 크게
+                    h = re.sub(r"^<p style='margin:0 0 6px 0'><b>.*?</b></p>", "", h, count=1)
+                    h = h.replace("<p style='margin:0 0 3px 0'>",
+                                  "<p style='margin:0 0 18px 0;font-size:34px;font-weight:bold'>", 1)
+                    px = 21
+                img = render_html(h, pv.images, w, ht, pad=36 if ext == ".pptx" else 26, px=px)
+    except Exception:
+        img = None
+    if len(_card_cache) > 300:
+        _card_cache.clear()
+    _card_cache[key] = img
+    return img
