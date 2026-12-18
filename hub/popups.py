@@ -90,8 +90,20 @@ class SearchPopup(QWidget):
         self.setGraphicsEffect(sh)
         self.hide()
         win.installEventFilter(self)
+
+    # 바깥 클릭을 알아채는 앱 전체 필터는 결과 창이 떠 있을 때만 둔다.
+    # (늘 걸어 두면 라이트 · 다크 전환처럼 이벤트가 십수만 개 생길 때 그만큼 느려짐)
+    def showEvent(self, e):
+        super().showEvent(e)
         from PySide6.QtWidgets import QApplication
         QApplication.instance().installEventFilter(self)
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app:
+            app.removeEventFilter(self)
 
     def paintEvent(self, e):
         k = pal()
