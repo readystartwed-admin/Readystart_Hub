@@ -108,7 +108,20 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 resize();
-(function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+// 바뀐 것이 있을 때만 그린다: 가만히 있는 3D 보기가 그래픽카드를 계속 쓰면 Hub 전체(세컨드 브레인 등)가 버벅임
+let dirty = 90, lastCam = "", lastKids = -1, lastModel = null;
+function poke() { dirty = Math.max(dirty, 45); }
+window.rsPoke = poke;
+["pointerdown", "pointermove", "wheel", "keydown", "click", "resize"].forEach(ev => window.addEventListener(ev, poke, true));
+(function loop() {
+  requestAnimationFrame(loop);
+  if (document.hidden) return;
+  const moved = controls.update();
+  const cam = camera.position.toArray().concat(camera.quaternion.toArray(), [camera.zoom, camera.aspect]).join(",");
+  const kids = scene.children.length;
+  if (cam !== lastCam || kids !== lastKids || model !== lastModel) { lastCam = cam; lastKids = kids; lastModel = model; poke(); }
+  if (moved || dirty > 0) { renderer.render(scene, camera); if (!moved) dirty--; }
+})();
 
 const DIRS = { iso: [1, 0.8, 1.2], front: [0, 0, 1], top: [0, 1, 0.0001], right: [1, 0, 0] };
 function look(dir, cam = camera, ctl = controls, k = 1.08) {
