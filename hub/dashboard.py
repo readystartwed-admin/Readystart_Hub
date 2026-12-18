@@ -1721,11 +1721,11 @@ class CardDelegate(QStyledItemDelegate):
             if f.get("library/pv_doc", True):
                 try:
                     st = os.stat(path)
-                    pv = docpreview.preview(path, ext, st.st_mtime) if st.st_size < 50_000_000 else None
+                    img = docpreview.card_image(path, ext, st.st_mtime) if st.st_size < 50_000_000 else None
                 except OSError:
-                    pv = None
-                if pv is not None and pv.image is not None:
-                    pm = self._fit(path, pv.image, fill=True)
+                    img = None
+                if img is not None:                      # PDF 첫 쪽 · 워드 · 엑셀 · 피피티 · 한글 첫 쪽
+                    pm = self._fit(path, img, fill=True)
         else:
             img = self.loader.get(path, ext, f, QSize(self.W, self.TH))
             if img is None and not self.loader.known(path):
