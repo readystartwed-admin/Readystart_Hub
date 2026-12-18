@@ -64,6 +64,9 @@ async function cached(path, key) {
     if (r.status !== 200) return null;
     const buf = await gzip(await r.arrayBuffer(), true);
     if (buf.byteLength < 8 || new DataView(buf).getUint32(0, true) !== MAGIC) return null;
+    const hl = new DataView(buf).getUint32(4, true);
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl)));
+    if (!(head.tris > 0)) return null;               // 예전에 잘못 맡겨진 빈 모양(삼각형 0개)은 쓰지 않고 다시 읽는다
     return buf;
   } catch (e) {
     return null;
@@ -92,9 +95,20 @@ onmessage = async (ev) => {
     const big = data.length > 15 * 1024 * 1024;
     const params = { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio",
                      linearDeflection: big ? 0.004 : 0.002, angularDeflection: big ? 0.8 : 0.5 };
-    const res = (low.endsWith(".igs") || low.endsWith(".iges")) ? lib.ReadIgesFile(data, params)
-                                                                 : lib.ReadStepFile(data, params);
+    const read = (pr) => (low.endsWith(".igs") || low.endsWith(".iges")) ? lib.ReadIgesFile(data, pr)
+                                                                         : lib.ReadStepFile(data, pr);
+    const count = (r) => (r && r.success && r.meshes) ? r.meshes.reduce((n, m) => n + m.index.array.length / 3, 0) : 0;
+    let res = read(params);
+    if (res && res.success && res.meshes && res.meshes.length && count(res) === 0) {
+      // 면은 읽었는데 삼각형이 하나도 없음: 모델 크기(경계 상자)를 잘못 재서 면 나누기가 안 된 경우.
+      // 크기에 기대지 않는 고정 간격(0.5mm, 메모리도 덜 씀)으로 한 번 더 읽는다
+      say("retry", { bytes: data.length });
+      res = null;
+      res = read({ linearUnit: "millimeter", linearDeflectionType: "absolute_value", linearDeflection: 0.5,
+                   angularDeflection: 0.8 });
+    }
     if (!res || !res.success || !res.meshes || !res.meshes.length) throw new Error("no geometry");
+    if (count(res) === 0) throw new Error("no surfaces (0 triangles)");
     const { buf } = pack(res.meshes);
     const ms = Date.now() - t0;
     postMessage({ type: "done", buf, cached: false, ms });   // 복사해서 보냄: 아래에서 저장에도 쓴다

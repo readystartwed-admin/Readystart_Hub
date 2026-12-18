@@ -55,7 +55,7 @@ const TXT = EN ? {
   iso: "Iso", front: "Front", top: "Top", right: "Right", wire: "Lines", fit: "Fit", tris: "triangles",
   sec: (s) => s + " s", first: "First open reads the whole file",
   bigfirst: (m) => "Large model (" + m + "): about a minute the first time, instant after that",
-  fast: "opened from saved shape", took: (s) => "read in " + s + " s",
+  fast: "opened from saved shape", retry: "Reading once more with a fixed mesh size", took: (s) => "read in " + s + " s",
 } : {
   loading: "3D 모델을 불러오는 중…", big: "큰 모델은 시간이 조금 걸립니다.", engine: "3D 보기를 준비하는 중…",
   fail: "이 모델을 보여 줄 수 없습니다.", none: "STEP · IGES 파일을 고르면 3D 로 보입니다.",
@@ -63,7 +63,7 @@ const TXT = EN ? {
   iso: "등각", front: "정면", top: "위", right: "오른쪽", wire: "선", fit: "맞춤", tris: "삼각형",
   sec: (s) => s + "초", first: "처음 한 번은 파일 전체를 읽습니다",
   bigfirst: (m) => "큰 모델(" + m + ")은 처음 한 번만 1분쯤 걸리고, 다음부터는 바로 열립니다",
-  fast: "저장해 둔 모양으로 바로 열림", took: (s) => s + "초 걸려 읽음",
+  fast: "저장해 둔 모양으로 바로 열림", retry: "면 나누기를 다른 방법으로 한 번 더 하는 중", took: (s) => s + "초 걸려 읽음",
 };
 document.getElementById("hint").textContent = TXT.hint;
 for (const b of document.querySelectorAll("#bar button[data-v]")) b.textContent = TXT[b.dataset.v];
@@ -292,6 +292,7 @@ async function rsOpen(path, snap = true) {
     const s = secs(t0);
     if (stage === "cache") say(TXT.loading, true);
     else if (stage === "engine") say(TXT.engine, true, s >= 2 ? TXT.sec(s) : "");
+    else if (stage === "retry") say(TXT.loading, true, TXT.retry + " · " + TXT.sec(s));
     else say(TXT.loading, true, (bytes > 15 * 1048576 ? TXT.bigfirst(mb(bytes)) : TXT.first) + " · " + TXT.sec(s));
   };
   show();
@@ -314,6 +315,7 @@ async function rsOpen(path, snap = true) {
     busy = false;
     try {
       const { group, tris } = buildModel(unpack(d.buf));
+      if (!tris) throw new Error("no surfaces (0 triangles)");
       model = group;
       scene.add(model);
       frame(model);
