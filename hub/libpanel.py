@@ -378,10 +378,10 @@ class CadPanel(QFrame):
             if self._show_doc(it, 0):
                 return
         else:
-            img = cp.auto_thumbnail(it.path, ext, f)
+            img = cp.auto_thumbnail(it.path, ext, f, big=True)
             if img is not None and ext == ".dwg" and f.get("library/pv_dwg_hd", True):
                 from . import dwghd
-                if dwghd.cached(it.path) is not None:
+                if dwghd.has(it.path):
                     self._set_image(img, dwghd.method())
                     return
                 if dwghd.hd().want(it.path, first=True):

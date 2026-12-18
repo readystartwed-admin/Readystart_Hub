@@ -149,4 +149,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()            # DWG 고화질 그림을 따로 도는 프로세스에서 만든다 (hub/dwghd.py)
     main()

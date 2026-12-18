@@ -190,6 +190,19 @@ def trim_margins(img: QImage, tol: int = 40, pad: float = 0.03) -> QImage:
     AutoCAD 는 저장할 때 화면 그대로를 미리보기로 넣어서, 도면이 작게 보이고 둘레가 까맣게 남는 일이 많다."""
     if img is None or img.isNull() or img.width() < 16 or img.height() < 16:
         return img
+    if max(img.width(), img.height()) > 640:          # 큰 그림은 작게 줄인 것으로 테두리를 찾고 원래 크기로 자른다 (빠름)
+        f = 640 / max(img.width(), img.height())
+        small = img.scaled(round(img.width() * f), round(img.height() * f), Qt.IgnoreAspectRatio, Qt.FastTransformation)
+        t = trim_margins(small, tol, 0)
+        if t.size() == small.size():
+            return img
+        x0, y0 = _trim_box[0], _trim_box[1]
+        w0, h0 = t.width(), t.height()
+        px, py = round(w0 / f * pad) + 2, round(h0 / f * pad) + 2
+        X0, Y0 = max(0, int(x0 / f) - px - 2), max(0, int(y0 / f) - py - 2)
+        X1 = min(img.width(), int((x0 + w0) / f) + px + 2)
+        Y1 = min(img.height(), int((y0 + h0) / f) + py + 2)
+        return img.copy(X0, Y0, X1 - X0, Y1 - Y0)
     im = img.convertToFormat(QImage.Format_RGB32)
     w, h, bpl = im.width(), im.height(), im.bytesPerLine()
     buf = bytes(im.constBits())[:bpl * h]
@@ -219,7 +232,11 @@ def trim_margins(img: QImage, tol: int = 40, pad: float = 0.03) -> QImage:
     px, py = max(2, round(cw * pad)), max(2, round(ch * pad))
     x0, y0 = max(0, left - px), max(0, top - py)
     x1, y1 = min(w, right + 1 + px), min(h, bottom + 1 + py)
+    _trim_box[:] = [x0, y0]
     return img.copy(x0, y0, x1 - x0, y1 - y0)
+
+
+_trim_box = [0, 0]
 
 
 def _blank(img: QImage) -> bool:
@@ -370,7 +387,7 @@ def source_name(ext: str) -> str:
     return ""
 
 
-def auto_thumbnail(path: str, ext: str, flags: dict) -> QImage | None:
+def auto_thumbnail(path: str, ext: str, flags: dict, big: bool = False) -> QImage | None:
     """설정(flags: opt 키 → bool)에 따라 파일 종류별 그림 → Windows 썸네일 순으로 찾는다. 백그라운드 스레드에서 불러도 됨."""
     img = None
     try:
@@ -378,7 +395,7 @@ def auto_thumbnail(path: str, ext: str, flags: dict) -> QImage | None:
             img = None
             if flags.get("library/pv_dwg_hd", True):
                 from . import dwghd
-                img = dwghd.cached(path)
+                img = dwghd.cached(path, small=not big)      # 카드는 작은 그림, 오른쪽 미리보기 칸은 큰 그림
                 if img is None:
                     dwghd.hd().want(path)                  # 다 되면 dwghd.hd().done → Loader 가 다시 그림
             if img is None:
