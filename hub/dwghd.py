@@ -107,6 +107,7 @@ def _oda_to_dxf(exe: str, src: str, work: str) -> str | None:
 
 
 _fonts_ready: list[bool] = []
+last_error: list[str] = []                     # 마지막 실패 이유 (확인용)
 
 
 def _cad_fonts():
@@ -279,6 +280,8 @@ def render(path: str) -> QImage | None:
             if img is not None and _blank(img):
                 img = None                               # 모형 공간이 비어 있음 (배치에만 그린 도면) → 파일 안 그림을 씀
         except Exception:
+            import traceback
+            last_error[:] = [f"{kind}: {traceback.format_exc()}"]
             img = None
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -364,6 +367,7 @@ def smoke(dwg: str, out_png: str) -> int:
             f.write("EXCEPTION " + traceback.format_exc() + "\n")
             img = None
         f.write(f"img={None if img is None else (img.width(), img.height())} sec={time.time() - t:.1f}\n")
+        f.write("".join(last_error))
     if img is None:
         return 1
     img.save(out_png)

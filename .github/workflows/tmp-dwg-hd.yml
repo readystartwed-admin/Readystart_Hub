@@ -60,7 +60,7 @@ jobs:
           Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Readystart Hub\dwg_hd" -ErrorAction SilentlyContinue
           $p = Start-Process -Wait -PassThru dist\ReadystartHub.exe -ArgumentList '--dwg-hd-smoke','ci\dwg\t.dwg','ci\exe.png'
           Write-Host "exit $($p.ExitCode)"
-          Get-Content ci\exe.png.log
+          Get-Content ci\exe.png.log; Select-String -Path build\ReadystartHub\warn-ReadystartHub.txt -Pattern "ezdxf|numpy|QtSvg" | Select-Object -First 15
           (Get-Item dist\ReadystartHub.exe).Length / 1MB
       - name: Pictures as annotations
         if: always()
