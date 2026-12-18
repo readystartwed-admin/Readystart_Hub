@@ -121,6 +121,37 @@ def reveal(path: str):
         pass
 
 
+import weakref  # noqa: E402
+_LIVE_MAPS: "weakref.WeakSet" = weakref.WeakSet()     # 살아 있는 지도 (진단 기록용)
+
+
+def _proc_mem_mb() -> int:
+    """이 프로그램이 쓰는 메모리(MB). Windows = Private Bytes, 그 밖 = 상주 메모리."""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+                            ("PrivateUsage", ctypes.c_size_t)]
+            c = PMC()
+            c.cb = ctypes.sizeof(PMC)
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            if ctypes.windll.psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+                return int(c.PrivateUsage // 2 ** 20)
+            return -1
+        with open("/proc/self/statm") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 2 ** 20
+    except Exception:
+        return -1
+
+
 # 데이터 (대시보드 · 크게 보기 창이 같이 쓴다) ---------------------------------------
 class Store(QObject):
     loaded = Signal(object)        # FolderData
@@ -440,6 +471,7 @@ class MapCanvas(Canvas):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        _LIVE_MAPS.add(self)
         self._cache = None        # 분류별 선 · 점 (회전 · 숨김 · 검색이 바뀌면 다시 만든다)
         self._pulse = 0.0
         self._timer = QTimer(self, interval=50, timeout=self._tick)
@@ -610,8 +642,28 @@ class MapCanvas(Canvas):
         r = self.data.root if self.data else None
         return (r.x, r.y) if r is not None else (0.0, 0.0)
 
+    def _diag(self, now):
+        """1분마다 hub_log.txt 에 한 줄: 초당 그린 장 수, 한 장 시간, 노드 수, 메모리 (버벅임 원인 찾기용)."""
+        st = self.__dict__.setdefault("_dg", {"t": now, "frames": 0, "ticks": 0})
+        st["ticks"] += 1
+        if now - st["t"] < 60:
+            return
+        try:
+            from . import office
+            mem = _proc_mem_mb()
+            live = len(_LIVE_MAPS)
+            office.log("brain:", f"fps={st['frames'] / (now - st['t']):.1f}", f"ticks={st['ticks'] / (now - st['t']):.1f}",
+                       f"paint_ms={self._layer_ms:.1f}", f"nodes={len(self.data.nodes) if self.data else 0}",
+                       f"scale={self.scale:.2f}", f"spin={int(self._spinning())}", f"gl={int(self._gl is not None)}",
+                       f"maps={live}", f"data_objs={fs.LIVE_DATA[0]}", f"scan_busy={int(store().busy)}",
+                       f"mem_mb={mem}")
+        except Exception:
+            pass
+        st.update(t=now, frames=0, ticks=0)
+
     def _tick(self):
         now = time.perf_counter()
+        self._diag(now)
         dt = min(0.25, now - self._last_tick) if self._last_tick else 0.05
         self._last_tick = now
         k = dt / 0.05                      # 간격이 늘어도 도는 속도 · 맥박은 그대로
@@ -1043,6 +1095,8 @@ class MapCanvas(Canvas):
     def paint_gl_frame(self, p: QPainter, view):
         """그래픽카드 판 한 장: 배경(QPainter) → 점 · 선(그래픽카드) → 이름표 · 표시(QPainter)."""
         t0 = time.perf_counter()
+        if "_dg" in self.__dict__:
+            self._dg["frames"] += 1
         d = self.data
         if not d or not d.cats:
             self.paint_bg(p)

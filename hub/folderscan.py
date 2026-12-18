@@ -11,6 +11,7 @@ import os
 import random
 import sys
 import time
+import weakref
 from dataclasses import dataclass, field
 from .dashlang import T
 
@@ -135,6 +136,13 @@ class Category:
     node: int                 # 분류 노드 id
     count: int = 0            # 파일 수
     radius: float = 0.0
+
+
+LIVE_DATA = [0]          # 메모리에 남아 있는 지도 데이터 개수 (진단 기록용)
+
+
+def _data_gone():
+    LIVE_DATA[0] -= 1
 
 
 @dataclass
@@ -369,6 +377,8 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
         c.count = nodes[c.node].files
     # 빈 분류(파일 0개)는 뒤로
     data = FolderData(list(roots), nodes, cats, state["skipped"], time.time(), state["partial"], time.time() - t_start)
+    LIVE_DATA[0] += 1
+    weakref.finalize(data, _data_gone)
     layout_map(data)
     return data
 
