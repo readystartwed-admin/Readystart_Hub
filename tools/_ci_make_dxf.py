@@ -11,4 +11,5 @@ msp.add_circle((370,70), 20, dxfattribs={"color":7}); msp.add_lwpolyline([(300,2
 msp.add_line((310,210),(390,250), dxfattribs={"color":2})
 import os; os.makedirs("ci", exist_ok=True)
 msp.add_text("승인도면 한글 글자", height=8, dxfattribs={"color":7}).set_placement((60,200))
+m = msp.add_mtext("{\\fArial|b0;한글 MTEXT 제목}", dxfattribs={"char_height":6}); m.set_location((60,230))
 doc.saveas("ci/t.dxf")

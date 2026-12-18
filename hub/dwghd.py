@@ -126,6 +126,50 @@ def _cad_fonts():
         pass
 
 
+KO_FONTS = ["malgun.ttf", "NanumGothic.ttf", "gulim.ttc", "NotoSansCJK-Regular.ttc", "NotoSansKR-Regular.ttf"]
+
+
+def _ko_font() -> str | None:
+    try:
+        from ezdxf.fonts import fonts
+        for name in KO_FONTS:
+            if fonts.font_manager.has_font(name):
+                return name
+    except Exception:
+        pass
+    return None
+
+
+def _korean_text(doc):
+    """한글 글자가 든 TEXT · MTEXT · 속성은 한글이 있는 글꼴로 그린다.
+    (도면은 보통 SHX 큰 글꼴 whgtxt.shx 같은 것으로 한글을 쓰는데 ezdxf 는 그것을 못 읽어 네모로 나온다)"""
+    font = _ko_font()
+    if not font:
+        return
+    if "RS_KO" not in doc.styles:
+        doc.styles.add("RS_KO", font=font)
+    def ko(t):
+        return any(ord(c) >= 0x2E80 for c in t or "")
+    for lay in [*doc.layouts, *doc.blocks]:
+        for e in lay.query("TEXT MTEXT ATTRIB ATTDEF"):
+            try:
+                txt = e.text if e.dxftype() == "MTEXT" else e.dxf.text
+                if ko(txt):
+                    e.dxf.style = "RS_KO"
+                    if e.dxftype() == "MTEXT":
+                        import re
+                        e.text = re.sub(r"\\[Ff][^;]*;", "", e.text)     # 글 안에 박힌 글꼴 지정(\f…;)을 빼서 한글 글꼴이 쓰이게
+            except Exception:
+                pass
+        for ins in lay.query("INSERT"):
+            for a in getattr(ins, "attribs", []):
+                try:
+                    if ko(a.dxf.text):
+                        a.dxf.style = "RS_KO"
+                except Exception:
+                    pass
+
+
 def dxf_to_image(dxf: str) -> QImage | None:
     """ezdxf 로 모형 공간을 AutoCAD 화면처럼 (검은 바탕, 도면 색) 그린다. 백그라운드 스레드에서 불러도 됨."""
     import ezdxf
@@ -142,6 +186,7 @@ def dxf_to_image(dxf: str) -> QImage | None:
     msp = doc.modelspace()
     if not len(msp):
         return None
+    _korean_text(doc)
     be = svg.SVGBackend()
     cfg = config.Configuration(background_policy=config.BackgroundPolicy.BLACK,
                                color_policy=config.ColorPolicy.COLOR,
