@@ -197,6 +197,71 @@ def save_snapshot(path: str, png: bytes) -> bool:
     return img.save(snapshot_path(path), "PNG")
 
 
+# 3D 모양 저장 (STEP) ----------------------------------------------------------------------
+# 큰 STEP 은 읽는 데만 1분 가까이 걸린다. 3D 보기(office/cadview/worker.js)가 한 번 읽은 모양(삼각형 묶음, gzip)을
+# %LOCALAPPDATA%\Readystart Hub\meshes 에 맡겨 두고, 다음에는 STEP 을 다시 읽지 않고 이것으로 바로 연다.
+MESH_MAX = 400 * 1024 * 1024          # 한 모델 묶음 크기 한도
+MESH_TOTAL = 3 * 1024 * 1024 * 1024   # 모두 합쳐 이만큼 넘으면 오래 안 쓴 것부터 지운다
+
+
+def mesh_path(path: str) -> str:
+    return os.path.join(data_dir("meshes"), _key(path) + ".rsm.gz")
+
+
+def mesh_file(path: str) -> str | None:
+    """맡겨 둔 모양 파일. 모델 파일이 그 뒤에 바뀌었으면 None (그때는 다시 읽어야 함)."""
+    mp = mesh_path(path)
+    try:
+        if os.path.getmtime(mp) + 1 < os.path.getmtime(path):
+            return None
+        os.utime(mp)                  # 최근에 쓴 것: 정리할 때 남긴다
+    except OSError:
+        return None
+    return mp
+
+
+def save_mesh(path: str, stream, n: int) -> bool:
+    if n <= 0 or n > MESH_MAX:
+        return False
+    mp = mesh_path(path)
+    tmp = mp + ".part"
+    try:
+        with open(tmp, "wb") as f:
+            left = n
+            while left > 0:
+                b = stream.read(min(left, 1024 * 1024))
+                if not b:
+                    raise OSError("short body")
+                f.write(b)
+                left -= len(b)
+        os.replace(tmp, mp)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
+    _prune_meshes()
+    return True
+
+
+def _prune_meshes():
+    d = data_dir("meshes")
+    try:
+        files = [(e.stat().st_mtime, e.stat().st_size, e.path) for e in os.scandir(d) if e.name.endswith(".rsm.gz")]
+    except OSError:
+        return
+    total = sum(f[1] for f in files)
+    for _t, size, p in sorted(files):
+        if total <= MESH_TOTAL:
+            break
+        try:
+            os.remove(p)
+            total -= size
+        except OSError:
+            pass
+
+
 # DWG ------------------------------------------------------------------------------------
 DWG_SENTINEL = bytes.fromhex("1F256D07D43628289D57CA3F9D44102B")
 
