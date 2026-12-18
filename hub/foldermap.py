@@ -20,7 +20,7 @@ import time
 from PySide6.QtCore import QEasingCurve, QEvent, QLineF, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF, QRadialGradient, QTextOption)
-from PySide6.QtWidgets import (QSizePolicy, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QApplication, QSizePolicy, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTextBrowser,
                                QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -662,6 +662,11 @@ class MapCanvas(Canvas):
         st.update(t=now, frames=0, ticks=0)
 
     def _tick(self):
+        # 다른 창(라이브러리 등)이 앞에 떠 있거나 창을 내려 두었으면 쉰다: 보이지 않는 회전 · 박동으로 그래픽카드를 쓰지 않게
+        w = self.window()
+        if w.isMinimized() or (QApplication.activeModalWidget() not in (None, w)):
+            self._last_tick = 0
+            return
         now = time.perf_counter()
         self._diag(now)
         dt = min(0.25, now - self._last_tick) if self._last_tick else 0.05

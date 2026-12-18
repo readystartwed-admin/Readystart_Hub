@@ -24,7 +24,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
@@ -1468,11 +1468,7 @@ def lib_use_brain(settings) -> bool:
     return str(settings.value(LIB_BRAIN, "false")).lower() in ("1", "true", "yes")
 
 
-def _scan_dir(root: str, fresh=False) -> list:
-    """지정 폴더(하위 폴더 포함) 안의 도면 · 3D 모델 · 문서. 1분 동안은 읽은 결과를 다시 쓴다."""
-    hit = _dir_cache.get(root)
-    if hit and not fresh and time.time() - hit[0] < 60:
-        return hit[1]
+def _walk_dir(root: str) -> list:
     out = []
     for dp, dns, fns in os.walk(root):
         dns[:] = [x for x in dns if not x.startswith((".", "$", "~"))]
@@ -1487,8 +1483,64 @@ def _scan_dir(root: str, fresh=False) -> list:
             out.append((p, st.st_size, st.st_mtime))
         if len(out) > 50000:
             break
-    _dir_cache[root] = (time.time(), out)
     return out
+
+
+class _LibScan(QObject):
+    """라이브러리 폴더 읽기는 뒤에서 (큰 폴더 · 네트워크 드라이브에서 Hub 가 '응답 없음' 이 되지 않게).
+    다 읽으면 done 을 보내고, 대시보드 라이브러리 칸 · 라이브러리 창이 다시 그린다."""
+    done = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.busy: set[str] = set()
+        self._ready.connect(self._finish)
+
+    _ready = Signal(str, object)
+
+    def start(self, root: str):
+        if root in self.busy:
+            return
+        self.busy.add(root)
+        import threading
+
+        def run():
+            try:
+                out = _walk_dir(root)
+            except Exception:                    # noqa: BLE001 — 읽지 못한 폴더는 빈 것으로
+                out = []
+            self._ready.emit(root, out)
+        threading.Thread(target=run, daemon=True, name="lib-scan").start()
+
+    def _finish(self, root, out):
+        self.busy.discard(root)
+        _dir_cache[root] = (time.time(), out)
+        if not self.busy:
+            self.done.emit()
+
+
+_lib_scan: _LibScan | None = None
+
+
+def lib_scan() -> _LibScan:
+    global _lib_scan
+    if _lib_scan is None:
+        _lib_scan = _LibScan()
+    return _lib_scan
+
+
+def lib_scanning() -> bool:
+    return bool(_lib_scan and _lib_scan.busy)
+
+
+def _scan_dir(root: str, fresh=False) -> list:
+    """지정 폴더(하위 폴더 포함) 안의 도면 · 3D 모델 · 문서. 1분 동안은 읽은 결과를 다시 쓴다.
+    오래됐거나 처음이면 뒤에서 다시 읽고 (그동안은 지난 결과 · 빈 목록), 다 읽으면 lib_scan().done."""
+    hit = _dir_cache.get(root)
+    if hit and not fresh and time.time() - hit[0] < 60:
+        return hit[1]
+    lib_scan().start(root)
+    return hit[1] if hit else []
 
 
 def lib_dir_count(root: str) -> int:
@@ -1604,6 +1656,10 @@ class LibrarySection(Section):
     def __init__(self, page):
         super().__init__(page, "bookmark", T("라이브러리"))
         self.kind = 0
+        lib_scan().done.connect(self._scanned)          # 폴더를 뒤에서 다 읽으면 수를 다시 센다
+
+    def _scanned(self):
+        self.page.refresh_section("library")
 
     def fill(self):
         """2D 도면 · 3D 모델 · 문서를 긴 가로 막대로 위에서 아래로. 막대를 누르면 그 종류로 라이브러리 창이 열린다."""
@@ -1614,6 +1670,7 @@ class LibrarySection(Section):
         self.sub.setText(T("도면 · 문서"))
         loading = lib_use_brain(self.page.settings) and store().data is None
         items = [] if loading else lib_items(self.page.settings)
+        loading = loading or (not items and lib_scanning())
         counts = [sum(1 for it in items if _kind_of(it.ext) == i) for i in range(len(LIBRARY))]
         lv = self.level()
         row = None
@@ -1651,25 +1708,42 @@ class LibrarySection(Section):
             else:
                 row.addWidget(b, 1)
 
-    _open_dlg = None
+    _dlg = None             # 라이브러리 창은 하나를 만들어 두고 다시 쓴다 (3D 보기 WebView2 를 매번 만들고 지우면 화면이 몇 초씩 멈춤)
+    _dlg_key = None
 
     def open_all(self):
-        d = LibrarySection._open_dlg
+        cls = LibrarySection
+        d, key = cls._dlg, (theme.dark_mode, dashlang.en())
         try:
             if d is not None and d.isVisible():             # 이미 열려 있으면 새로 만들지 않고 그 창을 앞으로
                 d.set_kind(self.kind)
                 d.raise_()
                 d.activateWindow()
                 return
-        except RuntimeError:
-            pass
-        d = LibraryDialog(self.win, self.kind, self.page)
-        d.setAttribute(Qt.WA_DeleteOnClose, True)            # 닫으면 창 · 3D 보기(WebView2) · 그림 만들기를 모두 정리
-        LibrarySection._open_dlg = d
+            if d is not None and cls._dlg_key != key:       # 테마 · 언어가 바뀌었으면 새로 만든다
+                d.deleteLater()
+                d = None
+        except RuntimeError:                                 # 이미 지워졌음
+            d = None
+        t0 = time.perf_counter()
+        if d is None:
+            d = LibraryDialog(self.win, self.kind, self.page)
+            cls._dlg, cls._dlg_key = d, key
+            how = "new"
+        else:
+            d.reopen(self.kind)
+            how = "reuse"
         try:
-            d.exec()
-        finally:
-            LibrarySection._open_dlg = None
+            from . import office
+            office.log(f"library: open {how} {time.perf_counter() - t0:.2f}s")
+        except Exception:
+            pass
+        d.exec()
+        try:
+            from . import office
+            office.log("library: closed")
+        except Exception:
+            pass
 
     def _kind(self, i):
         """종류 판을 누르면 그 종류를 고르고 갤러리(추가 · 빼기 · 상태 정리)를 연다."""
@@ -2033,6 +2107,9 @@ class LibraryDialog(GalleryMixin, QDialog):
     # 데이터 ----------------------------------------------------------------
     def reload(self, fresh=False):
         self.items = lib_items(self.st, fresh=fresh)
+        if not getattr(self, "_scan_hooked", False):    # 폴더를 뒤에서 다 읽으면 다시 채운다 (창이 멈추지 않게)
+            self._scan_hooked = True
+            lib_scan().done.connect(self._scanned)
         self.tags = _tags(self.st)
         cur = self.tag_box.currentData()
         self.tag_box.blockSignals(True)
@@ -2050,6 +2127,15 @@ class LibraryDialog(GalleryMixin, QDialog):
             n = len(scope) if i == len(LIBRARY) else sum(1 for x in scope if _kind_of(x.ext) == i)
             name = LIBRARY[i][0] if i < len(LIBRARY) else "모두"
             b.setText(f"{T(name)}  {n:,}")
+
+    def _scanned(self):
+        sel = {x.path for x in self.selected()}
+        self.reload()
+        self.fill()
+        if sel:                                         # 고른 것은 그대로
+            for r in range(self.grid.count()):
+                it = self.grid.item(r)
+                it.setSelected(it.data(Qt.UserRole).path in sel)
 
     def changed(self):
         self.delegate.forget()
@@ -2122,12 +2208,24 @@ class LibraryDialog(GalleryMixin, QDialog):
     def done(self, r):
         from . import office
         office.on_cad_thumb = None                     # 창을 닫으면 3D 그림 알림을 받을 곳이 없다
-        try:
-            self.panel.close_3d()                      # 3D 보기(WebView2)는 닫을 때 바로 없앤다: 남아 있으면 계속 그려 대시보드가 느려짐
-            self.delegate.loader.stop()
-        except Exception:
-            pass
+        self.panel.batch_cancel = True                 # 3D 카드 그림 만들기는 멈춘다 (창은 다음에 다시 씀)
         super().done(r)
+
+    def reopen(self, kind):
+        """닫아 두었던 창을 다시 연다: 갤러리 카드 화면부터, 폴더 내용은 새로."""
+        from . import office
+        office.on_cad_thumb = self.panel.snapped.emit
+        self.gal = None
+        self.q.blockSignals(True)
+        self.q.clear()
+        self.q.blockSignals(False)
+        self.grid.clearSelection()
+        self.panel.item = None
+        self.delegate.forget()
+        self.reload()
+        self.set_kind(kind)
+        self._gal_apply()
+        self._sel_changed()
 
     def _custom_changed(self, path):
         self.delegate.forget(path)
@@ -2238,7 +2336,9 @@ class LibraryDialog(GalleryMixin, QDialog):
         self.empty.setVisible(not rows)
         QTimer.singleShot(0, self._place_empty)
         no_dirs = not _jget(self.st, LIB_DIRS, []) and not lib_use_brain(self.st)
-        if not rows and self.gal_empty_text():
+        if not rows and lib_scanning():
+            self.empty.setText(T("폴더를 읽는 중…"))
+        elif not rows and self.gal_empty_text():
             self.empty.setText(self.gal_empty_text())
         elif not rows:
             if no_dirs:
