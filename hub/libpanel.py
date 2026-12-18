@@ -148,6 +148,7 @@ class Web3D(QWidget):
         self.web = None
         self.path = ""
         self.loaded = False
+        self.asked_at = 0.0           # 대답을 기다리는 물음을 처음 보낸 때 (페이지가 죽으면 대답이 영영 안 옴)
         v = QVBoxLayout(self)
         self.wait = QLabel(T("3D 보기를 준비하는 중…"), self)
         self.wait.setAlignment(Qt.AlignCenter)
@@ -170,11 +171,26 @@ class Web3D(QWidget):
         if self.web is not None:
             self.web.setGeometry(0, 0, self.width(), self.height())
 
+    def showEvent(self, e):
+        # 라이브러리 창을 닫았다 다시 열면(같은 창을 다시 씀) WebView2 창이 숨은 채 남아
+        # '3D 보기를 준비하는 중…' 글자만 보이는 일이 있었다. 보일 때마다 다시 띄운다.
+        super().showEvent(e)
+        self._reshow()
+
+    def _reshow(self):
+        if self.web is not None:
+            try:
+                self.web.setGeometry(0, 0, self.width(), self.height())
+                self.web.show()
+            except RuntimeError:
+                self.web, self.loaded = None, False
+
     def open(self, path: str):
         from PySide6.QtCore import QUrl
 
         from . import office
         self._make()
+        self._reshow()
         self.path = path
         if not self.loaded:
             self.loaded = True
@@ -184,7 +200,7 @@ class Web3D(QWidget):
 
     def shutdown(self):
         """WebView2 를 바로 없앤다. 남겨 두면 보이지 않아도 계속 그려 Hub 전체가 느려진다."""
-        w, self.web, self.loaded = self.web, None, False
+        w, self.web, self.loaded, self.asked_at = self.web, None, False, 0.0
         if w is None:
             return
         try:
@@ -203,8 +219,11 @@ class Web3D(QWidget):
         if self.web is None:
             cb({})
             return
+        if not self.asked_at:
+            self.asked_at = time.time()
 
         def got(r):
+            self.asked_at = 0.0
             try:
                 cb(json.loads(r) if isinstance(r, str) else (r or {}))
             except ValueError:
@@ -289,6 +308,7 @@ class CadPanel(QFrame):
         self.watch.setInterval(1000)
         self.watch.timeout.connect(self._watch_3d)
         self.watch_t = 0.0
+        self.watch_fixed = False
         if self.web is not None:
             self.stack.addWidget(self.web)                         # 3
         v.addWidget(self.stack, 1)
@@ -423,6 +443,7 @@ class CadPanel(QFrame):
                 self.src.setText(note or (T("3D 보기에서 찍은 그림") if cp.snapshot(it.path) else ""))
                 self.web.open(self.model)
                 self.watch_t = time.time()
+                self.watch_fixed = False
                 self.watch.start()
                 return
             img = QImage(custom) if custom else cp.snapshot(self.model)
@@ -520,16 +541,33 @@ class CadPanel(QFrame):
         if it is None or not model or self.web is None or time.time() - self.watch_t > 600:
             self.watch.stop()
             return
+        w = self.web
+        if w.asked_at and time.time() - w.asked_at > 12 and not self.watch_fixed:
+            # 3D 보기 페이지가 대답하지 않음 (WebView2 가 죽었음): 한 번 새로 만든다
+            from . import office
+            self.watch_fixed = True
+            office.log("cad: 3d view not answering, recreating", os.path.basename(model))
+            w.shutdown()
+            w.open(model)
+            self.watch_t = time.time()
+            return
+        if w.asked_at:
+            return                                          # 앞 물음의 대답을 아직 기다림
 
         def got(s):
             if self.item is not it or self.model != model:
                 return
-            st = (s or {}).get("status")
+            s = s or {}
+            st = s.get("status")
+            from . import office
             if st == "ok":
                 self.watch.stop()
+                office.log("cad: 3d ok", os.path.basename(model), s.get("tris"), "tris",
+                           "cached" if s.get("cached") else f"read {s.get('ms')}ms")
             elif st == "error":
                 self.watch.stop()
-                self._no_3d((s or {}).get("msg", ""))
+                office.log("cad: 3d error", os.path.basename(model), s.get("msg", ""))
+                self._no_3d(s.get("msg", ""))
         self.web.ask(got)
 
     def _no_3d(self, why: str = ""):
