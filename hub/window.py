@@ -405,8 +405,9 @@ class HubWindow(QMainWindow):
         self._office_access()               # 승인이 바뀌면(관리자가 체크 · 해제) 바로 보이거나 숨음
         k = pal()
         self.setStyleSheet(style.sheet())
-        from .formeditor import color_title_bar      # Windows 제목 표시줄도 Hub 머리글 색 (다크 = 검정)
-        color_title_bar(self)
+        if not getattr(self, "_hold_title", False):   # 라이트 · 다크 전환 중에는 set_dark 가 마지막에 함께 바꾼다
+            from .formeditor import color_title_bar      # Windows 제목 표시줄도 Hub 머리글 색 (다크 = 검정)
+            color_title_bar(self)
         self.search_act.setIcon(icons.icon("search", k["mut"], 18))
         self.b_theme.icon_name = "sun" if theme.dark_mode else "moon"
         self.b_theme.setToolTip(T("라이트 모드로 바꾸기") if theme.dark_mode else T("다크 모드로 바꾸기"))
@@ -867,9 +868,22 @@ class HubWindow(QMainWindow):
         self.set_dark(not theme.dark_mode)
 
     def set_dark(self, on):
-        theme.apply(QApplication.instance(), on)
-        self.settings.setValue("theme", "dark" if on else "light")
-        self.rebuild()
+        """라이트 · 다크 전환. 다 바꿀 때까지 화면을 멈춰 두었다가 제목 표시줄과 함께 한 번에 보여 준다
+        (예전에는 제목 표시줄이 먼저 바뀌고 나머지가 뒤따라 바뀜)."""
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        self.setUpdatesEnabled(False)
+        self._hold_title = True
+        try:
+            theme.apply(QApplication.instance(), on)
+            self.settings.setValue("theme", "dark" if on else "light")
+            self.rebuild()
+        finally:
+            self._hold_title = False
+            self.setUpdatesEnabled(True)
+            self.repaint()                     # 새 색으로 바로 그린 다음
+            from .formeditor import color_title_bar
+            color_title_bar(self)              # 제목 표시줄도 같은 순간에
+            QApplication.restoreOverrideCursor()
 
     def about(self):
         from .about import AboutPanel

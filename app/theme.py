@@ -151,7 +151,9 @@ def apply(app: QApplication, dark: bool):
     dark_mode = dark
     _current = DARK if dark else LIGHT
     tokens = TOKENS_DARK if dark else TOKENS_LIGHT
-    app.setStyle("Fusion")
+    if getattr(app, "_rs_fusion", False) is not True:   # 한 번만: 다시 고르면 모든 위젯을 처음부터 다시 꾸며 수 초 걸림
+        app.setStyle("Fusion")                           # (스타일시트를 쓰면 style().name() 이 비어 있어 이름으로는 못 가림)
+        app._rs_fusion = True
     k = tokens
     p = QPalette()
     rows = [
