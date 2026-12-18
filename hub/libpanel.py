@@ -714,6 +714,7 @@ def smoke(folder: str, out_png: str) -> int:
         dlg.resize(1400, 820)
         dlg.move(10, 10)
         dlg.show()
+        dlg.open_gallery("__all__")                # 갤러리 카드 화면 → '모든 파일'
         log("items", len(dlg.items), "web3d", dlg.panel.web is not None)
         for extra in os.environ.get("LIB_SMOKE_SHELL", "").split(";"):
             if extra:
