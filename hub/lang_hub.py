@@ -497,6 +497,7 @@ EN_HUB: dict[str, str] = {
     '토스': 'Toss',
     # 회원 관리 · Nexus 최종본 공유 (hub/workshare_ui.py)
     'Nexus 최종본 공유': 'Nexus finals sharing',
+    "Nexus 에서 '최종본으로 지정' 한 문서는 Nexus 를 쓰는 모든 회원과 내 다른 PC 의 '최종본 문서' 에 자동으로 보입니다 (읽기 전용, 따로 고르지 않아도 됨). 작업 중인 문서 · 업체 · 규격 · 단가는 보이지 않습니다.": "Documents set as final in Nexus are shown automatically (read-only) in 'Final documents' for every Nexus member and on my other PCs — no need to pick anyone. Work in progress, vendors, standards and prices are not shown.",
     "체크한 회원은 내가 Nexus 에서 '최종본으로 지정' 한 BOM · DFMEA · 치수 성적서 · E-CIMS 를 읽기 전용으로 볼 수 있습니다. 작업 중인 문서는 보이지 않습니다.": 'Checked members can view, read-only, the BOMs · DFMEAs · dimension reports · E-CIMS I set as final in Nexus. Work in progress is not shown.',
     '작업 공유는 인터넷에 연결된 온라인 계정에서만 쓸 수 있습니다.': 'Work sharing is only available with an online account.',
     '서버에 작업 공유 기능이 아직 설정되지 않았습니다.': 'Work sharing is not set up on the server yet.',
