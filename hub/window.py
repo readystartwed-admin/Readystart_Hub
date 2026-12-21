@@ -93,7 +93,9 @@ class Model:
 
 PAGES = ["home", "apps", "dashboard", "updates", "settings", "members", "detail"]
 # 왼쪽 메뉴 이름이 다른 곳의 같은 한국어 낱말과 영어가 다를 때 (업데이트 단추 = Update, 메뉴 = Updates)
-RAIL_EN = {"업데이트": "Updates", "회원": "Members"}
+RAIL_EN = {"업데이트": "Updates", "회원": "Members", "디자인\n링크": "Design\nLink"}
+# 디자인링크 메뉴가 여는 웹 앱 (기구설계 실사 랩)
+DESIGNLINK_URL = "https://claude.ai/artifact/MBq1gASbCCZkKqtEGN8xkb"
 
 
 def rail_t(ko: str) -> str:
@@ -216,6 +218,14 @@ class HubWindow(QMainWindow):
         self._rail_ko += [(self.office_btn, "레디\n스타트"), (self.dash_btn, "대시보드")]
         self.rail.lay.removeWidget(self.dash_btn)
         self.rail.lay.insertWidget(2, self.dash_btn)
+        # 디자인링크: 대시보드 바로 아래. 같은 방식으로 맨 나중에 추가하고 보이는 자리만 옮긴다.
+        # 누르면 기구설계 실사 랩(웹 앱)을 기본 브라우저로 연다 (Hub 화면은 바뀌지 않음).
+        self.design_btn = self.rail.add("drawing", rail_t("디자인\n링크"))
+        self.design_btn.setCheckable(False)
+        self.design_btn.setToolTip("DesignLink")
+        self._rail_ko.append((self.design_btn, "디자인\n링크"))
+        self.rail.lay.removeWidget(self.design_btn)
+        self.rail.lay.insertWidget(3, self.design_btn)
         from .office import log_exc, make_page
         try:
             self.office = make_page()           # Windows WebView2 를 못 쓰면 None → 예전처럼 별도 창
@@ -442,6 +452,9 @@ class HubWindow(QMainWindow):
             return                              # 별도 창이면 open_office 가 처리 (화면 전환 없음)
         if i == self.rail.items.index(self.dash_btn):
             self.go("dashboard")
+            return
+        if i == self.rail.items.index(self.design_btn):
+            webbrowser.open(DESIGNLINK_URL)
             return
         name = {v: k for k, v in RAIL.items() if k != "detail"}.get(i, "home")
         self.go(name)
