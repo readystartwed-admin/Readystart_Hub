@@ -94,8 +94,6 @@ class Model:
 PAGES = ["home", "apps", "dashboard", "updates", "settings", "members", "detail"]
 # 왼쪽 메뉴 이름이 다른 곳의 같은 한국어 낱말과 영어가 다를 때 (업데이트 단추 = Update, 메뉴 = Updates)
 RAIL_EN = {"업데이트": "Updates", "회원": "Members", "디자인\n링크": "Design\nLink"}
-# 디자인링크 메뉴가 여는 웹 앱 (기구설계 실사 랩)
-DESIGNLINK_URL = "https://claude.ai/artifact/MBq1gASbCCZkKqtEGN8xkb"
 
 
 def rail_t(ko: str) -> str:
@@ -219,9 +217,9 @@ class HubWindow(QMainWindow):
         self.rail.lay.removeWidget(self.dash_btn)
         self.rail.lay.insertWidget(2, self.dash_btn)
         # 디자인링크: 대시보드 바로 아래. 같은 방식으로 맨 나중에 추가하고 보이는 자리만 옮긴다.
-        # 누르면 기구설계 실사 랩(웹 앱)을 기본 브라우저로 연다 (Hub 화면은 바뀌지 않음).
+        # 누르면 기구설계 실사 랩(웹 앱)을 Hub 창 안에서 연다 (레디스타트와 같은 WebView2).
+        # WebView2 를 못 쓰면(Mac 등) 예전처럼 기본 브라우저로 연다.
         self.design_btn = self.rail.add("drawing", rail_t("디자인\n링크"))
-        self.design_btn.setCheckable(False)
         self.design_btn.setToolTip("DesignLink")
         self._rail_ko.append((self.design_btn, "디자인\n링크"))
         self.rail.lay.removeWidget(self.design_btn)
@@ -238,6 +236,14 @@ class HubWindow(QMainWindow):
             self.office_btn.clicked.connect(self.open_office)
         else:
             self.office_btn.setToolTip("READYSTART")
+        from . import designlink
+        try:
+            self.design = designlink.make_page()
+        except Exception:
+            log_exc("designlink: make_page")
+            self.design = None
+        if self.design is None:
+            self.design_btn.setCheckable(False)
         self.rail.red = self.office_btn
         self._office_access()
         self.rail.restyle()
@@ -255,6 +261,8 @@ class HubWindow(QMainWindow):
             self.pages["members"] = self.members
         if self.office is not None:
             self.pages["office"] = self.office
+        if self.design is not None:
+            self.pages["designlink"] = self.design
         for w in self.pages.values():
             self.stack.addWidget(w)
         body.addWidget(self.stack, 1)
@@ -454,7 +462,13 @@ class HubWindow(QMainWindow):
             self.go("dashboard")
             return
         if i == self.rail.items.index(self.design_btn):
-            webbrowser.open(DESIGNLINK_URL)
+            if self.design is not None:
+                self.go("designlink")
+            else:                               # Hub 창 안에 못 넣으면 기본 브라우저로 (화면 전환 없음)
+                from .designlink import open_external
+                err = open_external()
+                if err:
+                    self.toast(err, error=True)
             return
         name = {v: k for k, v in RAIL.items() if k != "detail"}.get(i, "home")
         self.go(name)
@@ -478,10 +492,24 @@ class HubWindow(QMainWindow):
             self.rail.select(self.rail.items.index(self.office_btn))
         elif name == "dashboard":
             self.rail.select(self.rail.items.index(self.dash_btn))
+        elif name == "designlink":
+            self.rail.select(self.rail.items.index(self.design_btn))
         else:
             self.rail.select(RAIL[name])
         if name == "office":                     # 화면이 보인 다음에 웹 화면을 만든다 (네이티브 창이 생긴 뒤)
             QTimer.singleShot(0, self._load_office)
+        elif name == "designlink":
+            QTimer.singleShot(0, self._load_design)
+
+    def _load_design(self):
+        try:
+            self.design.ensure_loaded()
+        except Exception:                        # 창 안에 못 띄우면 기본 브라우저로
+            from .designlink import open_external
+            from .office import log_exc
+            log_exc("designlink: ensure_loaded")
+            self.go("home")
+            open_external()
 
     def _load_office(self):
         try:
