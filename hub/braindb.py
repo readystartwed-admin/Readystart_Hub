@@ -67,7 +67,8 @@ class Rec:
 
     def __init__(self, key, src, title, ts, proj="", summary="", timed=False, ext="", ftype="", path="", folder="", size=0,
                  done=False, ref=None):
-        self.key, self.src, self.title, self.ts, self.timed = key, src, title, ts, timed
+        self.key, self.src, self.title, self.timed = key, src, title, timed
+        self.ts = ts if 0 < ts < 4e9 else 0.0            # Windows 는 1970년 이전 날짜(깨진 파일 날짜)를 글로 못 바꾼다
         self.proj, self.summary, self.ext, self.ftype, self.path, self.folder = proj, summary, ext, ftype, path, folder
         self.size, self.done, self.ref, self.tags = size, done, ref, []
         self.low = f"{title}\n{summary}\n{folder}".lower()
