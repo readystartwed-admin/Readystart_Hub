@@ -333,7 +333,7 @@ EN_HUB: dict[str, str] = {
     '※ 계정은 이 PC 의 데이터 파일에 저장됩니다. ': "※ Accounts are stored in this PC's data file. ",
     '비밀번호는 암호화되어 저장되며, 관리자도 원래 비밀번호는 볼 수 없습니다 (초기화만 가능).': "Passwords are stored encrypted; even admins can't see them (reset only).",
     '디자인랩을 불러오는 중…': "Loading DesignLab…",
-    '로그인이 안 되면 브라우저로 여세요.': "If you can't sign in here, open it in your browser.",
+    "claude.ai 로그인이 필요합니다. 여기서 로그인이 안 되면 '브라우저로 열기' 를 누르세요.": "Sign in to claude.ai. If you can't sign in here, click 'Open in browser'.",
     '브라우저로 열기': "Open in browser",
     'Hub 창 안에 디자인랩을 띄우지 못했습니다.': "Couldn't show DesignLab inside the Hub window.",
     '디자인랩을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.': "Couldn't load DesignLab. Check your internet connection and reload.",
