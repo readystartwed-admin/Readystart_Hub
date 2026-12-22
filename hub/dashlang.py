@@ -113,7 +113,8 @@ EN: dict[str, str] = {
     "캘린더": "Calendar", "{y}년 {m}월": "{m}/{y}", "이전 달": "Previous month", "다음 달": "Next month",
     "{d}일": "Day {d}", "이번 달 일정이 없습니다.": "No events this month.",
     "주간 일정": "Weekly", "일정 {n}건": "{n} event(s)", "하루 일정 수 (많을수록 진함)": "Events per day (darker = more)",
-    "누르면 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동": "Click to hide / show · double-click to go to the category",
+    "누르면 그 분류로 이동 · 다시 누르면 전체 보기 · 오른쪽 버튼은 표시 / 숨기기":
+        "Click to go to the category · click again for the whole globe · right-click to hide / show",
     "일": "Sun", "월": "Mon", "화": "Tue", "수": "Wed", "목": "Thu", "금": "Fri", "토": "Sat",
     # 최근 파일
     "최근 파일": "Recent files",
@@ -208,8 +209,8 @@ EN: dict[str, str] = {
     "업무 폴더 추가": "Add work folder", "업무 폴더 추가…": "Add work folder…",
     "파일 · 폴더 · 본문 검색": "Search files, folders and text",
     "지도": "Map", "계층": "Tree", "목록": "List", "{t} 보기": "{t} view", "크게 보기": "Full screen", "새 창에서 보기": "Open in new window", "대시보드": "Dashboard",
-    "자동 회전 켜기 / 끄기  ·  오른쪽 버튼(또는 휠 버튼 · Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다":
-        "Auto-rotate on / off  ·  drag with the right button (or wheel button / Shift + left button) to rotate by hand",
+    "자동 회전 켜기 / 끄기  ·  지구본을 왼쪽 버튼으로 잡아 끌면 직접 돌립니다 (Shift + 끌기: 옮기기)":
+        "Auto-rotate on / off  ·  drag the globe with the left button to rotate it (Shift + drag: move)",
     "속도": "Speed", "회전 속도 0.1 ~ 2.0배 (1.0 = 기본)  ·  두 번 누르면 1.0 으로":
         "Rotation speed 0.1–2.0x (1.0 = default)  ·  double-click to reset to 1.0",
     "효과 설정": "Effects", "효과 설정 (회전 · 박동 속도)…": "Effects (rotation · pulse speed)…",
@@ -331,7 +332,10 @@ EN: dict[str, str] = {
     "보존 기간": "Retention", "품의 내용": "Request", "사유 · 기대 효과": "Reason · expected benefit",
     "소요 예산": "Budget", "첨부": "Attachments", "품명 · 내역": "Item · description", "단가": "Unit price", "금액": "Amount",
     # 세컨드 브레인 데이터베이스 (hub/braindb.py)
-    "메일": "Mail", "출처": "Source", "날짜": "Date", "태그": "Tags", "요약": "Summary", "파일 종류": "File type", "확장자": "Extension", "모든 글": "Any text",
+    "메일": "Mail", "출처": "Source", "날짜": "Date", "태그": "Tags", "요약": "Summary", "파일 종류": "File type", "확장자": "Extension", "모든 글": "Any text", "표시 {a} / {n}": "{a} / {n} shown", "모두 표시": "Show all", "모두 숨기기": "Hide all",
+    "누르면 표시 / 숨기기": "Click to show / hide", "분류 표시 / 숨기기": "Show / hide categories", "묶음": "Group by", "처음 모습": "Reset view",
+    "{n}개 · 끌어서 돌리기 · 휠로 확대": "{n} items · drag to rotate · wheel to zoom", "갤러리": "Gallery", "보드": "Board", "구체": "Globe",
+    "묶음 {n}개 더 있음 — 필터로 줄여 보세요": "{n} more groups — narrow them with a filter",
     "묶지 않음": "No grouping", "달": "Month", "최근 7일": "Last 7 days", "최근 30일": "Last 30 days", "올해": "This year",
     "앞으로": "Upcoming", "직접 고르기": "Custom range", "날짜 최근순": "Newest first", "날짜 오래된순": "Oldest first",
     "제목 가나다순": "Title A–Z", "출처순": "By source", "프로젝트순": "By project",
@@ -360,7 +364,7 @@ EN: dict[str, str] = {
     "'{n}' 뷰를 지울까요? 안의 자료는 그대로 있습니다.": "Delete the view '{n}'? The items in it are kept.", "표": "Table",
     "되돌리기": "Revert", "처음 모양으로": "Reset",
     "지금 필터 · 정렬을 이름을 붙여 저장하고, 진행 요약을 봅니다": "Name and save the current filters and sort, then see its progress summary",
-    "목록 (제목 · 날짜만)": "List (title and date only)", "들어 있는 글": "Contains text", "수정일": "Modified",
+    "들어 있는 글": "Contains text", "수정일": "Modified",
     "{n}주 전: {c}건": "{n} weeks ago: {c}", "이번 주: {c}건": "This week: {c}", " 외 {n}": " +{n}", "이 값 중 하나": "Is any of",
     "값 찾기": "Find a value", "보낸 사람": "From", "눌러서 이 태그 빼기": "Click to remove this tag",
     "라이브러리에서 붙인 상태": "Status set in the library", "기간 {p}% 지남": "{p}% of the period passed",

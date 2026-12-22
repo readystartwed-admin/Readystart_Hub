@@ -1,6 +1,6 @@
 """회원 관리 + Nexus 최종본 공유 안내 (Hub 전용, 공용 app/ui/members.py 는 고치지 않고 하위 클래스로 더한다).
 
-2.9.26 (Nexus 0.29.6, 사용자 결정 12-19): Nexus 최종본은 Nexus 를 쓰는 모든 회원과 내 다른 PC 에 자동으로 보인다
+2.9.27 (Nexus 0.29.6, 사용자 결정 12-19): Nexus 최종본은 Nexus 를 쓰는 모든 회원과 내 다른 PC 에 자동으로 보인다
 (supabase/final_shares.sql). 그래서 회원마다 체크하던 'Nexus 최종본 공유' 칸은 숨기고, 안내 · 저장 공간 사용량만 보인다.
 아래는 예전(2.9.22 까지) 설명.
 
@@ -13,10 +13,11 @@
 from __future__ import annotations
 
 import json
+import threading
 import urllib.error
 import urllib.request
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QTableWidgetItem
 
@@ -46,6 +47,36 @@ def _local(ts) -> str:
         return loc(ts) or "-"
     except Exception:                                   # noqa: BLE001
         return str(ts or "-")[:16].replace("T", " ")
+
+
+class _Answers:
+    """미리 받아 둔 답(또는 오류)을 그대로 돌려주는 대역."""
+
+    def __init__(self, src, names, errors):
+        for n in names:
+            fn = getattr(src, n, None)
+            if fn is None:
+                continue
+            try:
+                v = fn()
+            except errors as e:
+                v = e
+            setattr(self, n, lambda v=v: self._give(v))
+
+    @staticmethod
+    def _give(v):
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+
+class _Snap:
+    """회원 관리 화면에 필요한 서버 답을 한 번에 받아 둔 것."""
+
+    def __init__(self, accounts, share):
+        from app.auth import AuthError
+        self.accounts = _Answers(accounts, ("list", "grants", "app_requests"), AuthError)
+        self.share = _Answers(share, ("targets", "last_upload", "usage"), ShareError)
 
 
 class ShareApi:
@@ -116,8 +147,12 @@ class ShareApi:
 class ShareMembersTab(MembersTab):
     """회원 관리 + 'Nexus 최종본 공유' 칸 (체크한 회원만 내 Nexus 최종본 문서를 읽기 전용으로 볼 수 있음)."""
 
+    fetched = Signal(object)
+
     def __init__(self, accounts, me):
         self._share_ready = False
+        self._snap = self._want = None     # 마지막으로 받은 답 · 다 받은 뒤 고를 회원
+        self._busy = self._again = False
         self.share = ShareApi(accounts)
         self._targets: set | None = None
         super().__init__(accounts, me)
@@ -135,22 +170,69 @@ class ShareMembersTab(MembersTab):
         lay = self.layout()
         lay.insertWidget(lay.indexOf(self.summary) + 1, self.share_info)
         self._share_ready = True
+        self.fetched.connect(self._on_fetched)
         self.refresh()
 
     # ------------------------------------------------------------------
     def apply_theme(self):
-        super().apply_theme()
+        self._recolor = True               # 색만 바뀐 것: 서버에 다시 묻지 않고 받아 둔 내용으로 채운다
+        try:
+            super().apply_theme()
+        finally:
+            self._recolor = False
         if getattr(self, "_share_ready", False):
             self.share_info.setStyleSheet(f"color:{theme.t('mut')};")
 
     def refresh(self, select_id=None):
-        super().refresh(select_id)
+        """서버에서 회원 · 권한 · 공유 정보를 받아 채운다. 온라인 계정이면 뒤에서 받아 화면(Hub 전체)이 멈추지 않게 한다."""
         if not getattr(self, "_share_ready", False):
+            return                          # 칸을 다 만든 뒤 한 번에 채운다
+        if getattr(self, "_recolor", False) and self._snap is not None:
+            self._fill(self._snap, select_id)
             return
+        if not getattr(self.accounts, "online", False):
+            self._fill(_Snap(self.accounts, self.share), select_id)      # 이 PC 의 데이터 파일: 바로 읽힘
+            return
+        self._want = select_id or self._want
+        if self._busy:
+            self._again = True              # 받는 중에 또 바뀌었으면 다 받은 뒤 한 번 더
+            return
+        self._busy, self._again = True, False
+        if self._snap is None:
+            self.summary.setText(T("회원 목록을 불러오는 중…"))
+        accounts, share = self.accounts, self.share
+
+        def work():
+            snap = _Snap(accounts, share)
+            try:
+                self.fetched.emit(snap)
+            except RuntimeError:            # 그 사이 창이 닫힘
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_fetched(self, snap):
+        self._busy = False
+        if self._again:
+            self.refresh()
+            return
+        want, self._want = self._want, None
+        self._fill(snap, want)
+
+    def _fill(self, snap, select_id=None):
+        self._snap = snap
+        real = self.accounts, self.share
+        self.accounts, self.share = snap.accounts, snap.share      # 채우는 동안만 받아 둔 답을 돌려주는 것으로 바꿔 끼운다
+        try:
+            super().refresh(select_id)
+            self._fill_share()
+        finally:
+            self.accounts, self.share = real
+
+    def _fill_share(self):
         note = ""
         self._targets = set()
         t = self._targets
-        self.table.setColumnHidden(self.share_col, True)   # 2.9.26: 모든 Nexus 회원에게 자동 공유라 고를 칸이 필요 없음
+        self.table.setColumnHidden(self.share_col, True)   # 2.9.27: 모든 Nexus 회원에게 자동 공유라 고를 칸이 필요 없음
         self._filling = True
         for r in range(self.table.rowCount()):
             first = self.table.item(r, 0)
