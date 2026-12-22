@@ -31,6 +31,8 @@ Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
+; 설치가 끝나면 Windows 에 아이콘이 바뀌었다고 알림 (바탕화면 · 작업 표시줄에 예전 로고가 남지 않게)
+ChangesAssociations=yes
 #include "style.iss"
 
 [Languages]

@@ -701,10 +701,17 @@ def smoke_hub(out_png: str) -> int:
             "showing:", type(w.office.lay.currentWidget()).__name__ if w.office is not None else None)
         QTimer.singleShot(20000, check)
 
+    waited = {"s": 20}
+
     def check():
         if w.office is None:
             finish()
             return
+        if not w.office.ready and waited["s"] < 60:   # CI 는 그래픽카드가 없어 3D 화면이 25~30초 걸리기도 한다: 60초까지 기다림
+            waited["s"] += 2
+            QTimer.singleShot(2000, check)
+            return
+        log("waited", waited["s"], "s")
         js = ("[typeof THREE, typeof THREE.FBXLoader, document.querySelectorAll('#roster button, #chips > *').length, "
               "!!document.querySelector('canvas'), innerWidth, innerHeight].join(',')")
 
