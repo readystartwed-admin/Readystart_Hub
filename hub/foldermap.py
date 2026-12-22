@@ -34,6 +34,7 @@ from .watchdog import proc_mem_mb  # noqa: E402
 from . import brain_gl  # noqa: E402 (세컨드 브레인 그래픽카드 그리기)
 from PySide6.QtGui import QImage as _QImage, QStaticText, QTransform  # noqa: E402 (세컨드 브레인 그리기 최적화)
 
+CHIPS_KEY = "dashboard/brain_chips"        # 위쪽 분류 줄: "1" 펼침 / "0" 접음
 HIDDEN_KEY = "dashboard/brain_hidden"      # 분류 필터에서 숨긴 분류 이름들
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
@@ -2070,7 +2071,9 @@ class Legend(QFrame):
 
 class ChipBar(QWidget):
     """지구본 위 분류 칩: ● 이름 개수. 누르면 지구본이 그 분류로 돌아가며 확대, 다시 누르면 전체 보기,
-    오른쪽 버튼은 숨기기. 표시한 분류를 모두 보이게 줄을 늘린다 (아주 많으면 끝에 '외 n개')."""
+    오른쪽 버튼은 숨기기. 표시한 분류를 모두 보이게 줄을 늘린다 (아주 많으면 끝에 '외 n개').
+    대시보드에서는 첫 줄 오른쪽 끝의 화살표로 줄 전체를 접고(∧) 편다(∨)."""
+    FOLD = -2                                    # 접기 단추의 번호 (칩은 0부터, '외 n개' 는 -1)
     toggled = Signal(int)
     focus = Signal(int)
     H, GAP, ROWS = 24, 6, 6
@@ -2084,7 +2087,16 @@ class ChipBar(QWidget):
         self.over = None
         self.sel = None                          # 고른 분류 (노드 번호)
         self._dbl = False
+        self.folded = not left and str(QSettings("WorkManager", "NexusHub").value(CHIPS_KEY, "1")) == "0"
         self.setFixedHeight(0)
+
+    def fold(self, on: bool):
+        """분류 줄 전체를 접거나 편다 (다음에 켜도 기억)."""
+        self.folded = on
+        QSettings("WorkManager", "NexusHub").setValue(CHIPS_KEY, "0" if on else "1")
+        self.over = None
+        self.setToolTip("")
+        self._layout()
 
     def select(self, node):
         if node != self.sel:
@@ -2104,10 +2116,10 @@ class ChipBar(QWidget):
 
     def _layout(self):
         fm = QFontMetricsF(self._font())
-        W = max(120, self.width() - 24)
+        W = max(120, self.width() - (24 if self.left else 84))       # 양쪽에 접기 단추 자리
         rows, x = [[]], 0.0
         more_w = 70
-        for i, (_ci, name, cnt, _col, _on, _n) in enumerate(self.items):
+        for i, (_ci, name, cnt, _col, _on, _n) in enumerate([] if self.folded else self.items):
             w = 32 + fm.horizontalAdvance(fm.elidedText(name, Qt.ElideRight, 130)) + 6 + fm.horizontalAdvance(cnt)
             last = len(rows) == self.ROWS
             room = W - (more_w if last and i < len(self.items) - 1 else 0)
@@ -2126,6 +2138,8 @@ class ChipBar(QWidget):
             for i, w, m in row:
                 self.boxes.append((QRectF(x, 8 + r * (self.H + 5), w, self.H), i, m))
                 x += w + self.GAP
+        if not self.left and self.items:
+            self.boxes.append((QRectF(self.width() - 34, 8, 30, self.H), self.FOLD, 0))
         h = 8 + len(rows) * (self.H + 5) if self.items else 0
         if h != self.height():
             self.setFixedHeight(h)
@@ -2145,7 +2159,8 @@ class ChipBar(QWidget):
         if i != self.over:
             self.over = i
             self.setCursor(Qt.PointingHandCursor if b else Qt.ArrowCursor)
-            self.setToolTip("" if i is None or i < 0 else self.items[i][1] + "\n" + T("누르면 그 분류로 이동 · 다시 누르면 전체 보기 · 오른쪽 버튼은 표시 / 숨기기"))
+            self.setToolTip((T("분류 줄 펴기") if self.folded else T("분류 줄 접기")) if i == self.FOLD else
+                            "" if i is None or i < 0 else self.items[i][1] + "\n" + T("누르면 그 분류로 이동 · 다시 누르면 전체 보기 · 오른쪽 버튼은 표시 / 숨기기"))
             self.update()
 
     def leaveEvent(self, e):
@@ -2157,7 +2172,10 @@ class ChipBar(QWidget):
         dbl, self._dbl = self._dbl, False
         if b is None or dbl:                     # 두 번 누름의 두 번째는 무시 (갔다가 바로 돌아오지 않게)
             return
-        if b[1] < 0:
+        if b[1] == self.FOLD:
+            if e.button() == Qt.LeftButton:
+                self.fold(not self.folded)
+        elif b[1] < 0:
             m = QMenu(self)
             for it in self.items[len(self.items) - b[2]:]:
                 m.addAction(f"{it[1]}   {it[2]}", lambda n=it[5]: self.focus.emit(n))
@@ -2184,6 +2202,12 @@ class ChipBar(QWidget):
             p.setBrush(QColor(C["hover"]) if i == self.over else Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), self.H / 2, self.H / 2)
             y = r.center().y() + (fm.ascent() - fm.descent()) / 2
+            if i == self.FOLD:                   # ∧ 접기 · ∨ 펴기
+                c, d = r.center(), 2.5 if self.folded else -2.5
+                p.setPen(QPen(QColor(C["ink"] if i == self.over else C["mut"]), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.setBrush(Qt.NoBrush)
+                p.drawPolyline(QPolygonF([c + QPointF(-5, -d), c + QPointF(0, d), c + QPointF(5, -d)]))
+                continue
             if i < 0:
                 p.setPen(QColor(C["mut"]))
                 p.drawText(r, Qt.AlignCenter, T("외 {n}개", n=m))
