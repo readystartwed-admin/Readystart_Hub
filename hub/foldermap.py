@@ -18,7 +18,7 @@ import threading
 import time
 
 from PySide6.QtCore import QEasingCurve, QEvent, QLineF, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF, QRadialGradient, QTextOption, QBrush, QLinearGradient)
 from PySide6.QtWidgets import (QApplication, QSizePolicy, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTextBrowser,
@@ -30,7 +30,7 @@ from . import folderscan as fs
 from . import docpreview
 from .dashlang import T
 from . import brain_gl  # noqa: E402 (세컨드 브레인 그래픽카드 그리기)
-from PySide6.QtGui import QImage as _QImage, QStaticText  # noqa: E402 (세컨드 브레인 그리기 최적화)
+from PySide6.QtGui import QImage as _QImage, QStaticText, QTransform  # noqa: E402 (세컨드 브레인 그리기 최적화)
 
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
@@ -476,8 +476,45 @@ class Canvas(QWidget):
 
 
 # 지도 보기 ---------------------------------------------------------------------
+_HANDS: dict = {}
+
+
+def hand_cursor(closed: bool, dpr: float) -> QCursor:
+    """지구본을 잡는 손 (펼친 손 / 쥔 손). 별 위에서도 잘 보이게 강조색으로 채운다."""
+    from . import dashboard
+    key = (closed, round(dpr, 2), dashboard.ACCENT)
+    if key in _HANDS:
+        return _HANDS[key]
+    pm = QPixmap(round(32 * dpr), round(32 * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    hand = QPainterPath()
+    # 손가락 4개: (왼쪽, 위, 기울기). 쥔 손은 짧게
+    for x, top, a in ((8.6, 7.2, -10), (12.6, 4.6, -3), (16.7, 4.9, 4), (20.6, 7.6, 11)):
+        f = QPainterPath()
+        top = 11.5 + (top - 4.6) * 0.35 if closed else top
+        f.addRoundedRect(QRectF(x, top, 4.0, 21 - top), 2.0, 2.0)
+        hand = hand.united(QTransform().translate(16, 22).rotate(a).translate(-16, -22).map(f))
+    palm = QPainterPath()
+    palm.addRoundedRect(QRectF(8.4, 14.5, 15.6, 13), 6, 6)
+    thumb = QPainterPath()
+    thumb.addRoundedRect(QRectF(-2.1, -5.0 if closed else -8.5, 4.2, 10 if closed else 13.5), 2.1, 2.1)
+    hand = hand.united(palm).united(QTransform().translate(10.2, 22.5).rotate(-52).map(thumb))
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(0, 0, 0, 150), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawPath(hand)
+    p.setPen(QPen(QColor("#ffffff"), 1.1))
+    p.setBrush(QColor(dashboard.ACCENT))
+    p.drawPath(hand)
+    p.end()
+    _HANDS[key] = QCursor(pm, 16, 17)
+    return _HANDS[key]
+
+
 class MapCanvas(Canvas):
-    """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (오른쪽 버튼 · 휠 버튼 · Shift+왼쪽 버튼으로 끌어서 직접 돌리기)."""
+    """지도 보기. 3D 공 모양 무리를 천천히 360도 돌린다 (구체 안을 왼쪽 버튼으로 잡아 끌면 직접 돌리기,
+    오른쪽 · 휠 버튼도 같음. 구체 밖이나 Shift + 왼쪽 버튼으로 끌면 옮기기)."""
     SPIN = 0.003            # 속도 1.0 일 때 자동 회전 (50ms 마다 라디안, 한 바퀴 약 105초)
     SPEED_MIN, SPEED_MAX = 0.1, 2.0     # 속도 막대 범위 (2.0 = v2.9.1 의 처음 속도)
     FILE_NAMES_ZOOM = 3.2               # 이만큼 확대하면 파일 이름까지 보임
@@ -508,6 +545,7 @@ class MapCanvas(Canvas):
         self._rot = None          # 회전 끌기 중: (시작 위치, yaw, pitch)
         self._rot_btn = Qt.NoButton
         self._rot_moved = False
+        self._cur_key = None      # 지금 마우스 모양
         self._eat_menu = False    # 오른쪽 끌기 직후 메뉴 막기
         self._desc: list[list[int]] = []
         self._radius = 300.0
@@ -752,15 +790,42 @@ class MapCanvas(Canvas):
         super().hideEvent(e)
         self._timer.stop()
 
-    # 회전 끌기: 오른쪽 버튼 · 휠 버튼(가운데 버튼) · Shift + 왼쪽 버튼
+    def in_globe(self, pos: QPointF) -> bool:
+        """화면의 이 점이 지구본(구체) 안인지."""
+        if not self.data:
+            return False
+        c = self.to_screen(0.0, 0.0)
+        return math.hypot(pos.x() - c.x(), pos.y() - c.y()) <= self._radius * self.scale * 1.03
+
+    def _point(self, pos: QPointF):
+        """마우스 모양: 끄는 중 쥔 손, 분류 중심점 위 가리키는 손, 구체 안 펼친 손, 밖은 화살표."""
+        cats = {c.node for c in self.data.cats} if self.data else ()
+        if self._rot is not None:
+            kind = "closed"
+        elif self.hover is not None and (self.hover in cats or not self.in_globe(pos)):
+            kind = "pick"
+        else:
+            kind = "open" if self.in_globe(pos) else ""
+        key = (kind, self.devicePixelRatioF(), C["bg1"])
+        if key == self._cur_key:
+            return
+        self._cur_key = key
+        self.setCursor(hand_cursor(kind == "closed", key[1]) if kind in ("open", "closed") else
+                       Qt.PointingHandCursor if kind == "pick" else Qt.ArrowCursor)
+
+    # 회전 끌기: 구체 안에서 왼쪽 버튼, 어디서나 오른쪽 · 휠(가운데) 버튼. 왼쪽으로 끌지 않고 누르기만 하면 고르기
     def mousePressEvent(self, e):
-        if e.button() in (Qt.RightButton, Qt.MiddleButton) or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ShiftModifier):
+        b = e.button()
+        if self._rot is not None or self._drag is not None:      # 끄는 중 다른 버튼은 무시
+            return
+        if b in (Qt.RightButton, Qt.MiddleButton) or (
+                b == Qt.LeftButton and not e.modifiers() & Qt.ShiftModifier and self.in_globe(e.position())):
             self._anim.stop()
             self._rot = (e.position(), self.yaw, self.pitch)
-            self._rot_btn = e.button()
+            self._rot_btn = b
             self._rot_moved = False
-            if e.button() != Qt.RightButton:      # 오른쪽은 실제로 끌 때만 커서를 바꾼다
-                self.setCursor(Qt.SizeAllCursor)
+            if b != Qt.RightButton:               # 오른쪽은 실제로 끌 때만 커서를 바꾼다
+                self._point(e.position())
             return
         super().mousePressEvent(e)
 
@@ -770,27 +835,30 @@ class MapCanvas(Canvas):
             d = e.position() - p0
             if not self._rot_moved and abs(d.x()) + abs(d.y()) > 3:
                 self._rot_moved = True
-                self.setCursor(Qt.SizeAllCursor)
-            if self._rot_moved or self._rot_btn != Qt.RightButton:
-                self.yaw = yaw + d.x() * 0.008
-                self.pitch = max(-1.45, min(1.45, pitch + d.y() * 0.008))
+                self._point(e.position())
+            if self._rot_moved:                   # 잡은 자리가 손을 따라오게: 확대할수록 조금씩 돈다
+                k = min(0.02, 1.0 / max(1.0, self._radius * self.scale))
+                self.yaw = yaw + d.x() * k
+                self.pitch = max(-1.45, min(1.45, pitch - d.y() * k))
                 self.project()
             return
         if self._drag is None:             # 마우스 밑의 점 찾기는 모아서 1초에 25번까지만 (마우스는 1초에 수백 번 움직임)
+            self._point(e.position())
             self._mouse = e.position()
             if not self._hover_t.isActive():
                 self._hover_t.start()
             return
         super().mouseMoveEvent(e)
+        self._cur_key = None               # 옮기는 동안의 커서는 Canvas 가 정한다
 
     def _hover_now(self):
         if self._mouse is None or self._drag is not None or self._rot is not None:
             return
-        h = self.hit(self._mouse)
-        self._mouse = None
+        pos, self._mouse = self._mouse, None
+        h = self.hit(pos)
         if h != self.hover:
             self.hover = h
-            self.setCursor(Qt.PointingHandCursor if h is not None else Qt.ArrowCursor)
+            self._point(pos)
             self.update()
 
     def leaveEvent(self, e):
@@ -804,9 +872,12 @@ class MapCanvas(Canvas):
             self._rot = None
             # 오른쪽 버튼으로 끌어서 돌렸으면 곧이어 오는 오른쪽 메뉴는 띄우지 않는다
             self._eat_menu = self._rot_btn == Qt.RightButton and self._rot_moved
-            self.setCursor(Qt.ArrowCursor)
-            return
-        super().mouseReleaseEvent(e)
+            if self._rot_btn != Qt.LeftButton or self._rot_moved:
+                self._point(e.position())
+                return
+        super().mouseReleaseEvent(e)              # 끌지 않고 뗀 왼쪽 버튼: 별 · 분류 고르기
+        self._cur_key = None
+        self._point(e.position())
 
     def contextMenuEvent(self, e):
         # 오른쪽 끌기 회전 중 · 직후에는 메뉴를 막는다 (Windows 는 버튼을 뗄 때 메뉴 이벤트가 온다)
@@ -1847,8 +1918,9 @@ class ChipBar(QWidget):
     more = Signal()
     H, GAP, ROWS = 24, 6, 2
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, left=False):
         super().__init__(parent)
+        self.left = left                         # 왼쪽 맞춤 (데이터베이스의 구체 보기)
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
         self.items, self.boxes = [], []          # (분류 번호, 이름, 개수, 색, 켜짐, 노드) / (QRectF, 번째 또는 -1)
@@ -1885,7 +1957,7 @@ class ChipBar(QWidget):
         self.boxes = []
         for r, row in enumerate(rows):
             tot = sum(w for _i, w, _m in row) + self.GAP * (len(row) - 1)
-            x = (self.width() - tot) / 2
+            x = 0.0 if self.left else (self.width() - tot) / 2
             for i, w, m in row:
                 self.boxes.append((QRectF(x, 8 + r * (self.H + 5), w, self.H), i, m))
                 x += w + self.GAP
@@ -2774,7 +2846,7 @@ class FolderGuide(QFrame):
         self.bar_btn.clicked.connect(lambda: self._set_bar(not self.bar_shown))
         h.addWidget(self.bar_btn)
         self.bar_items = []
-        self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  오른쪽 버튼(또는 휠 버튼 · Shift + 왼쪽 버튼)을 누른 채 끌면 직접 돌립니다"),
+        self.spin_btn = _btn("", T("자동 회전 켜기 / 끄기  ·  지구본을 왼쪽 버튼으로 잡아 끌면 직접 돌립니다 (Shift + 끌기: 옮기기)"),
                              checkable=True)
         self.spin_btn.clicked.connect(self._toggle_spin)
         h.addWidget(self.spin_btn)
