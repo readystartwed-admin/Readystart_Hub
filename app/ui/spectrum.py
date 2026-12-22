@@ -67,13 +67,27 @@ def paint_tile(p: QPainter, r: QRectF, code: str, bg: str, fg: str, outline=Fals
     p.restore()
 
 
+_ICON_PX: dict = {}
+
+
+def _icon_px(name: str, px: int):
+    """앱 로고를 그릴 크기로 미리 곱게 줄인 그림 (큰 그림을 한 번에 줄여 그리면 글자 가장자리가 거칠다)."""
+    pm = art(name)
+    if px <= 0 or px >= pm.width():
+        return pm
+    if (name, px) not in _ICON_PX:
+        _ICON_PX[name, px] = pm.scaled(px, px, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    return _ICON_PX[name, px]
+
+
 def paint_product(p: QPainter, r: QRectF, product, outline=False):
     """앱 아이콘: 그림 아이콘이 있으면 그림, 없으면 두 글자 타일."""
     if getattr(product, "icon", ""):
         p.save()
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.setRenderHint(QPainter.Antialiasing)
-        p.drawPixmap(r, art(product.icon), QRectF(art(product.icon).rect()))
+        pm = _icon_px(product.icon, round(r.width() * p.device().devicePixelRatioF()))
+        p.drawPixmap(r, pm, QRectF(pm.rect()))
         p.restore()
         return
     paint_tile(p, r, product.code, product.tile_bg, product.tile_fg, outline)

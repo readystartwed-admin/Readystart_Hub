@@ -1,4 +1,4 @@
-"""디자인링크: 기구설계 실사 랩(웹 앱)을 Hub 창 안에서 보여 준다.
+"""디자인랩: 기구설계 실사 랩(웹 앱)을 Hub 창 안에서 보여 준다.
 
 - '레디스타트' 화면(hub/office.py)과 같은 방식: Windows 의 WebView2(Edge 웹 엔진)를 Hub 화면 안에 넣는다.
   로그인(claude.ai) 정보는 레디스타트 화면과 같은 WebView2 저장소에 남아서 한 번 로그인하면 다음부터 바로 열린다.
@@ -24,7 +24,7 @@ def open_external(*_) -> str:
 
 
 def make_page(parent=None):
-    """Hub 화면 스택에 넣을 디자인링크 화면. 넣을 수 없으면 None (그때는 open_external)."""
+    """Hub 화면 스택에 넣을 디자인랩 화면. 넣을 수 없으면 None (그때는 open_external)."""
     if not embed_ok():
         return None
     from PySide6.QtCore import Qt, QTimer, QUrl
@@ -39,7 +39,7 @@ def make_page(parent=None):
             self.setAttribute(Qt.WA_NativeWindow, True)
             self.web = None
             v = QVBoxLayout(self)
-            self.wait = QLabel(T("디자인링크를 불러오는 중…"), self)
+            self.wait = QLabel(T("디자인랩을 불러오는 중…"), self)
             self.wait.setAlignment(Qt.AlignCenter)
             v.addWidget(self.wait)
 
@@ -120,7 +120,7 @@ def make_page(parent=None):
                 self.web.setUrl(QUrl(URL))
             except Exception as e:
                 log_exc("designlink: web view failed")
-                self._show_err(T("Hub 창 안에 디자인링크를 띄우지 못했습니다.") + f"\n({e})")
+                self._show_err(T("Hub 창 안에 디자인랩을 띄우지 못했습니다.") + f"\n({e})")
                 return ""
             log("designlink: load", URL)
             self._timer.start()
@@ -143,7 +143,7 @@ def make_page(parent=None):
             if st == QWebViewLoadingInfo.LoadStatus.Succeeded:
                 self._show_web()
             elif st == QWebViewLoadingInfo.LoadStatus.Failed and not self.ready:
-                self._show_err(T("디자인링크를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.")
+                self._show_err(T("디자인랩을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.")
                                + "\n\n" + (info.errorString() or ""))
 
         def _timeout(self):
