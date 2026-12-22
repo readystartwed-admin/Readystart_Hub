@@ -332,6 +332,7 @@ EN_HUB: dict[str, str] = {
     '※ 계정은 온라인 회원 서버에 저장되며 Readystart Hub 와 모든 앱이 함께 씁니다. ': '※ Accounts are stored on the online member server and shared by Readystart Hub and every app. ',
     '※ 계정은 이 PC 의 데이터 파일에 저장됩니다. ': "※ Accounts are stored in this PC's data file. ",
     '비밀번호는 암호화되어 저장되며, 관리자도 원래 비밀번호는 볼 수 없습니다 (초기화만 가능).': "Passwords are stored encrypted; even admins can't see them (reset only).",
+    '회원 목록을 불러오는 중…': "Loading the member list…",
     '회원 목록을 불러오지 못했습니다: {e}': "Couldn't load the member list: {e}",
     '(나)': '(me)',
     '전체 {a}명  ·  관리자 {b}명  ·  승인 대기 {c}명  ·  앱 승인 요청 {d}건  ·  정지 {e}명': 'Total {a}  ·  Admins {b}  ·  Pending {c}  ·  App requests {d}  ·  Suspended {e}',

@@ -30,6 +30,7 @@ from app.ui import icons
 from . import folderscan as fs
 from . import docpreview
 from .dashlang import T
+from .watchdog import proc_mem_mb  # noqa: E402
 from . import brain_gl  # noqa: E402 (세컨드 브레인 그래픽카드 그리기)
 from PySide6.QtGui import QImage as _QImage, QStaticText, QTransform  # noqa: E402 (세컨드 브레인 그리기 최적화)
 
@@ -141,33 +142,6 @@ except ImportError:
 
 import weakref  # noqa: E402
 _LIVE_MAPS: "weakref.WeakSet" = weakref.WeakSet()     # 살아 있는 지도 (진단 기록용)
-
-
-def _proc_mem_mb() -> int:
-    """이 프로그램이 쓰는 메모리(MB). Windows = Private Bytes, 그 밖 = 상주 메모리."""
-    try:
-        if sys.platform.startswith("win"):
-            import ctypes
-            from ctypes import wintypes
-
-            class PMC(ctypes.Structure):
-                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
-                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
-                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
-                            ("PrivateUsage", ctypes.c_size_t)]
-            c = PMC()
-            c.cb = ctypes.sizeof(PMC)
-            k32 = ctypes.windll.kernel32
-            k32.GetCurrentProcess.restype = wintypes.HANDLE
-            if ctypes.windll.psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
-                return int(c.PrivateUsage // 2 ** 20)
-            return -1
-        with open("/proc/self/statm") as f:
-            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 2 ** 20
-    except Exception:
-        return -1
 
 
 # 데이터 (대시보드 · 크게 보기 창이 같이 쓴다) ---------------------------------------
@@ -580,6 +554,7 @@ class MapCanvas(Canvas):
         self._names_img = None    # (열쇠, 이름표를 그려 둔 그림) — 멈춰 있을 때 그대로 붙임
         self._backdrop = None     # (열쇠, 1/4 크기 배경 그림)
         self._dir_nodes = None    # (데이터, 폴더 노드 목록) 이름표용
+        self._over = None
         self._gl = brain_gl.GLView(self) if brain_gl.available() else None
         self._arcs = None         # 분류 사이 호의 3D 점들
         self._hit_arr = None      # numpy 배열 (3D 위치 · 분류): 마우스 밑의 점 찾기용
@@ -709,6 +684,7 @@ class MapCanvas(Canvas):
         gl, self._gl = self._gl, None
         if gl is not None:
             gl.hide()
+            gl.free()
             gl.deleteLater()
         self._full_proj = False
         self._groups_for = None
@@ -741,7 +717,7 @@ class MapCanvas(Canvas):
             return
         try:
             from . import office
-            mem = _proc_mem_mb()
+            mem = proc_mem_mb()
             live = len(_LIVE_MAPS)
             office.log("brain:", f"fps={st['frames'] / (now - st['t']):.1f}", f"ticks={st['ticks'] / (now - st['t']):.1f}",
                        f"paint_ms={self._layer_ms:.1f}", f"gpu_ms={self._gl.gpu_ms if self._gl else -1:.1f}",
@@ -752,6 +728,36 @@ class MapCanvas(Canvas):
         except Exception:
             pass
         st.update(t=now, frames=0, ticks=0)
+
+    # 메모리 안전장치 -------------------------------------------------------
+    GUARD_S, GUARD_N, GUARD_MB = 10.0, 18, 5      # 10초마다 재서, 3분 내내 10초에 5MB 넘게 계속 늘면 새는 것으로 본다
+
+    def _guard(self, now):
+        """지도가 움직이는 동안 메모리가 쉬지 않고 늘면 스스로 멈춘다: 1) 그래픽카드 그리기를 끄고 예전 방식으로
+        2) 그래도 늘면 움직임까지 끈다. 어느 단계에서 멎었는지 hub_log.txt 로 알 수 있다."""
+        g = self.__dict__.setdefault("_gd", {"t": now, "mem": -1, "up": 0, "from": -1, "stage": 0})
+        if g["stage"] >= 2 or now - g["t"] < self.GUARD_S:
+            return
+        mem, rest = proc_mem_mb(), now - g["t"] > self.GUARD_S * 2      # rest: 쉬었다 돌아옴 → 처음부터 다시 잰다
+        if mem < 0 or g["mem"] < 0 or rest or mem - g["mem"] < self.GUARD_MB:
+            g["up"], g["from"] = 0, mem
+        else:
+            g["up"] += 1
+        g["t"], g["mem"] = now, mem
+        if g["up"] < self.GUARD_N:
+            return
+        g["stage"] = 1 if self._gl is not None else 2
+        try:
+            from . import office
+            office.log("brain: memory guard", f"stage={g['stage']}", f"mem_mb={g['from']}->{mem}",
+                       f"nodes={len(self.data.nodes) if self.data else 0}")
+        except Exception:
+            pass
+        g["up"], g["mem"] = 0, -1
+        if g["stage"] == 1:
+            self.gl_failed()
+        else:
+            self._timer.stop()
 
     def _tick(self):
         # 다른 창(라이브러리 등)이 앞에 떠 있거나 창을 내려 두었으면 쉰다: 보이지 않는 회전 · 박동으로 그래픽카드를 쓰지 않게
@@ -765,6 +771,7 @@ class MapCanvas(Canvas):
             return
         now = time.perf_counter()
         self._diag(now)
+        self._guard(now)
         dt = min(0.25, now - self._last_tick) if self._last_tick else 0.05
         self._last_tick = now
         k = dt / 0.05                      # 간격이 늘어도 도는 속도 · 맥박은 그대로
@@ -787,7 +794,8 @@ class MapCanvas(Canvas):
 
     def showEvent(self, e):
         super().showEvent(e)
-        self._timer.start()
+        if self.__dict__.get("_gd", {}).get("stage", 0) < 2:
+            self._timer.start()
 
     def hideEvent(self, e):
         super().hideEvent(e)
@@ -1072,8 +1080,8 @@ class MapCanvas(Canvas):
         if s > 1.3:
             self._paint_names(p, s, order)
 
-    def _paint_backdrop(self, p: QPainter, order):
-        """배경 · 1) 분류 무리 빛 · 2) 길잡이 → 분류 곡선."""
+    def _backdrop_for(self, order):
+        """(key, 배경 그림): 확대 · 위치 · 크기가 그대로면 만들어 둔 것을 다시 쓴다."""
         s = self.scale
         dim_on = bool(self.matches)
         # 배경 + 1) 분류 무리의 은은한 빛: 흐릿한 빛이라 1/4 크기로 그려서 늘린다 (큰 원 그라데이션이 가장 느림)
@@ -1084,6 +1092,13 @@ class MapCanvas(Canvas):
         if img is None:
             img = self._backdrop_img(order, q, W, H, s, dim_on)
             self._backdrop = (bkey, img)
+        return bkey, img
+
+    def _paint_backdrop(self, p: QPainter, order):
+        """배경 · 1) 분류 무리 빛 · 2) 길잡이 → 분류 곡선."""
+        q = 4
+        W, H = self.width(), self.height()
+        _key, img = self._backdrop_for(order)
         p.save()
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.drawImage(QRectF(0, 0, W, H), img, QRectF(0, 0, W / q, H / q))
@@ -1349,14 +1364,20 @@ class MapCanvas(Canvas):
             self._lbl[nid] = t
         return t
 
-    def paint_gl_frame(self, p: QPainter, view):
-        """그래픽카드 판 한 장: 배경(QPainter) → 점 · 선(그래픽카드) → 이름표 · 표시(QPainter)."""
+    def paint_gl_frame(self, view):
+        """그래픽카드 판 한 장: 배경 그림 → 점 · 선(그래픽카드) → 곡선 · 이름표 · 표시 그림.
+        그림은 QImage 에 그려 늘 같은 텍스처에 덮어 올린다 (brain_gl.GLView.paintGL 설명 참고)."""
         t0 = time.perf_counter()
         if "_dg" in self.__dict__:
             self._dg["frames"] += 1
         d = self.data
+        W, H = self.width(), self.height()
         if not d or not d.cats:
+            img = self._over_img(view)
+            p = QPainter(img)
             self.paint_bg(p)
+            p.end()
+            view.draw_image("over", img)
             return
         if self._gbuf_ver != self._data_ver or self._groups_for != (id(d), frozenset(self.matches)):
             self._split()
@@ -1366,13 +1387,18 @@ class MapCanvas(Canvas):
             self._gbuf_ver = self._data_ver
         s = self.scale
         order = self._ordered()
-        self._paint_backdrop(p, order)
-        W, H = self.width(), self.height()
-        view.draw_scene(p, {
+        key, bg = self._backdrop_for(order)
+        view.draw_image("bg", bg, key, (W / 4 / bg.width(), H / 4 / bg.height()))
+        view.draw_scene({
             "rot": brain_gl.rot_uniform(self.yaw, self.pitch), "D": self._radius * 4.0, "R": self._radius, "time": time.perf_counter() % 3600.0, "beat": self._beat_now(), "c": (self.cx, self.cy),
             "s": s, "mid": (self.mid(), H / 2), "size": (float(W), float(H)), "dot": self._dot(s),
             "full": bool(self.matches) or s > 4,          # 검색 중 · 크게 확대하면 점을 솎지 않는다
-        }, bool(self.matches))
+        })
+        img = self._over_img(view)
+        img.fill(0)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.Antialiasing)
+        self._paint_curves(p, order)
         if s > 1.3:
             mv = self._moving()
             nkey = (self._ver, self._data_ver, self.cx, self.cy, s, W, H, self.inset, mv, self.devicePixelRatioF())
@@ -1395,8 +1421,19 @@ class MapCanvas(Canvas):
                     self._names_img = (nkey, img)
                 p.drawImage(0, 0, self._names_img[1])
         self._paint_overlay(p)
+        p.end()
+        view.draw_image("over", img)
         ms = (time.perf_counter() - t0) * 1000
         self._layer_ms = ms if not self._layer_ms else self._layer_ms * 0.7 + ms * 0.3
+
+    def _over_img(self, view):
+        """곡선 · 이름표를 그리는 그림 한 장 (크기가 바뀔 때만 새로 만들고 계속 다시 쓴다)."""
+        w, h = view.px_size()
+        img = self._over
+        if img is None or (img.width(), img.height()) != (w, h):
+            img = self._over = _QImage(w, h, _QImage.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(view.devicePixelRatioF())
+        return img
 
     def paintEvent(self, e):
         if self._gl is not None:
@@ -3113,10 +3150,12 @@ class FolderGuide(QFrame):
                 pass
         try:
             self.map._timer.stop()
+            if self.map._gl is not None:
+                self.map._gl.free()
         except RuntimeError:
             pass
         for w in (self.map, self.tree):
-            for k in ("data", "_cache", "_names", "_names_img", "_backdrop", "_dir_nodes"):
+            for k in ("data", "_cache", "_names", "_names_img", "_backdrop", "_over", "_dir_nodes"):
                 if k in w.__dict__:
                     w.__dict__[k] = None
             if "_groups" in w.__dict__:

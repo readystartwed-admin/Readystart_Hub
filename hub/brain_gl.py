@@ -17,10 +17,10 @@ import time
 from array import array
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QOffscreenSurface, QOpenGLContext, QPainter, QSurfaceFormat
+from PySide6.QtGui import QColor, QOffscreenSurface, QOpenGLContext, QSurfaceFormat
 
 try:
-    from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
+    from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture, QOpenGLVertexArrayObject
     from PySide6.QtOpenGLWidgets import QOpenGLWidget
 except ImportError:                      # Qt OpenGL 모듈이 없는 빌드
     QOpenGLWidget = None
@@ -45,6 +45,12 @@ _OK: bool | None = None
 SOFT = False             # 그래픽카드 없이 CPU 가 흉내 내는 OpenGL (llvmpipe 등) → 무거운 화질 옵션은 끔
 SOFT_NAMES = ("llvmpipe", "softpipe", "swrast", "basic render", "gdi generic")
 GL_MULTISAMPLE = 0x809D
+GL_TEXTURE_2D = 0x0DE1
+GL_TEXTURE0 = 0x84C0
+GL_RGBA = 0x1908
+GL_UNSIGNED_BYTE = 0x1401
+GL_UNPACK_ALIGNMENT = 0x0CF5
+GL_TRIANGLE_STRIP = 0x0005
 OFF = os.environ.get("READYSTART_BRAIN_GL") == "0"     # 문제가 생기면 READYSTART_BRAIN_GL=0 으로 예전 방식
 
 
@@ -169,6 +175,23 @@ void main() {
 """
 
 
+# 그림 한 장을 판 전체에 붙이는 셰이더 (QImage 의 BGRA 순서를 여기서 바꾼다)
+QVS = """
+attribute vec2 a_pos;
+varying vec2 v_uv;
+uniform vec2 u_uv;
+void main() {
+    v_uv = vec2(a_pos.x, 1.0 - a_pos.y) * u_uv;
+    gl_Position = vec4(a_pos * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+QFS = """
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+void main() { gl_FragColor = texture2D(u_tex, v_uv).bgra; }
+"""
+
+
 def _rgba(hexs: str, a: int):
     c = QColor(hexs)
     return c.redF(), c.greenF(), c.blueF(), a / 255.0
@@ -193,6 +216,8 @@ if QOpenGLWidget is not None:
             self.n_points = self.n_lines = self.n_file = 0
             self.key = None
             self.failed = False
+            self.qprog = self.qbuf = None
+            self.tex = {}                # 이름 → [QOpenGLTexture, 폭, 높이, 올린 그림 key]
             self.gpu_ms = 0.0            # 점 · 선 그리기에 실제로 걸린 시간 (가끔 재 봄)
             self.lod = 1.0               # 그릴 비율: 그래픽카드가 느리면 줄인다 (점 순서를 섞어 두어 고르게 솎임)
             self._frame = 0
@@ -212,10 +237,30 @@ if QOpenGLWidget is not None:
                 return
             self.gpu_ms = 0.0
 
+        def free(self):
+            """텍스처 · 버퍼를 그래픽카드에서 지운다 (판을 없애기 전에: 그냥 두면 그래픽 메모리에 남는다)."""
+            try:
+                if not self.tex and self.pbuf is None:
+                    return
+                self.makeCurrent()
+                for t in self.tex.values():
+                    t[0].destroy()
+                for b in (self.pbuf, self.lbuf, self.qbuf):
+                    if b is not None:
+                        b.destroy()
+                self.tex = {}
+                self.pbuf = self.lbuf = self.qbuf = self.prog = self.qprog = None
+                self.n_points = self.n_lines = self.n_file = 0
+                self.canvas._gbuf_ver = None       # 다시 준비되면 점 · 선을 새로 올린다
+                self.doneCurrent()
+            except RuntimeError:                   # 이미 지워진 창
+                pass
+
         # 준비 ------------------------------------------------------------
         def initializeGL(self):
             try:
                 ctx = self.context()
+                ctx.aboutToBeDestroyed.connect(self.free, Qt.DirectConnection)
                 es = ctx.isOpenGLES()
                 head = "#version 100\nprecision mediump float;\n" if es else "#version 120\n"
                 p = QOpenGLShaderProgram(self)
@@ -235,6 +280,20 @@ if QOpenGLWidget is not None:
                 self.lbuf = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
                 self.pbuf.create()
                 self.lbuf.create()
+                q = QOpenGLShaderProgram(self)
+                ok = q.addShaderFromSourceCode(QOpenGLShader.Vertex, head + QVS)
+                ok = ok and q.addShaderFromSourceCode(QOpenGLShader.Fragment, head + QFS)
+                q.bindAttributeLocation("a_pos", 0)
+                if not (ok and q.link()):
+                    raise RuntimeError(q.log())
+                self.qprog = q
+                self.qbuf = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+                self.qbuf.create()
+                self.qbuf.bind()
+                raw = array("f", (0, 0, 1, 0, 0, 1, 1, 1)).tobytes()
+                self.qbuf.allocate(raw, len(raw))
+                self.qbuf.release()
+                self.tex = {}
             except Exception:
                 self.failed = True
                 self.canvas.gl_failed()
@@ -264,80 +323,120 @@ if QOpenGLWidget is not None:
 
         # 그리기 ------------------------------------------------------------
         def paintGL(self):
-            c = self.canvas
-            p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            try:
-                c.paint_gl_frame(p, self)
-            finally:
-                p.end()
+            # 이 판에는 QPainter 를 열지 않는다: 도형 하나마다 그래픽카드 버퍼를 새로 잡아서(한 장에 100 ~ 200번),
+            # 실제 그래픽카드(NVIDIA)에서 메모리가 1분에 170MB씩 쌓이고 점점 느려졌다.
+            # 글자 · 곡선은 QImage 에 그려 늘 같은 텍스처에 덮어 올린다 → 움직이는 동안 새로 만드는 것이 없다.
+            if self.qprog is None:
+                return
+            f = self.context().functions()
+            f.glViewport(0, 0, *self.px_size())
+            f.glDisable(GL_DEPTH_TEST)
+            f.glDisable(GL_SCISSOR_TEST)
+            f.glDisable(GL_STENCIL_TEST)
+            f.glEnable(GL_BLEND)
+            f.glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)          # 미리 곱한 알파
+            self.canvas.paint_gl_frame(self)
 
-        def draw_scene(self, p: QPainter, u: dict, dim_on: bool):
-            """QPainter 가 열린 채로 그래픽카드에 점 · 선을 그린다 (u: 셰이더 값)."""
+        def px_size(self):
+            dpr = self.devicePixelRatioF()
+            return max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr))
+
+        def draw_image(self, name: str, img, key=None, uv=(1.0, 1.0)):
+            """img(ARGB32 미리 곱함)를 판 전체에 붙인다. key 가 지난번과 같으면 올리지 않고 그대로 쓴다.
+            텍스처는 크기가 바뀔 때만 새로 만든다. uv: 그림에서 쓸 부분의 비율."""
+            f = self.context().functions()
+            w, h = img.width(), img.height()
+            t = self.tex.get(name)
+            if t is None or (t[1], t[2]) != (w, h):
+                if t is not None:
+                    t[0].destroy()
+                tx = QOpenGLTexture(QOpenGLTexture.Target2D)
+                tx.setFormat(QOpenGLTexture.RGBA8_UNorm)
+                tx.setSize(w, h)
+                tx.setMipLevels(1)
+                tx.setMinMagFilters(QOpenGLTexture.Linear, QOpenGLTexture.Linear)
+                tx.setWrapMode(QOpenGLTexture.ClampToEdge)
+                tx.allocateStorage(QOpenGLTexture.RGBA, QOpenGLTexture.UInt8)
+                t = self.tex[name] = [tx, w, h, None]
+            f.glActiveTexture(GL_TEXTURE0)
+            t[0].bind()
+            if key is None or t[3] != key:
+                f.glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
+                f.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, img.constBits())
+                t[3] = key
+            q = self.qprog
+            q.bind()
+            if self.vao is not None:
+                self.vao.bind()
+            q.setUniformValue1i("u_tex", 0)
+            q.setUniformValue("u_uv", *uv)
+            self.qbuf.bind()
+            q.enableAttributeArray(0)
+            q.setAttributeBuffer(0, GL_FLOAT, 0, 2, 8)
+            f.glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            q.disableAttributeArray(0)
+            self.qbuf.release()
+            if self.vao is not None:
+                self.vao.release()
+            q.release()
+            t[0].release()
+
+        def draw_scene(self, u: dict):
+            """그래픽카드에 점 · 선을 그린다 (u: 셰이더 값)."""
             if self.failed or self.prog is None or (self.n_points == 0 and self.n_lines == 0):
                 return
-            p.beginNativePainting()
-            try:
-                f = self.context().functions()
-                dpr = self.devicePixelRatioF()
-                f.glViewport(0, 0, max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr)))
-                f.glDisable(GL_DEPTH_TEST)
-                f.glDisable(GL_SCISSOR_TEST)
-                f.glDisable(GL_STENCIL_TEST)
-                f.glEnable(GL_BLEND)
-                f.glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)          # 미리 곱한 알파
-                if not self.context().isOpenGLES():
-                    f.glEnable(GL_MULTISAMPLE)
-                if not self.context().isOpenGLES():
-                    f.glEnable(GL_PROGRAM_POINT_SIZE)
-                    f.glEnable(GL_POINT_SPRITE)                          # 옛 호환 프로필에서 gl_PointCoord 를 켜는 스위치
-                    f.glGetError()                                       # 코어 프로필이면 오류 → 무시
-                pr = self.prog
-                pr.bind()
-                if self.vao is not None:
-                    self.vao.bind()
-                pr.setUniformValue("u_rot", *u["rot"])
-                pr.setUniformValue1f("u_D", u["D"])
-                pr.setUniformValue("u_c", *u["c"])
-                pr.setUniformValue1f("u_s", u["s"])
-                pr.setUniformValue("u_mid", *u["mid"])
-                pr.setUniformValue("u_size", *u["size"])
-                pr.setUniformValue1f("u_dot", u["dot"])
-                pr.setUniformValue1f("u_dpr", dpr)
-                pr.setUniformValue1f("u_R", max(1.0, u["R"]))
-                pr.setUniformValue1f("u_time", u.get("time", 0.0))
-                pr.setUniformValue1f("u_beat", u.get("beat", -1.0))
-                self._frame += 1
-                probe = self._frame % 20 == 5              # 20장에 한 번만 끝날 때까지 기다려 재 본다
-                full = u.get("full", False)
-                lod = 1.0 if full else self.lod
-                if probe:
-                    f.glFinish()
-                    t0 = time.perf_counter()
-                if self.n_lines:
-                    pr.setUniformValue1f("u_lines", 1.0)
-                    self._attribs(self.lbuf)
-                    f.glDrawArrays(GL_LINES, 0, int(self.n_lines * lod) // 2 * 2)
-                    self.lbuf.release()
-                if self.n_points:
-                    pr.setUniformValue1f("u_lines", 0.0)
-                    self._attribs(self.pbuf)
-                    f.glDrawArrays(GL_POINTS, 0, self.n_file if lod == 1.0 else int(self.n_file * lod))
-                    if self.n_points > self.n_file:       # 폴더(네모)는 솎지 않고 늘 다 그림
-                        f.glDrawArrays(GL_POINTS, self.n_file, self.n_points - self.n_file)
-                    self.pbuf.release()
-                if probe:
-                    f.glFinish()
-                    if not full:
-                        self._tune((time.perf_counter() - t0) * 1000)
-                pr.disableAttributeArray(0)
-                pr.disableAttributeArray(1)
-                pr.disableAttributeArray(2)
-                if self.vao is not None:
-                    self.vao.release()
-                pr.release()
-            finally:
-                p.endNativePainting()
+            f = self.context().functions()
+            dpr = self.devicePixelRatioF()
+            if not self.context().isOpenGLES():
+                f.glEnable(GL_MULTISAMPLE)
+            if not self.context().isOpenGLES():
+                f.glEnable(GL_PROGRAM_POINT_SIZE)
+                f.glEnable(GL_POINT_SPRITE)                          # 옛 호환 프로필에서 gl_PointCoord 를 켜는 스위치
+                f.glGetError()                                       # 코어 프로필이면 오류 → 무시
+            pr = self.prog
+            pr.bind()
+            if self.vao is not None:
+                self.vao.bind()
+            pr.setUniformValue("u_rot", *u["rot"])
+            pr.setUniformValue1f("u_D", u["D"])
+            pr.setUniformValue("u_c", *u["c"])
+            pr.setUniformValue1f("u_s", u["s"])
+            pr.setUniformValue("u_mid", *u["mid"])
+            pr.setUniformValue("u_size", *u["size"])
+            pr.setUniformValue1f("u_dot", u["dot"])
+            pr.setUniformValue1f("u_dpr", dpr)
+            pr.setUniformValue1f("u_R", max(1.0, u["R"]))
+            pr.setUniformValue1f("u_time", u.get("time", 0.0))
+            pr.setUniformValue1f("u_beat", u.get("beat", -1.0))
+            self._frame += 1
+            probe = self._frame % 20 == 5              # 20장에 한 번만 끝날 때까지 기다려 재 본다
+            full = u.get("full", False)
+            lod = 1.0 if full else self.lod
+            if probe:
+                f.glFinish()
+                t0 = time.perf_counter()
+            if self.n_lines:
+                pr.setUniformValue1f("u_lines", 1.0)
+                self._attribs(self.lbuf)
+                f.glDrawArrays(GL_LINES, 0, int(self.n_lines * lod) // 2 * 2)
+                self.lbuf.release()
+            if self.n_points:
+                pr.setUniformValue1f("u_lines", 0.0)
+                self._attribs(self.pbuf)
+                f.glDrawArrays(GL_POINTS, 0, self.n_file if lod == 1.0 else int(self.n_file * lod))
+                if self.n_points > self.n_file:       # 폴더(네모)는 솎지 않고 늘 다 그림
+                    f.glDrawArrays(GL_POINTS, self.n_file, self.n_points - self.n_file)
+                self.pbuf.release()
+            if probe:
+                f.glFinish()
+                if not full:
+                    self._tune((time.perf_counter() - t0) * 1000)
+            pr.disableAttributeArray(0)
+            pr.disableAttributeArray(1)
+            pr.disableAttributeArray(2)
+            if self.vao is not None:
+                self.vao.release()
+            pr.release()
 
 
 def build_buffers(d, groups, cats_visible, colors, dim_on: bool):
