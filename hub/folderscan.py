@@ -154,6 +154,7 @@ class FolderData:
     scanned_at: float = 0.0
     partial: bool = False     # 한도에 닿아 나머지 폴더는 열어 보지도 않음 (skipped 는 '최소' 개수)
     scan_secs: float = 0.0    # 살펴보는 데 걸린 시간
+    proj_for: int = 0         # 노드의 x, y 를 마지막으로 계산한 지도 (foldermap.MapCanvas._own)
     links: list = field(default_factory=list)     # 이름이 같은 파일로 이어진 분류들 [(분류, 분류, 개수)]
 
     @property

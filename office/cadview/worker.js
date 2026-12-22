@@ -3,7 +3,7 @@
    - 한 번 읽은 모양은 Hub 에 맡겨 두고(/__cad/mesh), 다음에는 STEP 을 다시 읽지 않고 바로 연다
    주고받는 모양(묶음)은 아래 pack() 형식 하나: 저장해 둔 것을 읽을 때도, 새로 읽을 때도 같다. */
 "use strict";
-importScripts("vendor/occt-import-js.js");
+importScripts("vendor/occt-import-js.js", "split.js");
 
 const MAGIC = 0x314d5352;            // "RSM1"
 let occtReady = null;
@@ -73,7 +73,91 @@ async function cached(path, key) {
   }
 }
 
+// 색이 같은 면끼리 한 덩어리로 (면마다 따로 그리면 면이 2만 개인 모델은 화면이 몹시 느리다)
+function merge(meshes, only) {
+  const by = new Map();
+  for (const m of meshes) {
+    const pos = m.attributes.position.array, nrm = m.attributes.normal ? m.attributes.normal.array : null, idx = m.index.array;
+    const faces = only === undefined && m.brep_faces && m.brep_faces.some(f => f.color) ? m.brep_faces
+      : [{ first: 0, last: idx.length / 3 - 1, color: null }];
+    for (const f of faces) {
+      if (f.last < f.first) continue;
+      const c = only !== undefined ? only : f.color || m.color || null, k = (c ? c.join() : "") + (nrm ? "n" : "");
+      let b = by.get(k);
+      if (!b) by.set(k, b = { color: c, pos: [], nrm: nrm ? [] : null, idx: [], nv: 0, ni: 0 });
+      let lo = Infinity, hi = -1;
+      for (let i = f.first * 3; i < (f.last + 1) * 3; i++) { const v = idx[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      const ix = new Uint32Array((f.last - f.first + 1) * 3);
+      for (let i = 0; i < ix.length; i++) ix[i] = idx[f.first * 3 + i] - lo + b.nv;
+      b.pos.push(Float32Array.from(pos.slice(lo * 3, hi * 3 + 3)));
+      if (nrm) b.nrm.push(Float32Array.from(nrm.slice(lo * 3, hi * 3 + 3)));
+      b.idx.push(ix); b.nv += hi - lo + 1; b.ni += ix.length;
+    }
+  }
+  const cat = (list, T, n) => { const o = new T(n); let p = 0; for (const a of list) { o.set(a, p); p += a.length; } return o; };
+  return [...by.values()].map((b) => ({ color: b.color, index: { array: cat(b.idx, Uint32Array, b.ni) },
+    attributes: { position: { array: cat(b.pos, Float32Array, b.nv * 3) },
+                  normal: b.nrm ? { array: cat(b.nrm, Float32Array, b.nv * 3) } : null } }));
+}
+
+// 큰 STEP: 면 묶음으로 나눠, 일꾼 2 ~ 3개가 하나씩 읽는다 (엔진 메모리 한도 2GB 를 넘지 않고, 더 빠르다)
+const PER = 2500;                       // 묶음 하나의 면 수
+function readParts(ix, params) {
+  const todo = rsSplit.plan(ix, PER), all = todo.reduce((n, p) => n + p.n, 0);
+  const got = [];
+  let okFaces = 0, lost = 0, live = 0;
+  const cores = (self.navigator && navigator.hardwareConcurrency) || 4;
+  const n = Math.min(todo.length, cores >= 12 ? 3 : cores >= 4 ? 2 : 1);
+  say("parts", { done: 0, total: 100 });
+  return new Promise((resolve) => {
+    const start = () => {
+      live++;
+      const w = new Worker("worker.js");
+      let cur = null;
+      const next = () => {
+        cur = todo.shift();
+        if (!cur) {
+          w.terminate();
+          if (--live === 0) resolve({ meshes: merge2(got), lost });
+          return;
+        }
+        const step = new TextEncoder().encode(rsSplit.build(ix, cur));
+        w.postMessage({ step, params, color: cur.color }, [step.buffer]);
+      };
+      const bad = () => {                       // 못 읽은 묶음은 반으로 나눠 다시, 아주 작아져도 안 되면 그 면만 뺀다
+        if (cur.n > 40) todo.push(...rsSplit.halve(cur));
+        else { okFaces += cur.n; lost += cur.n; }
+      };
+      const tell = () => say("parts", { done: Math.min(99, Math.round(okFaces * 100 / all)), total: 100 });
+      w.onmessage = (e) => {
+        if (e.data.meshes && e.data.meshes.length) { got.push(...e.data.meshes); okFaces += cur.n; } else bad();
+        tell();
+        next();
+      };
+      w.onerror = (e) => {                      // 엔진이 통째로 멈춤 → 새 일꾼으로
+        if (e.preventDefault) e.preventDefault();
+        w.terminate(); bad(); tell(); live--; start();
+      };
+      next();
+    };
+    for (let i = 0; i < n; i++) start();
+  });
+}
+function merge2(list) { return merge(list.map((m) => ({ ...m, brep_faces: null }))); }
+
+async function onePart({ step, params, color }) {
+  let out = [];
+  try {
+    const lib = await occt();
+    const r = lib.ReadStepFile(step, params);
+    if (r && r.success && r.meshes) out = merge(r.meshes, color).filter((m) => m.index.array.length);
+  } catch (e) { occtReady = null; }              // 메모리가 모자라 터졌으면 엔진을 새로 띄운다
+  postMessage({ meshes: out }, out.flatMap((m) => [m.index.array.buffer, m.attributes.position.array.buffer,
+                                                   ...(m.attributes.normal ? [m.attributes.normal.array.buffer] : [])]));
+}
+
 onmessage = async (ev) => {
+  if (ev.data.step) { onePart(ev.data); return; }
   const { path, key } = ev.data;
   const t0 = Date.now();
   try {
@@ -84,34 +168,50 @@ onmessage = async (ev) => {
       return;
     }
     say("engine");
-    occt();                                                   // 엔진 준비와 파일 받기를 같이
     const r = await fetch("/__cad/file?p=" + encodeURIComponent(path), { headers: { "X-Readystart": key } });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const data = new Uint8Array(await r.arrayBuffer());
-    const lib = await occt();
     say("read", { bytes: data.length });
     const low = path.toLowerCase().replace(/\.\d+$/, "");
     // 큰 파일은 면을 조금 덜 잘게 나눈다 (모양 차이는 거의 안 보이고, 삼각형 수 · 그리기 · 저장 크기가 절반 아래로)
     const big = data.length > 15 * 1024 * 1024;
     const params = { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio",
                      linearDeflection: big ? 0.004 : 0.002, angularDeflection: big ? 0.8 : 0.5 };
-    const read = (pr) => (low.endsWith(".igs") || low.endsWith(".iges")) ? lib.ReadIgesFile(data, pr)
-                                                                         : lib.ReadStepFile(data, pr);
     const count = (r) => (r && r.success && r.meshes) ? r.meshes.reduce((n, m) => n + m.index.array.length / 3, 0) : 0;
-    let res = read(params);
-    if (res && res.success && res.meshes && res.meshes.length && count(res) === 0) {
-      // 면은 읽었는데 삼각형이 하나도 없음: 모델 크기(경계 상자)를 잘못 재서 면 나누기가 안 된 경우.
-      // 크기에 기대지 않는 고정 간격(0.5mm, 메모리도 덜 씀)으로 한 번 더 읽는다
-      say("retry", { bytes: data.length });
-      res = null;
-      res = read({ linearUnit: "millimeter", linearDeflectionType: "absolute_value", linearDeflection: 0.5,
-                   angularDeflection: 0.8 });
+    const iges = low.endsWith(".igs") || low.endsWith(".iges");
+    // 면이 많은 STEP 은 나눠 읽는다. 작은 것은 전처럼 한 번에, 그래서 모양이 안 나오면 그때 나눠 읽는다
+    const split = async () => {
+      if (iges) return null;
+      let ix = null;
+      try { ix = rsSplit.index(new TextDecoder("latin1").decode(data)); } catch (e) { return null; }
+      if (!ix || !rsSplit.faces(ix)) return null;
+      return ix;
+    };
+    const byParts = async (ix) => {
+      const size = rsSplit.size(ix) || 250;
+      const r = await readParts(ix, { linearUnit: "millimeter", linearDeflectionType: "absolute_value",
+                                      linearDeflection: size * params.linearDeflection, angularDeflection: params.angularDeflection });
+      return r.meshes.length ? { success: true, meshes: r.meshes, lost: r.lost } : null;
+    };
+    let res = null, ix = data.length > 6 * 1024 * 1024 ? await split() : null;
+    if (ix && rsSplit.faces(ix) > 4000) res = await byParts(ix);
+    if (!res) {
+      const lib = await occt();
+      try { res = (iges ? lib.ReadIgesFile : lib.ReadStepFile)(data, params); } catch (e) { occtReady = null; }
+      if (count(res) === 0) {
+        say("retry", { bytes: data.length });
+        ix = ix || await split();
+        const r2 = ix ? await byParts(ix) : null;
+        if (r2) res = r2;
+      } else if (res.meshes.reduce((n, m) => n + (m.brep_faces ? m.brep_faces.length : 0), 0) > 1500) {
+        res.meshes = merge(res.meshes);
+      }
     }
     if (!res || !res.success || !res.meshes || !res.meshes.length) throw new Error("no geometry");
     if (count(res) === 0) throw new Error("no surfaces (0 triangles)");
     const { buf } = pack(res.meshes);
     const ms = Date.now() - t0;
-    postMessage({ type: "done", buf, cached: false, ms });   // 복사해서 보냄: 아래에서 저장에도 쓴다
+    postMessage({ type: "done", buf, cached: false, ms, lost: res.lost || 0 });   // 복사해서 보냄: 아래에서 저장에도 쓴다
     say("saving");
     try {
       const z = await gzip(buf, false);

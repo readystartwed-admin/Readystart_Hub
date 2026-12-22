@@ -19,8 +19,8 @@ from app.ui import icons
 from app.ui.spectrum import AppTile, paint_product
 
 from . import recent
-from .catalog import HOME_BANNER, INFO, desc_of
-from .widgets import ArtThumb, Card, Link, chip, clear, icon_label, pal, pill, text
+from .catalog import INFO, desc_of
+from .widgets import Card, Link, chip, clear, icon_label, pal, pill, text
 from .dashlang import T
 
 
@@ -134,8 +134,12 @@ class HomePage(QWidget):
         h.addWidget(self.recent_dock)
         self.quick = None
         self.tabs_row = None
+        self.globe = None                       # 배너의 지구본 (다시 만들지 않고 새 배너로 옮겨 담는다)
 
     def refresh(self):
+        if self.globe is not None:
+            self.globe.hide()
+            self.globe.setParent(self)
         clear(self.left)
         self.quick = QuickBar(self.win)
         self.left.addWidget(self.quick)
@@ -187,30 +191,34 @@ class HomePage(QWidget):
     def _featured(self, cv):
         k = pal()
         win = self.win
-        # 가로 배너 한 장 (사용자 작품 W_Design_01, 잘리지 않게 비율 유지) 위에 인사말과 버튼
-        hero = ArtThumb(HOME_BANNER, radius=12, fy=0.5, shade=200, ratio=350 / 1200)
-        hero.setFixedHeight(240)
+        # 가로 배너: 대시보드 세컨드 브레인의 지구본만 (사용자 2026-12-22) 위에 인사말과 버튼
+        from .homeglobe import GlobeHero, HomeGlobe
+        if self.globe is None:
+            self.globe = HomeGlobe(self)
+        hero = GlobeHero(self.globe, radius=12)
+        ink = k["ink"]
         hl = QVBoxLayout(hero)
         hl.setContentsMargins(28, 24, 28, 48)   # 버튼이 그림 아래 끝에 붙지 않게
         hl.setSpacing(6)
         name = win.user.display or win.user.username
         t = QLabel(T("안녕하세요, {name}님", name=name))
-        t.setStyleSheet("color:white;background:transparent;font-size:18pt;font-weight:bold;")
+        t.setStyleSheet(f"color:{ink};background:transparent;font-size:18pt;font-weight:bold;")
         hl.addWidget(t)
         d = QLabel(T("Readystart Hub 에서 앱을 설치하고, 항상 최신 상태로 유지하고,<br>바로 실행하세요."))
-        d.setStyleSheet("color:white;background:transparent;font-size:10pt;")
+        d.setStyleSheet(f"color:{ink};background:transparent;font-size:10pt;")
         hl.addWidget(d)
+        hero.labels = [t, d]
         hl.addStretch(1)
         br = QHBoxLayout()
         br.setSpacing(8)
-        b1 = pill(T("앱 둘러보기"), "white", small=False)
+        b1 = pill(T("앱 둘러보기"), "white" if theme.dark_mode else "dark", small=False)
         b1.clicked.connect(lambda: win.go("apps"))
         br.addWidget(b1)
         n = len(win.model.updatable())
         b2 = QPushButton(T("업데이트 {n}개 설치", n=n) if n else T("업데이트 확인"))
         b2.setCursor(Qt.PointingHandCursor)
-        b2.setStyleSheet("QPushButton{background:transparent;color:white;border:2px solid white;border-radius:14px;"
-                         "padding:4px 16px;font-weight:bold;} QPushButton:hover{background:rgba(255,255,255,40);}")
+        b2.setStyleSheet(f"QPushButton{{background:transparent;color:{ink};border:2px solid {ink};border-radius:14px;"
+                         f"padding:4px 16px;font-weight:bold;}} QPushButton:hover{{background:{k['hover']};}}")
         b2.clicked.connect(win.update_all if n else win.check_updates)
         br.addWidget(b2)
         br.addStretch(1)
