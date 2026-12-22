@@ -128,6 +128,15 @@ if (!CAN_POST) document.body.classList.add('nopost');
 renderer.toneMappingExposure = 0.76;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
+/* v13 성능: 실내 전등(점광원 50개)을 매 픽셀마다 계산하지 않고, 미리 계산한 3D 빛 지도(FPL)에서 한 번 읽는다 */
+const FPL = { d: { value: null }, n: { value: null }, k: { value: 0 }, o: { value: new T.Vector3() }, s: { value: new T.Vector3() } };
+{ const z = new T.Data3DTexture(new Uint16Array(4), 1, 1, 1); z.type = T.HalfFloatType; z.needsUpdate = true; FPL.d.value = FPL.n.value = z; }
+T.MeshStandardMaterial.prototype.onBeforeCompile = function (sh) {
+  Object.assign(sh.uniforms, { uPLd: FPL.d, uPLn: FPL.n, uPLk: FPL.k, uPLo: FPL.o, uPLs: FPL.s });
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n{ vec4 fw = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nfw = instanceMatrix * fw;\n#endif\nvFW = (modelMatrix * fw).xyz; }');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW; uniform highp sampler3D uPLd; uniform highp sampler3D uPLn; uniform float uPLk; uniform vec3 uPLo; uniform vec3 uPLs;')
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ vec3 nW = (vec4(normal, 0.) * viewMatrix).xyz; vec3 q = (vFW.xzy - uPLo) * uPLs; vec3 pl = mix(texture(uPLd, q).rgb, texture(uPLn, q).rgb, uPLk); reflectedLight.directDiffuse += pl * clamp(.5 + .5 * nW.y, 0., 1.) * material.diffuseColor; }');
+};
 const MAXANI = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
 const scene = new T.Scene();
@@ -167,7 +176,7 @@ const hemi = new T.HemisphereLight(0xc4dbff, 0x7a6040, 0.2); scene.add(hemi);
 const sun = new T.DirectionalLight(0xffc27a, 2.5);
 sun.position.set(-50, 42, 22); sun.target.position.set(0, 0, 0);
 sun.castShadow = true;
-{ const big = renderer.capabilities.maxTextureSize >= 8192 && innerWidth >= 800 && !/Mobi|Android/i.test(navigator.userAgent) && !location.search.includes('lowshadow'); sun.shadow.mapSize.set(big ? 8192 : 4096, big ? 8192 : 4096); }
+{ const big = renderer.capabilities.maxTextureSize >= 8192 && innerWidth >= 800 && !/Mobi|Android/i.test(navigator.userAgent) && !location.search.includes('lowshadow'); const sz = /[?&]hq/.test(location.search) && big ? 8192 : big ? 4096 : 2048; sun.shadow.mapSize.set(sz, sz); }   // v13: 8192 → 4096 (주소 끝 ?hq 로 8192)
 Object.assign(sun.shadow.camera, { left: -118, right: 118, top: 96, bottom: -96, near: 1, far: 300 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
@@ -1544,10 +1553,10 @@ upper(() => { // READYSTART 간판
   const [c, x] = cv(1024, 192); const g = x.createLinearGradient(0, 0, 0, 192); g.addColorStop(0, '#1d1e22'); g.addColorStop(1, '#0c0d0f'); x.fillStyle = g; x.fillRect(0, 0, 1024, 192);
   x.strokeStyle = '#fff'; x.lineWidth = 10; x.strokeRect(14, 14, 996, 164);
   x.fillStyle = '#fff'; x.font = '900 118px Arial Black,Arial,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('READYSTART', 512, 102);
-  const t = TX(c); const sg = grp(STATIC, 20, 1.5, BZ0 + .05);
+  const t = TX(c); const sg = grp(STATIC, 20, 3.15, BZ0 + .05);   // v13: 회의실 큰 화면(윗면 3.0)에 가리지 않게 1.65m 올림
   add(sg, RB(11.4, 2.2, .3, .06), M(0xffffff, .35, .1, { map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .35 }), 0, 1.55, 0);
   add(sg, RB(11.6, .1, .4, .02), MAT.grayDark, 0, .4, 0);
-  for (const sx of [-4.4, 0, 4.4]) add(sg, RB(.12, .6, .12, .01), MAT.steelDark, sx, .2, -.1);
+  for (const sx of [-4.4, 0, 4.4]) add(sg, RB(.12, 2.25, .12, .01), MAT.steelDark, sx, -.62, -.1);   // 기둥을 늘려 벽 위에 세움
   for (let i = 0; i < 6; i++) { add(sg, CY(.03, .03, .4, 8), MAT.steelDark, -5 + i * 2, 2.75, .25, PI / 3); add(sg, CY(.06, .08, .1, 10), glow(0xfff1c8, 1.5, 0xffffff), -5 + i * 2, 2.85, .45, -PI / 3); }
 });
 
@@ -2830,21 +2839,23 @@ function addNpc(look, name, st, opt = {}) {
 }
 /* =================== 정적 메쉬 합치기 (성능) =================== */
 const NOMERGE = new Set(BLINK.map(B => B.m)), GLOWSET = new Set(GLOWS.map(G => G.m));
-function bake(root) {
+function bake(root) {   // v13: 색은 정점 색으로 → 비슷한 재질끼리 더 크게 합침, 인덱스 유지(정점 수 ↓)
   root.updateMatrixWorld(true);
   const buckets = new Map(); let n = 0;
   root.traverse(o => {
     if (!o.isMesh) return; n++;
-    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    g.applyMatrix4(o.matrixWorld);
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
-    if (!g.attributes.uv) g.setAttribute('uv', new T.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-    if (!g.attributes.normal) g.computeVertexNormals();
-    g.clearGroups(); g.morphAttributes = {};
+    const g0 = o.geometry, g = new T.BufferGeometry(); g.setAttribute('position', g0.attributes.position.clone());
+    if (g0.attributes.normal) g.setAttribute('normal', g0.attributes.normal.clone()); const vc = g0.attributes.position.count;
+    g.setAttribute('uv', g0.attributes.uv ? g0.attributes.uv.clone() : new T.BufferAttribute(new Float32Array(vc * 2), 2));
+    if (g0.index) g.setIndex(g0.index.clone()); else { const ix = new Uint32Array(vc); for (let i = 0; i < vc; i++) ix[i] = i; g.setIndex(new T.BufferAttribute(ix, 1)); }
+    g.applyMatrix4(o.matrixWorld); if (!g.attributes.normal) g.computeVertexNormals();
     const mt = o.material, tu = x => x ? x.uuid : 0;
-    const sig = NOMERGE.has(mt) || !mt.isMeshStandardMaterial ? mt.uuid : [mt.color.getHex(), mt.roughness, mt.metalness, tu(mt.map), mt.emissive.getHex(), mt.emissiveIntensity, tu(mt.emissiveMap), mt.transparent, mt.opacity, mt.side, tu(mt.alphaMap), mt.depthWrite, mt.polygonOffset, tu(mt.normalMap), tu(mt.roughnessMap), mt.envMapIntensity, mt.flatShading, GLOWSET.has(mt)].join('|');
+    const vcol = mt.isMeshStandardMaterial && !NOMERGE.has(mt) && !GLOWSET.has(mt) && !mt.map && !mt.emissiveMap && !mt.transparent;
+    const col = new Float32Array(vc * 3), c = vcol ? mt.color : { r: 1, g: 1, b: 1 }; for (let i = 0; i < vc; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; } g.setAttribute('color', new T.BufferAttribute(col, 3));
+    const sig = vcol ? ['vc', Math.max(.1, Math.round(mt.roughness * 20) / 20), Math.round(mt.metalness * 10) / 10, mt.emissive.getHex(), mt.emissiveIntensity, mt.side, mt.depthWrite, mt.polygonOffset, mt.flatShading, tu(mt.roughnessMap), tu(mt.normalMap)].join('|')
+      : NOMERGE.has(mt) || !mt.isMeshStandardMaterial ? mt.uuid : [mt.color.getHex(), mt.roughness, mt.metalness, tu(mt.map), mt.emissive.getHex(), mt.emissiveIntensity, tu(mt.emissiveMap), mt.transparent, mt.opacity, mt.side, tu(mt.alphaMap), mt.depthWrite, mt.polygonOffset, tu(mt.normalMap), tu(mt.roughnessMap), mt.envMapIntensity, mt.flatShading, GLOWSET.has(mt)].join('|');
     const key = sig + (o.castShadow ? 's' : 'n');
-    if (!buckets.has(key)) buckets.set(key, { m: o.material, cs: o.castShadow, list: [] });
+    if (!buckets.has(key)) buckets.set(key, { m: o.material, vcol, cs: o.castShadow, list: [] });
     buckets.get(key).list.push(g);
   });
   scene.remove(root);
@@ -2853,8 +2864,9 @@ function bake(root) {
     const merged = T.BufferGeometryUtils.mergeBufferGeometries(b.list, false);
     if (!merged) { console.warn('merge fail'); return; }
     verts += merged.attributes.position.count;
-    const m = new T.Mesh(merged, b.m); m.castShadow = b.cs; m.receiveShadow = true; m.frustumCulled = false;
-    if (b.m.transparent) m.renderOrder = 2;
+    let mat = b.m; if (b.vcol) { mat = b.m.clone(); mat.color.setRGB(1, 1, 1); mat.vertexColors = true; mat.envMapIntensity = b.m.envMapIntensity; } else merged.deleteAttribute('color');
+    const m = new T.Mesh(merged, mat); m.castShadow = b.cs; m.receiveShadow = true; m.frustumCulled = false;
+    if (mat.transparent) m.renderOrder = 2;
     out.add(m); b.list.forEach(g => g.dispose());
   });
   scene.add(out); bake.last = out; console.log(`baked ${n} meshes -> ${out.children.length} draw calls, ${(verts / 1e6).toFixed(2)}M verts`);
@@ -2862,6 +2874,44 @@ function bake(root) {
 bake(STATIC); bake(F2); const F2B = bake.last; let hide2 = false;
 scene.traverse(o => { if (o.isMesh) { const m = o.material; if (m.envMapIntensity !== undefined && !m.__env) { m.__env = 1; m.envMapIntensity = m.transparent ? 1.0 : (m.metalness > .5 ? .7 : .3); } } });
 DYN.traverse(o => { if (o.isMesh && o.material.transparent) o.renderOrder = 2; });
+/* v13 성능: 움직이는 물건·사람의 부품 수십 개를 SkinnedMesh 몇 개로 합친다 (그리기 호출 수천 개 → 수백 개).
+   원래 부품은 그대로 두고 '뼈'로만 쓴다(화면에는 안 그림) → 부품을 움직이거나 숨기는 기존 코드가 그대로 동작한다.
+   색은 정점 색으로 옮기고, 거칠기·금속감이 비슷한 것끼리 재질을 같이 쓴다. 질감·투명·깜빡이는 재질은 따로 둔다. */
+const SKMAT = new Map(), FABSET = new Set(Object.values(FAB)), PROXY_LAYER = 30;
+function skinMat(m) {
+  const r = Math.max(.1, Math.round(m.roughness * 10) / 10), mt = Math.round(m.metalness * 4) / 4, k = [r, mt, m.map ? m.map.uuid : 0, m.side, m.emissive.getHex(), m.emissiveIntensity, m.flatShading].join('|');
+  if (!SKMAT.has(k)) { const n = new T.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: r, metalness: mt, map: m.map, side: m.side, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity, flatShading: m.flatShading }); n.envMapIntensity = mt > .5 ? .7 : .3; n.__env = 1; SKMAT.set(k, n); }
+  return SKMAT.get(k);
+}
+function skinify(root, skip, margin) {
+  root.updateMatrixWorld(true); const inv = new T.Matrix4().copy(root.matrixWorld).invert(), mm = new T.Matrix4();
+  const bones = [], parts = new Map();
+  (function walk(o) { if (skip.has(o)) return;
+    if (o.isMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && o.material.isMeshStandardMaterial && !o.material.transparent && !NOMERGE.has(o.material) && !GLOWSET.has(o.material) && !o.material.emissiveMap && !o.material.normalMap && (!o.material.map || FABSET.has(o.material.map)) && !o.children.length) {
+      const sm = skinMat(o.material), key = sm.uuid + (o.castShadow ? 's' : ''); if (!parts.has(key)) parts.set(key, { m: sm, cs: o.castShadow, list: [] });
+      parts.get(key).list.push([o, bones.length]); bones.push(o); }
+    o.children.forEach(walk); })(root);
+  if (bones.length < 2) return 0;
+  const skel = new T.Skeleton(bones);    // 지금 자세가 기준 자세 (뼈 = 원래 부품)
+  const up = skel.update.bind(skel); skel.update = function () { up(); const a = this.boneMatrices; for (let i = 0; i < bones.length; i++) { let v = true; for (let q = bones[i]; q && q !== root; q = q.parent) if (!q.visible) { v = false; break; } if (!v) a.fill(0, i * 16, i * 16 + 16); } };
+  parts.forEach(P => {
+    const gs = P.list.map(([o, bi]) => { const g0 = o.geometry, g = new T.BufferGeometry(); g.setAttribute('position', g0.attributes.position.clone()); if (g0.attributes.normal) g.setAttribute('normal', g0.attributes.normal.clone()); else { g.computeVertexNormals(); }
+      const n = g.attributes.position.count; g.setAttribute('uv', g0.attributes.uv ? g0.attributes.uv.clone() : new T.BufferAttribute(new Float32Array(n * 2), 2));
+      if (g0.index) g.setIndex(g0.index.clone()); else { const ix = new Uint32Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new T.BufferAttribute(ix, 1)); }
+      g.applyMatrix4(mm.multiplyMatrices(inv, o.matrixWorld));
+      const col = new Float32Array(n * 3), c = o.material.color, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; si[i * 4] = bi; sw[i * 4] = 1; }
+      g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setAttribute('skinIndex', new T.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4)); return g; });
+    const mg = T.BufferGeometryUtils.mergeBufferGeometries(gs, false); gs.forEach(g => g.dispose()); if (!mg) return;
+    mg.computeBoundingSphere(); mg.boundingSphere.radius += margin;   // 부품이 움직여도 잘리지 않게
+    const sk = new T.SkinnedMesh(mg, P.m); sk.castShadow = P.cs; sk.receiveShadow = true; root.add(sk); sk.updateMatrixWorld(true); sk.bind(skel, sk.matrixWorld.clone());
+    P.list.forEach(([o]) => o.layers.set(PROXY_LAYER));   // 원래 부품은 뼈 역할만 (카메라·그림자에서 안 그림)
+  });
+  return bones.length;
+}
+{ const croots = new Set(CHARS.map(C => C.root));
+  CHARS.forEach(C => skinify(C.body, new Set(), .6));
+  [DYN, F2D].forEach(G => G.children.slice().forEach(o => { if (!croots.has(o) && !CARS.some(K => K.g === o)) skinify(o, croots, 2.5); })); }   /* 차·버스는 아래 mergeCar가 따로 합침 (같이 하면 정점 색이 사라져 검게 나옴) */
 
 /* =================== 구역 이름표 · 상태 이름표 =================== */
 const LABELS = ZONE_LABELS
@@ -3147,6 +3197,27 @@ STAFF.forEach(C => { if (C.agent.zone !== 2) mget(C.agent.id).then(v => { if (v 
 const ENVM = []; scene.traverse(o => { if (o.isMesh && o.material.envMapIntensity !== undefined && !o.material.__nb) { o.material.__nb = 1; ENVM.push([o.material, o.material.envMapIntensity]); } });
 // 밤에만 켜지는 실내등 · 가로등 빛 웅덩이
 const NL = [[0xffe2b8, 14, -15, 3.4, 9], [0xffe2b8, 14, -15, 3.4, 0], [0xffe6c4, 10, 2, FH + 2.8, -3], [0xffe6c4, 10, 18, FH + 2.8, -3], [0xffd9a8, 10, 12.5, FH + 2.8, -11], [0xffd9a8, 10, -2, FH + 2.8, -11], [0xfff0dc, 8, -2.5, 2.8, 8], [0xffd9a8, 9, 28.5, FH + 2.8, -3.5], [0xffd9a8, 10, -10.5, 2.8, -11]].map(([c, d, x, y, z]) => pLight(c, 0, d, x, y, z, 1.5));
+(function bakePointLights() {   // v13: 점광원 → 3D 빛 지도 (x·z 0.5m, 높이 0.5m 칸). 낮/밤 두 장, applyDN이 섞는다
+  const R = .5, Ls = PL.map(P => ({ p: P.l.position, c: P.l.color, d: P.l.distance, e: P.l.decay, a: P.day, b: P.night }));
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y1 = 0; Ls.forEach(L => { x0 = Math.min(x0, L.p.x - L.d); x1 = Math.max(x1, L.p.x + L.d); z0 = Math.min(z0, L.p.z - L.d); z1 = Math.max(z1, L.p.z + L.d); y1 = Math.max(y1, L.p.y + 1); });
+  const y0 = -1, nx = Math.ceil((x1 - x0) / R), nz = Math.ceil((z1 - z0) / R), ny = Math.ceil((y1 - y0) / R), N = nx * nz * ny;
+  const D = new Float32Array(N * 3), Nn = new Float32Array(N * 3);
+  for (const L of Ls) {
+    const ix0 = Math.max(0, Math.floor((L.p.x - L.d - x0) / R)), ix1 = Math.min(nx - 1, Math.ceil((L.p.x + L.d - x0) / R)), iz0 = Math.max(0, Math.floor((L.p.z - L.d - z0) / R)), iz1 = Math.min(nz - 1, Math.ceil((L.p.z + L.d - z0) / R));
+    const iy1 = Math.min(ny - 1, Math.floor((L.p.y + .3 - y0) / R - .5));     // 전등보다 높은 칸(윗층)은 비추지 않음
+    const cr = L.c.r, cg = L.c.g, cb = L.c.b;
+    for (let iy = 0; iy <= iy1; iy++) { const dy = y0 + (iy + .5) * R - L.p.y;
+      for (let iz = iz0; iz <= iz1; iz++) { const dz = z0 + (iz + .5) * R - L.p.z;
+        for (let ix = ix0; ix <= ix1; ix++) { const dx = x0 + (ix + .5) * R - L.p.x, dist = Math.sqrt(dx * dx + dy * dy + dz * dz); if (dist >= L.d) continue;
+          const at = Math.pow(1 - dist / L.d, L.e), q = ((iy * nz + iz) * nx + ix) * 3;
+          if (L.a) { const w = at * L.a; D[q] += cr * w; D[q + 1] += cg * w; D[q + 2] += cb * w; }
+          if (L.b) { const w = at * L.b; Nn[q] += cr * w; Nn[q + 1] += cg * w; Nn[q + 2] += cb * w; } } } }
+  }
+  const mk = F => { const h = new Uint16Array(N * 4); for (let i = 0; i < N; i++) { h[i * 4] = T.DataUtils.toHalfFloat(F[i * 3]); h[i * 4 + 1] = T.DataUtils.toHalfFloat(F[i * 3 + 1]); h[i * 4 + 2] = T.DataUtils.toHalfFloat(F[i * 3 + 2]); }
+    const t = new T.Data3DTexture(h, nx, nz, ny); t.type = T.HalfFloatType; t.minFilter = t.magFilter = T.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
+  FPL.d.value = mk(D); FPL.n.value = mk(Nn); FPL.o.value.set(x0, z0, y0); FPL.s.value.set(1 / (nx * R), 1 / (nz * R), 1 / (ny * R));
+  PL.forEach(P => scene.remove(P.l));
+})();
 const POOLS = []; {
   const [c, x] = cv(128, 128); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,214,150,.9)'); g.addColorStop(.5, 'rgba(255,200,130,.32)'); g.addColorStop(1, 'rgba(255,190,120,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
   const pm = new T.MeshBasicMaterial({ map: TX(c), transparent: true, blending: T.AdditiveBlending, depthWrite: false, opacity: 0, toneMapped: false });
@@ -3160,7 +3231,7 @@ function applyDN() {
   sun.color.copy(DN.sunD).lerp(DN.sunN, k); sun.intensity = lerp(2.5, .5, k); sun.position.copy(DN.pD).lerp(DN.pN, k);
   hemi.color.copy(DN.skyD).lerp(DN.skyN, k); hemi.groundColor.copy(DN.gndD).lerp(DN.gndN, k); hemi.intensity = lerp(.2, .22, k); fill.intensity = lerp(.3, .06, k);
   ENVM.forEach(([m, b]) => m.envMapIntensity = b * lerp(1, .1, k));
-  PL.forEach(P => P.l.intensity = lerp(P.day, P.night, k));
+  FPL.k.value = k;
   GLOWS.forEach(G => G.m.emissiveIntensity = G.I * lerp(1, 2.6, k));
   POOLS.forEach(m => m.opacity = k * .55);
   if (POST) { const u = POST.comp.uniforms; u.exposure.value = lerp(.68, .95, k); u.bloomAmt.value = lerp(.16, .7, k); u.night.value = k; POST.bright.uniforms.thr.value = lerp(2.3, .9, k); } else renderer.toneMappingExposure = lerp(.7, .95, k);
@@ -3438,7 +3509,7 @@ const setBarH = () => document.documentElement.style.setProperty('--barh', BAR_H
 function updateClockUI() { if (!$('ckT')) return; const h = Math.floor(CLOCK.h), m = Math.floor((CLOCK.h - h) * 60), tx = (h < 12 ? '오전 ' : '오후 ') + ((h + 11) % 12 + 1) + ':' + String(m).padStart(2, '0'); if (tx === _ckTxt) return; _ckTxt = tx; $('ckT').textContent = tx; $('ckP').textContent = PHASE_KO[CLOCK.phase]; }
 /* =================== 애니메이션 루프 =================== */
 const clock = new T.Clock(); let simT = 0;
-function tick(dt) {
+function tick(dt, adt = dt) {   // adt: 사람 동작(자세) 계산용 시간. 빠른 속도에서는 마지막 단계에서 한 번만 계산 (v13)
   simT += dt; const t = simT;
   ROBOTS.forEach(R => animRobot(R, t));
   BELTS.forEach(tx => tx.offset.x = -(t * .55) / .5 % 1);
@@ -3449,19 +3520,33 @@ function tick(dt) {
   BLINK.forEach(B => B.m.emissiveIntensity = Math.sin(t * B.f * TAU + (B.ph || 0)) > 0 ? B.b : B.a);
   stepClock(dt);
   STAFF.forEach(C => { stepAgent(C, dt); C.root.visible = !C.agent.out && !(hide2 && C.root.position.y > FH * .55); });
-  CHARS.forEach(C => { animChar(C, dt); if (C.rig) syncRig(C); });
+  if (adt > 0) CHARS.forEach(C => { if (!C.agent || C.root.visible) { animChar(C, adt); if (C.rig) syncRig(C); } });
   FORKS.forEach(F => driveVehicle(F, dt)); TRUCKS.forEach(V => driveTruck(V, dt)); stepCars(dt);
   DOORS.forEach(D => { const o = clamp(Math.sin(t * .5 + D.ph) * 2.2 + .9, 0, 1); D.leaves.forEach(l => l.position.x = l.userData.s * l.userData.q * (.5 + o)); });
   GATES.forEach(G => { const o = clamp(Math.sin(t * .9 + G.ph) * 3 - 1.6, 0, 1); G.w.rotation.y = G.s * o * 1.35; });
   if (FOUNTAIN.geo) { const P = FOUNTAIN.geo.attributes.position.array, S = FOUNTAIN.seed; for (let i = 0; i < FOUNTAIN.N; i++) { const ph = (S[i * 2] + t * .55) % 1, a = S[i * 2 + 1], top = i % 3 === 0; const v = top ? 1.0 : 1.7, r = (top ? .5 : 1.25) * ph + (top ? .05 : .7), h = (top ? 2.75 : 1.5) + v * ph * 1.2 - 4.9 * (ph * .55) ** 2 * (top ? 1 : 1.4); P[i * 3] = Math.cos(a) * r; P[i * 3 + 1] = Math.max(top ? 1.45 : .5, h); P[i * 3 + 2] = Math.sin(a) * r; } FOUNTAIN.geo.attributes.position.needsUpdate = true; }
 }
-const QA = { slow: 0 };
+const QA = { n: 0, sum: 0, lv: 0, shadowNow: true };
+renderer.shadowMap.autoUpdate = false;
+// v13: 느린 PC 자동 화질 조절 — 1.5초마다 평균 프레임 시간을 보고 40fps가 안 나오면 한 단계씩 낮춘다 (다시 올리지는 않음)
+function qaStep(raw) {
+  if (raw > 2) return;                     // 탭 전환·모델 읽기 같은 긴 멈춤은 빼고 잼
+  QA.sum += raw; if (++QA.n < 10 || QA.sum < 1.5) return; const avg = QA.sum / QA.n; QA.n = 0; QA.sum = 0;
+  if (avg < 1 / 40) return;
+  const pr = renderer.getPixelRatio();
+  if (pr > 1) { renderer.setPixelRatio(Math.max(1, pr - .25)); if (POST) POST.size(); }
+  else if (POST && !POST.noMS) { POST.noMS = true; POST.size(); }
+  else if (sun.shadow.mapSize.x > 2048) { sun.shadow.mapSize.set(2048, 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } QA.shadowNow = true; }
+  else return;
+  QA.lv++; console.log('[화질 자동 조절] 단계', QA.lv, '평균', (avg * 1000).toFixed(1) + 'ms');
+}
 function loop() {
   requestAnimationFrame(loop); window.__f = (window.__f || 0) + 1;
   const raw = clock.getDelta(), dt = Math.min(raw, .05);
   // 느린 기기에서는 화면 배율을 자동으로 낮춰 끊김을 줄인다 (그림자·질감은 그대로)
-  if (__f > 30 && !document.hidden && !window.__rsHidden) { QA.slow = raw > .05 ? QA.slow + Math.min(raw, .3) : Math.max(0, QA.slow - raw * .5); if (QA.slow > 3 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); if (POST) POST.size(); QA.slow = 0; } }
-  if (!paused) { for (let i = 0; i < SPEED; i++) tick(dt); }
+  if (__f > 10 && !document.hidden && !window.__rsHidden) qaStep(raw);
+  if (!paused) { for (let i = 0; i < SPEED; i++) tick(dt, i === SPEED - 1 ? dt * SPEED : 0); }
+  if (__f % 2 === 0 || QA.shadowNow) { renderer.shadowMap.needsUpdate = true; QA.shadowNow = false; }   // v13: 그림자는 두 프레임에 한 번
   updateClockUI();
   if (DN.k !== DN.to) { DN.k = DN.to > DN.k ? Math.min(DN.to, DN.k + dt * .6) : Math.max(DN.to, DN.k - dt * .6); applyDN(); }
   updateFollow(dt); controls.update();
