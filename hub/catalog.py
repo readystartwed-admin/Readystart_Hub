@@ -154,7 +154,6 @@ def desc_of(p) -> str:
 
 
 # 가로 배너 그림 (사용자 작품 W_Design_02/04/05/06, 1200 x 350). 넓은 영역에는 세로 그림 대신 이것을 쓴다.
-HOME_BANNER = "banner_01.jpg"                       # 홈 '추천 항목' 맨 위 (W_Design_01, 홈 배너는 이것 하나)
 DETAIL_BANNER = {"nexus": "banner_05.jpg", "vectorflow": "banner_06.jpg"}   # 제품 세부 정보 큰 그림
 BANNERS = ["banner_01.jpg", "banner_04.jpg", "banner_05.jpg", "banner_06.jpg"]
 

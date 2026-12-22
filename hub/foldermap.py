@@ -538,6 +538,7 @@ class MapCanvas(Canvas):
     ZOOM_MAX = 40.0                     # 마우스 휠 최대 확대 (예전 12배, 사용자 2026-12-18 더 크게)
     SPIN_ZOOM = 12.0                    # 예전 최대 확대(12배)까지 확대하면 자동 회전을 잠시 멈춤 (사용자 2026-12-18)
     REST_MS = 250                       # 쉬는 동안 다시 돌아도 되는지 보는 간격
+    LABELS = True                       # 분류 이름표 (홈 배너의 지구본은 끈다)
     BEAT_MIN, BEAT_MAX, BEAT_SEC = 0.2, 2.0, 2.0   # 박동 속도 범위, 1.0 배일 때 한 번 뛰는 데 걸리는 초
 
     def __init__(self, parent=None):
@@ -662,8 +663,22 @@ class MapCanvas(Canvas):
         self._full_proj = self._gl is None
         self._centers = None
         self._cache = None
+        d.proj_for = id(self)
         self._ver += 1                     # 화면만 바뀜 (점 · 선 모양은 그대로)
         self.update()
+
+    def _own(self):
+        """같은 자료를 다른 지도(홈 배너 · 새 창)도 돌리므로, 그쪽이 바꾼 화면 위치를 그리기 직전에 내 회전으로 되돌린다."""
+        d = self.data
+        if d.proj_for == id(self):
+            return
+        d.proj_for = id(self)
+        self._full_proj = False
+        self._cache = None
+        if self._gl is None:
+            self._ensure_proj()
+        else:
+            self._proj_nodes([d.root] + [d.nodes[c.node] for c in d.cats])
 
     def _proj_nodes(self, nodes):
         """이 노드들만 n.x, n.y 를 지금 회전에 맞춘다 (고른 것 · 마우스 밑 표시용, 전체 계산을 피함)."""
@@ -1411,6 +1426,7 @@ class MapCanvas(Canvas):
             p.end()
             view.draw_image("over", img)
             return
+        self._own()
         if self._gbuf_ver != self._data_ver or self._groups_for != (id(d), frozenset(self.matches)):
             self._split()
             vis = [self.visible_cat(ci) for ci in range(len(d.cats))]
@@ -1475,6 +1491,7 @@ class MapCanvas(Canvas):
             p = QPainter(self)
             self.paint_bg(p)
             return
+        self._own()
         dpr = self.devicePixelRatioF()
         key = (self._ver, self.cx, self.cy, self.scale, self.width(), self.height(), self.inset, self.sel, dpr)
         if self._layer is None or self._layer_key != key:
@@ -1545,6 +1562,8 @@ class MapCanvas(Canvas):
             back = n.depth <= 0.12 * R
             if not back or whole or c.node == self.sel:
                 front.append((c.node != self.sel, back, -n.depth, ci, q))
+        if not self.LABELS:
+            return
         # 6) 이름표: 표시한 분류는 모두. 겹치면 옆 · 위아래 빈자리로 옮긴다 (고른 것 · 앞면이 먼저 자리를 잡음)
         used = []
         sel_ci = d.nodes[self.sel].cat if self.sel is not None else -1
