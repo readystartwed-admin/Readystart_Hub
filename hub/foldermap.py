@@ -463,10 +463,11 @@ def _eye_off(p, c):              # 숨김: 눈 + 빗금 (공용 icons.py 는 건
 icons._ICONS.setdefault("eye_off", _eye_off)
 
 
-def hand_cursor(closed: bool, dpr: float) -> QCursor:
-    """지구본을 잡는 손 (펼친 손 / 쥔 손). 별 위에서도 잘 보이게 강조색으로 채운다."""
-    from . import dashboard
-    key = (closed, round(dpr, 2), dashboard.ACCENT)
+def hand_cursor(kind: str, dpr: float) -> QCursor:
+    """지구본 위의 손: "open" 펼친 손 · "closed" 쥔 손 · "pick" 검지로 가리키는 손.
+    다크 모드는 흰색, 라이트 모드는 옅은 검정 (반대색 테두리로 별 위에서도 보이게)."""
+    dark = C["bg1"] == DARK_C["bg1"]
+    key = (kind, round(dpr, 2), dark)
     if key in _HANDS:
         return _HANDS[key]
     pm = QPixmap(round(32 * dpr), round(32 * dpr))
@@ -476,23 +477,26 @@ def hand_cursor(closed: bool, dpr: float) -> QCursor:
     # 손가락 4개: (왼쪽, 위, 기울기). 쥔 손은 짧게
     for x, top, a in ((8.6, 7.2, -10), (12.6, 4.6, -3), (16.7, 4.9, 4), (20.6, 7.6, 11)):
         f = QPainterPath()
-        top = 11.5 + (top - 4.6) * 0.35 if closed else top
+        if kind == "closed" or (kind == "pick" and x > 9):
+            top = 11.5 + (top - 4.6) * 0.35
+        elif kind == "pick":
+            top, a = 3.0, -4
         f.addRoundedRect(QRectF(x, top, 4.0, 21 - top), 2.0, 2.0)
         hand = hand.united(QTransform().translate(16, 22).rotate(a).translate(-16, -22).map(f))
     palm = QPainterPath()
     palm.addRoundedRect(QRectF(8.4, 14.5, 15.6, 13), 6, 6)
     thumb = QPainterPath()
-    thumb.addRoundedRect(QRectF(-2.1, -5.0 if closed else -8.5, 4.2, 10 if closed else 13.5), 2.1, 2.1)
+    thumb.addRoundedRect(QRectF(-2.1, *((-8.5, 4.2, 13.5) if kind == "open" else (-5.0, 4.2, 10))), 2.1, 2.1)
     hand = hand.united(palm).united(QTransform().translate(10.2, 22.5).rotate(-52).map(thumb))
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QPen(QColor(0, 0, 0, 150), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setPen(QPen(QColor(0, 0, 0, 170) if dark else QColor(255, 255, 255, 230), 2.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     p.drawPath(hand)
-    p.setPen(QPen(QColor("#ffffff"), 1.1))
-    p.setBrush(QColor(dashboard.ACCENT))
+    p.setPen(QPen(QColor("#2a2d33" if dark else "#1f2329"), 0.9))
+    p.setBrush(QColor("#ffffff" if dark else "#3b4048"))
     p.drawPath(hand)
     p.end()
-    _HANDS[key] = QCursor(pm, 16, 17)
+    _HANDS[key] = QCursor(pm, *((9, 4) if kind == "pick" else (16, 17)))      # 가리키는 손은 검지 끝이 누르는 자리
     return _HANDS[key]
 
 
@@ -872,8 +876,7 @@ class MapCanvas(Canvas):
         if key == self._cur_key:
             return
         self._cur_key = key
-        self.setCursor(hand_cursor(kind == "closed", key[1]) if kind in ("open", "closed") else
-                       Qt.PointingHandCursor if kind == "pick" else Qt.ArrowCursor)
+        self.setCursor(hand_cursor(kind, key[1]) if kind else Qt.ArrowCursor)
 
     # 회전 끌기: 구체 안에서 왼쪽 버튼, 어디서나 오른쪽 · 휠(가운데) 버튼. 왼쪽으로 끌지 않고 누르기만 하면 고르기
     def mousePressEvent(self, e):
@@ -2879,6 +2882,11 @@ class FolderGuide(QFrame):
         self.preview = Preview(self.opener, self)
         self.preview.picked.connect(self.pick)
         self.preview.closed.connect(self.close_preview)
+        from PySide6.QtGui import QKeySequence, QShortcut
+        self._esc = QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self._on_esc)     # Esc: 미리보기 창 닫기
+        self._esc.setContext(Qt.WidgetWithChildrenShortcut)
+        self._esc.setEnabled(False)                    # 미리보기가 떠 있을 때만 (없으면 Esc 를 가로채지 않는다)
+        self.preview.installEventFilter(self)
         self.preview.back.connect(self.go_back)
         self.preview.picked_path.connect(self.pick_path)
         self.preview.path_entered.connect(self.go_path)
@@ -3226,6 +3234,7 @@ class FolderGuide(QFrame):
         self.preview.show()
         self.preview.raise_()
         self.place_overlays()
+        self._grab_focus()
 
     def pick_path(self, path, record=True):
         """지도에 없는 항목(깊은 폴더 · 생략된 파일)을 미리보기로 연다."""
@@ -3241,6 +3250,7 @@ class FolderGuide(QFrame):
         self.preview.show()
         self.preview.raise_()
         self.place_overlays()
+        self._grab_focus()
 
     def go_path(self, path: str):
         """경로 칸에 적은 곳으로 간다 (지도에 있으면 그 점, 없으면 디스크에서 바로 읽어서)."""
@@ -3320,6 +3330,23 @@ class FolderGuide(QFrame):
         n = self.data.nodes[nid]
         if n.kind != "root":
             self.opener(n.path)
+
+    def _on_esc(self):
+        """Esc 를 한 번 누를 때마다 맨 위의 것부터: 고치던 경로 되돌리기 → 검색 결과 → 미리보기 창."""
+        path = self.preview.path
+        if path.hasFocus() and path.toPlainText() != path.orig:
+            path.set_path(path.orig, not path.isReadOnly())
+        elif self.results.isVisible():
+            self.results.hide()
+        else:
+            self.close_preview()
+            self.stack.currentWidget().setFocus()
+
+    def _grab_focus(self):
+        """미리보기를 띄운 뒤 키보드(Esc · Backspace)가 바로 듣게 한다."""
+        w = QApplication.focusWidget()
+        if w is None or not self.isAncestorOf(w):
+            self.stack.currentWidget().setFocus()
 
     def close_preview(self):
         self.preview.hide()
@@ -3414,6 +3441,8 @@ class FolderGuide(QFrame):
     def eventFilter(self, obj, ev):
         if self._mouse_nav(ev):
             return True
+        if ev.type() in (QEvent.ShowToParent, QEvent.HideToParent) and obj is getattr(self, "preview", None):
+            self._esc.setEnabled(ev.type() == QEvent.ShowToParent)
         if obj is self.search and ev.type() == QEvent.KeyPress:
             if ev.key() == Qt.Key_Escape:
                 self.results.hide()
