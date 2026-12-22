@@ -288,7 +288,7 @@ class WeekBars(QWidget):
     def __init__(self, weeks):
         super().__init__()
         self.weeks = weeks
-        self.setMinimumSize(150, 58)
+        self.setMinimumSize(100, 58)
         self.setToolTip("\n".join(T("{n}주 전: {c}건", n=11 - i, c=c) if i < 11 else T("이번 주: {c}건", c=c)
                                   for i, c in enumerate(weeks)))
 
