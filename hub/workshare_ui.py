@@ -1,6 +1,6 @@
 """회원 관리 + Nexus 최종본 공유 안내 (Hub 전용, 공용 app/ui/members.py 는 고치지 않고 하위 클래스로 더한다).
 
-2.9.24 (Nexus 0.29.6, 사용자 결정 12-19): Nexus 최종본은 Nexus 를 쓰는 모든 회원과 내 다른 PC 에 자동으로 보인다
+2.9.26 (Nexus 0.29.6, 사용자 결정 12-19): Nexus 최종본은 Nexus 를 쓰는 모든 회원과 내 다른 PC 에 자동으로 보인다
 (supabase/final_shares.sql). 그래서 회원마다 체크하던 'Nexus 최종본 공유' 칸은 숨기고, 안내 · 저장 공간 사용량만 보인다.
 아래는 예전(2.9.22 까지) 설명.
 
@@ -150,7 +150,7 @@ class ShareMembersTab(MembersTab):
         note = ""
         self._targets = set()
         t = self._targets
-        self.table.setColumnHidden(self.share_col, True)   # 2.9.24: 모든 Nexus 회원에게 자동 공유라 고를 칸이 필요 없음
+        self.table.setColumnHidden(self.share_col, True)   # 2.9.26: 모든 Nexus 회원에게 자동 공유라 고를 칸이 필요 없음
         self._filling = True
         for r in range(self.table.rowCount()):
             first = self.table.item(r, 0)
