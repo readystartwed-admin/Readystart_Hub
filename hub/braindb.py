@@ -3,7 +3,7 @@
 대시보드의 세컨드 브레인 '열기' 단추 → DashboardPage.open_db() 가 이 화면을 대시보드 자리에 띄운다.
 - 왼쪽: 전체보기 · 정리할 것 · 저장한 뷰 · 프로젝트(= 세컨드 브레인 분류)
 - 가운데: 출처 칩 · 필터 · 표. 저장한 뷰와 프로젝트는 위에 '진행 요약' 이 붙는다
-- 오른쪽: 고른 항목의 속성, 또는 '보기 편집' (데이터 · 레이아웃 · 속성 표시 · 필터 · 정렬 · 묶기 · 새 뷰로 저장)
+- 오른쪽: 고른 항목의 속성, 또는 '보기 편집' (데이터 · 레이아웃(표 · 목록 · 갤러리 · 보드 · 구체, hub/braincards.py) · 속성 표시 · 필터 · 정렬 · 묶기 · 새 뷰로 저장)
 
 진행 요약은 표에 있는 날짜 · 개수로 계산한 글이다 (AI 를 부르지 않고, 자료가 PC 밖으로 나가지 않는다).
 저장 위치 (QSettings): braindb/views 뷰, braindb/tags 태그, braindb/projects 일정 · 메일 · 할 일의 프로젝트.
@@ -16,12 +16,12 @@ import json
 import time
 from collections import Counter
 
-from PySide6.QtCore import QAbstractTableModel, QDate, QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QAbstractTableModel, QDate, QEvent, QItemSelectionModel, QModelIndex, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
-                               QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QTableView, QVBoxLayout,
-                               QWidget)
+                               QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QTableView, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from app import theme
 from app.ui import icons
@@ -40,6 +40,8 @@ FIELDS = {"src": ("출처", "values"), "title": ("제목", "text"), "date": ("�
           "ext": ("확장자", "values"), "folder": ("폴더", "text"), "any": ("모든 글", "text")}
 COLS = [("title", "제목"), ("src", "출처"), ("date", "날짜"), ("proj", "프로젝트"), ("summary", "요약"), ("tag", "태그"),
         ("ftype", "파일 종류")]
+LAYOUTS = [("table", "표", "table"), ("list", "목록", "list"), ("gallery", "갤러리", "image"), ("board", "보드", "columns"),
+           ("globe", "구체", "globe")]
 GROUPS = [("", "묶지 않음"), ("proj", "프로젝트"), ("src", "출처"), ("month", "달"), ("ftype", "파일 종류"), ("tag", "태그")]
 PERIODS = [("all", "전체"), ("today", "오늘"), ("7", "최근 7일"), ("30", "최근 30일"), ("year", "올해"),
            ("next", "앞으로"), ("range", "직접 고르기")]
@@ -390,8 +392,9 @@ def edit(ph="", txt="") -> QLineEdit:
 class RowBtn(QPushButton):
     """왼쪽 목록 한 줄: (아이콘 · 색 점) 이름 ……… 개수."""
 
-    def __init__(self, name, count, on=False, icon="", dot=""):
+    def __init__(self, name, count, on=False, icon="", dot="", bold=False):
         super().__init__()
+        self.bold = on or bold
         self.name, self.count, self.on, self.icon_name, self.dot = name, count, on, icon, dot
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(name)
@@ -418,7 +421,7 @@ class RowBtn(QPushButton):
             x += 14
         f = QFont(self.font())
         f.setPointSizeF(8.8)
-        f.setBold(self.on)
+        f.setBold(self.bold)
         p.setFont(f)
         fm = QFontMetricsF(f)
         c = f"{self.count:,}" if self.count is not None else ""
@@ -480,6 +483,26 @@ class Model(QAbstractTableModel):
         return Qt.ItemIsEnabled | Qt.ItemIsSelectable if isinstance(self.rows[ix.row()], Rec) else Qt.ItemIsEnabled
 
 
+def chip(p, rc: QRectF, t: str, col: str, font: QFont) -> float:
+    """색 이름표 하나 (출처 · 태그). 쓴 너비를 돌려준다."""
+    f = QFont(font)
+    f.setPointSizeF(8)
+    f.setBold(False)
+    p.setFont(f)
+    fm = QFontMetricsF(f)
+    w = min(fm.horizontalAdvance(t) + 14, rc.width())
+    b = QRectF(rc.left(), rc.top(), w, rc.height())
+    q = QColor(col)
+    q.setAlpha(60 if theme.dark_mode else 34)
+    p.setPen(Qt.NoPen)
+    p.setBrush(q)
+    p.drawRoundedRect(b, 5, 5)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QColor(col).lighter(150) if theme.dark_mode else QColor(col).darker(150))
+    p.drawText(b, Qt.AlignCenter, fm.elidedText(t, Qt.ElideRight, w - 10))
+    return w
+
+
 class CellPainter(QStyledItemDelegate):
     def paint(self, p, opt, ix):
         k = pal()
@@ -515,22 +538,10 @@ class CellPainter(QStyledItemDelegate):
         elif c == "date":
             txt, ink = r.day(), k["mut"]
         elif c in ("src", "tag"):
-            f.setPointSizeF(8)
-            p.setFont(f)
-            fm = QFontMetricsF(f)
             for t, col in ([(T(SRC[r.src][0]), SRC[r.src][2])] if c == "src" else [(t, tag_col(t)) for t in r.tags]):
-                w = min(fm.horizontalAdvance(t) + 14, x.width())
-                if w < 26:
+                if x.width() < 26:
                     break
-                b = QRectF(x.left(), x.center().y() - 9, w, 18)
-                q = QColor(col)
-                q.setAlpha(60 if theme.dark_mode else 34)
-                p.setPen(Qt.NoPen)
-                p.setBrush(q)
-                p.drawRoundedRect(b, 5, 5)
-                p.setPen(QColor(col).lighter(150) if theme.dark_mode else QColor(col).darker(150))
-                p.drawText(b, Qt.AlignCenter, fm.elidedText(t, Qt.ElideRight, w - 10))
-                x.setLeft(x.left() + w + 5)
+                x.setLeft(x.left() + chip(p, QRectF(x.left(), x.center().y() - 9, x.width(), 18), t, col, f) + 5)
             p.restore()
             return
         else:
@@ -564,7 +575,7 @@ class BrainDB(QWidget):
         self.view = new_view()
         self.query, self.only = "", ""      # 여기서 찾기 · 출처 칩
         self.panel = ""                     # 오른쪽: "" 속성 / "edit" 보기 편집
-        self.open_sec = "filter"
+        self.open_sec = "layout"
         self.saving = False
         self.cur: Rec | None = None
         self.summed = 0.0
@@ -646,6 +657,11 @@ class BrainDB(QWidget):
         self.pills = QHBoxLayout()
         self.pills.setSpacing(6)
         mid.addLayout(self.pills)
+        self.gbar = QWidget()                              # 보드 · 구체 위: 묶음 고르기 줄
+        self.gbar_l = QHBoxLayout(self.gbar)
+        self.gbar_l.setContentsMargins(0, 0, 0, 0)
+        self.gbar_l.setSpacing(8)
+        mid.addWidget(self.gbar)
         self.model = Model()
         t = self.table = QTableView()
         t.setModel(self.model)
@@ -675,6 +691,8 @@ class BrainDB(QWidget):
         t.selectionModel().selectionChanged.connect(lambda *_: self._picked())
         t.doubleClicked.connect(lambda ix: self._open(self.model.rows[ix.row()]))
         mid.addWidget(t, 1)
+        self.mid = mid
+        self.gallery = self.board = self.globe = None      # 처음 고를 때 만든다
         self.empty = lab("", 9.5, "mut")
         self.empty.setAlignment(Qt.AlignCenter)
         mid.addWidget(self.empty, 1)
@@ -784,31 +802,87 @@ class BrainDB(QWidget):
         if self.only and not by[self.only]:
             self.only = ""
         self.rows = [r for r in found if r.src == self.only] if self.only else found
+        globe = v["layout"] == "globe" and not self.only      # 구체에는 분류 칩이 따로 있어 출처 칩을 감춘다
         self._head(len(found))
         self._summary(found)
         clear(self.chips)
-        for s, n in [("", len(found))] + [(s, by[s]) for s in SRC if by[s]]:
+        for s, n in [] if globe else [("", len(found))] + [(s, by[s]) for s in SRC if by[s]]:
             b = btn(f"{T(SRC[s][0]) if s else T('모두')}  {n:,}", on=self.only == s)
             b.clicked.connect(lambda _=False, s=s: self._only(s))
             self.chips.addWidget(b)
         self._pills()
+        lay = v["layout"] if self.rows else ""
+        for name, w in (("gallery", self.gallery), ("board", self.board), ("globe", self.globe)):
+            if w is not None and name != lay:
+                w.hide()
+        self.table.setVisible(lay in ("table", "list"))
+        self.gbar.setVisible(lay in ("board", "globe"))
+        if lay in ("board", "globe"):
+            self._group_bar()
+        if lay:
+            keep = self.cur.key if self.cur else None
+            self.cur = next((r for r in self.rows if r.key == keep), None) if keep else None
+            getattr(self, "_show_" + ("table" if lay == "list" else lay))(keep if self.cur else None)
+        self.empty.setVisible(not lay)
+        busy = store().data is None
+        self.empty.setText(T("업무 폴더를 살펴보는 중…") if busy else T("조건에 맞는 항목이 없습니다."))
+
+    def _grouped(self, field) -> list[tuple[str, list]]:
+        """지금 항목을 field 값으로 묶는다: [(보이는 이름, 항목들)]"""
+        g: dict[str, list] = {}
+        for r in self.rows:
+            for x in r.values(field):
+                g.setdefault(x, []).append(r)
+        keys = sorted(g, key=lambda x: (x == NONE, x), reverse=field == "month")
+        if field == "src":
+            keys = [x for x in SRC if x in g]
+        return [(label_of(field, x), g[x]) for x in keys]
+
+    def _by(self) -> str:
+        """보드 · 구체가 나누는 기준: 묶기에서 고른 것, 없으면 보드는 출처 · 구체는 프로젝트."""
+        return self.view["group"] or ("src" if self.view["layout"] == "board" else "proj")
+
+    def _color_of(self):
+        """묶음 이름 → 색."""
+        by, d = self._by(), store().data
+        m = {c.name: c.color for c in d.cats} if by == "proj" and d is not None else \
+            {T(n): c for n, _i, c in SRC.values()} if by == "src" else {}
+        return lambda name: m.get(name) or tag_col(name)
+
+    def _group_bar(self):
+        """묶음 [프로젝트 | 출처 | …]  ……  n개 · 끌어서 돌리기 · 휠로 확대  처음 모습"""
+        h, k, by = self.gbar_l, pal(), self._by()
+        clear(h)
+        h.addWidget(lab(T("묶음"), 8.3, "sub"))
+        seg = QFrame(objectName="dbseg")
+        seg.setStyleSheet(f"QFrame#dbseg {{ background:{k['chip']}; border:none; border-radius:14px; }}")
+        l = QHBoxLayout(seg)
+        l.setContentsMargins(2, 2, 2, 2)
+        l.setSpacing(0)
+        for key, name in GROUPS[1:]:
+            b = btn(T(name), on=key == by, flat=True, h=24)
+            b.clicked.connect(lambda _=False, key=key: QTimer.singleShot(0, self, lambda: self._set(group=key)))
+            l.addWidget(b)
+        h.addWidget(seg)
+        h.addStretch(1)
+        if self.view["layout"] == "globe":
+            h.addWidget(lab(T("{n}개 · 끌어서 돌리기 · 휠로 확대", n=f"{len(self.rows):,}"), 8.3, "sub"))
+            b = btn(T("처음 모습"), icon="update", flat=True)
+            b.clicked.connect(lambda: self.globe.home())
+            h.addWidget(b)
+
+    def _show_table(self, keep):
+        v = self.view
         cols = [c for c, _n in COLS if c in v["cols"] or c == "title"] if v["layout"] == "table" else ["title", "date"]
         out, spans = self.rows, []
         if v["group"]:
-            g: dict[str, list] = {}
-            for r in self.rows:
-                for x in r.values(v["group"]):
-                    g.setdefault(x, []).append(r)
-            keys = sorted(g, key=lambda x: (x == NONE, x), reverse=v["group"] == "month")
-            if v["group"] == "src":
-                keys = [s for s in SRC if s in g]
             out = []
-            for x in keys:
+            for name, recs in self._grouped(v["group"]):
                 spans.append(len(out))
-                out.append((label_of(v["group"], x), len(g[x])))
-                out += g[x]
-        keep = self.cur.key if self.cur else None
+                out.append((name, len(recs)))
+                out += recs
         sm = self.table.selectionModel()
+        keys = ({r.key for r in self._selected(self.table)} if self.table.isVisible() else set()) | {keep}
         sm.blockSignals(True)
         self.table.clearSpans()
         self.model.fill(out, cols)
@@ -817,17 +891,59 @@ class BrainDB(QWidget):
                 self.table.setSpan(i, 0, 1, len(cols))
         self._fit_cols()
         if keep:
-            i = next((i for i, r in enumerate(out) if isinstance(r, Rec) and r.key == keep), None)
-            if i is None:
-                self.cur = None
-            else:
-                self.cur = out[i]
-                self.table.selectRow(i)
+            for i, r in enumerate(out):
+                if isinstance(r, Rec) and r.key in keys:
+                    sm.select(self.model.index(i, 0), QItemSelectionModel.Select | QItemSelectionModel.Rows)
         sm.blockSignals(False)
-        self.table.setVisible(bool(out))
-        self.empty.setVisible(not out)
-        busy = store().data is None
-        self.empty.setText(T("업무 폴더를 살펴보는 중…") if busy else T("조건에 맞는 항목이 없습니다."))
+
+    def _show_gallery(self, keep):
+        from .braincards import CardView, Thumbs
+        g = self.gallery
+        if g is None:
+            g = self.gallery = CardView([], Thumbs(self.st, self))
+            g.selectionModel().selectionChanged.connect(lambda *_: self._picked())
+            g.doubleClicked.connect(lambda ix: self._open(ix.data(Qt.UserRole)))
+            g.customContextMenuRequested.connect(lambda pos: self._menu(pos, g))
+            self.mid.insertWidget(self.mid.indexOf(self.table), g, 1)
+        rows = [r for _n, recs in self._grouped(self.view["group"]) for r in recs] if self.view["group"] else self.rows
+        g.cols = self.view["cols"]
+        at = g.verticalScrollBar().value() if [r.key for r in rows[:50]] == [r.key for r in g.model().recs[:50]] else 0
+        sm = g.selectionModel()
+        keys = {r.key for r in self._selected(g)} if g.isVisible() else set()
+        sm.blockSignals(True)
+        g.model().fill(rows)
+        if keep:
+            g.keep(keys | {keep}, keep)
+        sm.blockSignals(False)
+        g.show()
+        g.doItemsLayout()
+        g.verticalScrollBar().setValue(at)
+
+    def _show_board(self, keep):
+        from .braincards import Board
+        b = self.board
+        if b is None:
+            b = self.board = Board()
+            b.picked.connect(lambda r, _lv: self._pick(r))
+            b.opened.connect(self._open)
+            b.menu.connect(lambda lv, pos: self._menu(pos, lv))
+            self.mid.insertWidget(self.mid.indexOf(self.table), b, 1)
+        by = self._by()
+        b.fill(self._grouped(by), [c for c in self.view["cols"] if c != by], self._color_of(), keep)
+        b.show()
+
+    def _show_globe(self, keep):
+        from .braincards import GlobeView
+        g = self.globe
+        if g is None:
+            g = self.globe = GlobeView()
+            g.picked.connect(self._pick)
+            g.opened.connect(self._open)
+            self.mid.insertWidget(self.mid.indexOf(self.table), g, 1)
+        by = self._by()
+        g.fill((by, hash(tuple((r.key, r.values(by)[0]) for r in self.rows))), lambda: self._grouped(by), self._color_of())
+        g.select(keep)
+        g.show()
 
     def _fit_cols(self):
         """칸 너비: 출처 · 날짜 … 는 정해진 너비, 남는 폭은 제목 6 : 요약 4."""
@@ -869,6 +985,10 @@ class BrainDB(QWidget):
             m.addAction(T(n), lambda f=f, d=d: self._set(sort=[f, d]))
         b.setMenu(m)
         self.pills.addWidget(b)
+        if v["group"]:
+            b = btn(T("묶기") + "  " + T(dict(GROUPS)[v["group"]]) + "   ✕")
+            b.clicked.connect(lambda: self._set(group=""))
+            self.pills.addWidget(b)
         if v["period"][0] != "all":
             b = btn(T("기간") + "  " + self._period_txt(v["period"]) + "   ✕", on=True)
             b.clicked.connect(lambda: self._set(period=["all", "", ""]))
@@ -1119,13 +1239,13 @@ class BrainDB(QWidget):
         nf = sum(1 for f in v["filters"] if matcher(f)) + (v["period"][0] != "all")
         for key, ic, name, val, fill in (
                 ("data", "brain", "데이터", T("전체") if len(v["data"]) == len(SRC) else " · ".join(T(SRC[s][0]) for s in v["data"]), self._p_data),
-                ("layout", "grid", "레이아웃", T("표") if v["layout"] == "table" else T("목록"), self._p_layout),
+                ("layout", "table", "레이아웃", T(next(n for a, n, _i in LAYOUTS if a == v["layout"])), self._p_layout),
                 ("cols", "eye", "속성 표시", T("{n}개", n=len(v["cols"])), self._p_cols),
                 ("filter", "sliders", "필터", T("{n}개", n=nf) if nf else "", self._p_filter),
                 ("sort", "down", "정렬", next((T(n) for f, d, n in SORTS if [f, d] == list(v["sort"])), T(dict(COLS)[v["sort"][0]])), self._p_sort),
                 ("group", "layers", "묶기", T(dict(GROUPS)[v["group"]]) if v["group"] else "", self._p_group)):
-            b = RowBtn(T(name), None, icon=ic)
             on = self.open_sec == key
+            b = RowBtn(T(name), None, icon=ic, bold=on)
             h = QHBoxLayout(b)
             h.setContentsMargins(0, 0, 8, 0)
             h.addStretch(1)
@@ -1138,12 +1258,18 @@ class BrainDB(QWidget):
             if on:
                 w = QWidget()
                 l = QVBoxLayout(w)
-                l.setContentsMargins(6, 4, 0, 10)
+                l.setContentsMargins(0 if key == "layout" else 6, 4, 0, 10)
                 l.setSpacing(6)
                 fill(l)
                 body.addWidget(w)
         body.addStretch(1)
-        self.right_l.addWidget(sc, 1)
+        self.right_l.addWidget(sc, 1000)                 # 펼친 만큼만 차지하고, 넘치면 안에서 스크롤
+        sc.widget().layout().activate()
+        sc.setMaximumHeight(sc.widget().sizeHint().height() + 2)
+        ln = QFrame()
+        ln.setFixedHeight(1)
+        ln.setStyleSheet(f"background:{pal()['line']}; border:none;")
+        self.right_l.addWidget(ln)
         foot = QHBoxLayout()
         foot.setSpacing(6)
         if self.saving:
@@ -1170,6 +1296,7 @@ class BrainDB(QWidget):
             s.clicked.connect(self._ask_save)
             foot.addWidget(s)
         self.right_l.addLayout(foot)
+        self.right_l.addStretch(1)
 
     def _ask_save(self):
         self.saving = True
@@ -1223,7 +1350,28 @@ class BrainDB(QWidget):
         self._checks(l, [(s, T(SRC[s][0]), c[s]) for s in SRC], self.view["data"], ch)
 
     def _p_layout(self, l):
-        self._choices(l, [("table", T("표")), ("list", T("목록 (제목 · 날짜만)"))], self.view["layout"], lambda x: self._set(layout=x))
+        """그림 단추 한 줄: 표 · 목록 · 갤러리 · 보드 · 구체."""
+        k = pal()
+        h = QHBoxLayout()
+        h.setSpacing(5)
+        for key, name, ic in LAYOUTS:
+            on = self.view["layout"] == key
+            b = QToolButton()
+            b.setObjectName("dbl")
+            b.setText(T(name))
+            b.setIcon(icons.icon(ic, k["ink"] if on else k["mut"], 16))
+            b.setIconSize(QSize(16, 16))
+            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            b.setFixedHeight(50)
+            b.setStyleSheet(f"QToolButton#dbl {{ background:{field()}; color:{k['ink'] if on else k['mut']}; border-radius:8px;"
+                            f" border:{2 if on else 1}px solid {k['ink'] if on else k['line']}; padding:5px 0 3px 0;"
+                            f" min-width:0; font-size:8pt; font-weight:{'bold' if on else 'normal'}; }}"
+                            f"QToolButton#dbl:hover {{ border-color:{k['ink'] if on else k['line2']}; }}")
+            b.clicked.connect(lambda _=False, key=key: QTimer.singleShot(0, self, lambda: self._set(layout=key)))
+            h.addWidget(b, 1)
+        l.addLayout(h)
 
     def _p_cols(self, l):
         def ch(vals):
@@ -1341,14 +1489,27 @@ class BrainDB(QWidget):
 
     # 고른 항목 ---------------------------------------------------------------
     def _picked(self):
-        ix = self.table.selectionModel().selectedRows()
-        r = self.model.rows[ix[-1].row()] if ix else None
+        rs = self._selected()
+        self._pick(rs[-1] if rs else None)
+
+    def _pick(self, r):
         self.cur = r if isinstance(r, Rec) else None
+        if self.globe is not None and self.globe.isVisible():
+            self.globe.select(self.cur.key if self.cur else None)
         if self.cur is not None:
             self.panel = ""
         self._panel()
 
-    def _selected(self) -> list[Rec]:
+    def _unpick(self):
+        for w in [self.table, self.gallery] + (self.board.lists if self.board is not None else []):
+            if w is not None:
+                w.clearSelection()
+        self._pick(None)
+
+    def _selected(self, view=None) -> list[Rec]:
+        view = view or (self.gallery if self.view["layout"] == "gallery" else self.table)
+        if view is not self.table:
+            return [i.data(Qt.UserRole) for i in view.selectionModel().selectedIndexes()]
         return [r for r in (self.model.rows[i.row()] for i in self.table.selectionModel().selectedRows()) if isinstance(r, Rec)]
 
     def _props(self, r: Rec):
@@ -1356,7 +1517,7 @@ class BrainDB(QWidget):
         top.addWidget(lab(T(SRC[r.src][0]), 8.3, "mut", True))
         top.addStretch(1)
         x = btn("✕", flat=True, tip=T("닫기"))
-        x.clicked.connect(self.table.clearSelection)
+        x.clicked.connect(self._unpick)
         top.addWidget(x)
         self.right_l.addLayout(top)
         t = lab(r.title, 12, "ink", True, True)
@@ -1448,8 +1609,9 @@ class BrainDB(QWidget):
         elif r.src == "mail":
             QDesktopServices.openUrl(QUrl(self.page.sections["mail"].box.webmail))
 
-    def _menu(self, pos):
-        rs = self._selected()
+    def _menu(self, pos, view=None):
+        view = view or self.table
+        rs = self._selected(view)
         if not rs:
             return
         m = QMenu(self)
@@ -1469,7 +1631,7 @@ class BrainDB(QWidget):
             sub = m.addMenu(T("프로젝트 정하기"))
             for p in [""] + sorted(self.projects, key=fs.nat_key):
                 sub.addAction(p or T("프로젝트 없음"), lambda p=p: self.set_project(rs, p))
-        m.exec(self.table.viewport().mapToGlobal(pos))
+        m.exec(view.viewport().mapToGlobal(pos))
 
 
 def _alive(w) -> bool:

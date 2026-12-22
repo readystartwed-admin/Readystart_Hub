@@ -1,0 +1,176 @@
+"""디자인링크: 기구설계 실사 랩(웹 앱)을 Hub 창 안에서 보여 준다.
+
+- '레디스타트' 화면(hub/office.py)과 같은 방식: Windows 의 WebView2(Edge 웹 엔진)를 Hub 화면 안에 넣는다.
+  로그인(claude.ai) 정보는 레디스타트 화면과 같은 WebView2 저장소에 남아서 한 번 로그인하면 다음부터 바로 열린다.
+- Mac, 또는 WebView2 를 쓸 수 없으면 None → 예전처럼 기본 브라우저로 연다 (open_external).
+- 처음 열 때 한 번만 불러오고, 다른 메뉴에 갔다 와도 그대로 둔다 (작업 중인 내용이 남게).
+"""
+from __future__ import annotations
+
+import webbrowser
+
+from .dashlang import T
+from .office import embed_ok, log, log_exc, log_path
+
+URL = "https://claude.ai/artifact/MBq1gASbCCZkKqtEGN8xkb"     # 기구설계 실사 랩
+
+
+def open_external(*_) -> str:
+    """기본 브라우저로 연다. 실패하면 오류 문구."""
+    log("designlink: open in browser")
+    if not webbrowser.open(URL):
+        return T("브라우저를 열 수 없습니다. 주소: ") + URL
+    return ""
+
+
+def make_page(parent=None):
+    """Hub 화면 스택에 넣을 디자인링크 화면. 넣을 수 없으면 None (그때는 open_external)."""
+    if not embed_ok():
+        return None
+    from PySide6.QtCore import Qt, QTimer, QUrl
+    from PySide6.QtWebView import QWebView, QWebViewLoadingInfo, QWebViewSettings
+    from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QStackedLayout, QVBoxLayout, QWidget
+
+    class _Holder(QWidget):
+        """웹 화면 자리 (네이티브 창). 크기가 바뀌면 웹 화면도 맞춘다 (office.py 와 같음)."""
+
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.setAttribute(Qt.WA_NativeWindow, True)
+            self.web = None
+            v = QVBoxLayout(self)
+            self.wait = QLabel(T("디자인링크를 불러오는 중…"), self)
+            self.wait.setAlignment(Qt.AlignCenter)
+            v.addWidget(self.wait)
+
+        def fit(self):
+            if self.web is not None:
+                self.web.setGeometry(0, 0, self.width(), self.height())
+
+        def resizeEvent(self, e):
+            super().resizeEvent(e)
+            self.fit()
+
+    class DesignLinkPage(QWidget):
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.setObjectName("page")
+            self.loaded = False
+            self.ready = False
+            root = QVBoxLayout(self)
+            root.setContentsMargins(0, 0, 0, 0)
+            root.setSpacing(0)
+            # 위쪽 얇은 줄: claude.ai 의 Google 로그인은 앱 안의 웹 화면을 막는 경우가 있어 늘 빠져나갈 길을 둔다
+            bar = QHBoxLayout()
+            bar.setContentsMargins(12, 4, 12, 4)
+            bar.addWidget(QLabel(T("로그인이 안 되면 브라우저로 여세요."), self))
+            bar.addStretch(1)
+            for name, slot in ((T("다시 불러오기"), self.reload), (T("브라우저로 열기"), open_external)):
+                b = QPushButton(name, self)
+                b.clicked.connect(slot)
+                bar.addWidget(b)
+            root.addLayout(bar)
+            self.lay = QStackedLayout()
+            root.addLayout(self.lay, 1)
+            self.box = _Holder(self)
+            self.lay.addWidget(self.box)
+            self.err = QWidget(self)
+            v = QVBoxLayout(self.err)
+            v.setContentsMargins(48, 24, 48, 24)
+            v.addStretch(1)
+            self.msg = QLabel("", self.err)
+            self.msg.setWordWrap(True)
+            self.msg.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            v.addWidget(self.msg)
+            again = QPushButton(T("다시 불러오기"), self.err)
+            again.clicked.connect(self.reload)
+            v.addWidget(again)
+            ext = QPushButton(T("브라우저로 열기"), self.err)
+            ext.clicked.connect(open_external)
+            v.addWidget(ext)
+            v.addStretch(2)
+            self.lay.addWidget(self.err)
+            self.lay.setCurrentWidget(self.box)
+            self.web = None
+            self._timer = QTimer(self, singleShot=True, interval=30000, timeout=self._timeout)
+
+        def _make_web(self):
+            if self.web is not None:
+                return
+            self.box.winId()
+            self.web = QWebView(self.box.windowHandle())
+            st = self.web.settings()
+            st.setAttribute(QWebViewSettings.WebAttribute.LocalStorageEnabled, True)
+            st.setAttribute(QWebViewSettings.WebAttribute.JavaScriptEnabled, True)
+            self.web.loadingChanged.connect(self._loading)
+            self.box.web = self.web
+            self.box.fit()
+            self.web.show()
+            log("designlink: web view created", self.box.size().toTuple())
+
+        def ensure_loaded(self) -> str:
+            """처음 보일 때 한 번 불러온다."""
+            if self.loaded:
+                return ""
+            self.loaded = True
+            self.ready = False
+            self.lay.setCurrentWidget(self.box)
+            try:
+                self._make_web()
+                self.web.setUrl(QUrl(URL))
+            except Exception as e:
+                log_exc("designlink: web view failed")
+                self._show_err(T("Hub 창 안에 디자인링크를 띄우지 못했습니다.") + f"\n({e})")
+                return ""
+            log("designlink: load", URL)
+            self._timer.start()
+            return ""
+
+        def reload(self):
+            self.loaded = False
+            self.ensure_loaded()
+
+        def _show_web(self):
+            if not self.ready:
+                self.ready = True
+                self._timer.stop()
+                self.lay.setCurrentWidget(self.box)
+                log("designlink: shown")
+
+        def _loading(self, info):
+            st = info.status()
+            log("designlink: loading", st, info.errorString() or "")
+            if st == QWebViewLoadingInfo.LoadStatus.Succeeded:
+                self._show_web()
+            elif st == QWebViewLoadingInfo.LoadStatus.Failed and not self.ready:
+                self._show_err(T("디자인링크를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.")
+                               + "\n\n" + (info.errorString() or ""))
+
+        def _timeout(self):
+            done = {"v": False}
+
+            def got(r):
+                done["v"] = True
+                if str(r) in ("complete", "interactive"):
+                    self._show_web()
+                else:
+                    self._no_answer()
+            try:
+                self.web.runJavaScript("document.readyState", got)
+            except Exception:
+                log_exc("designlink: runJavaScript")
+            QTimer.singleShot(4000, lambda: None if done["v"] or self.ready else self._no_answer())
+
+        def _no_answer(self):
+            if self.ready:
+                return
+            self._show_err(T("Hub 창 안의 웹 화면(Microsoft Edge WebView2)이 응답하지 않습니다.\n"
+                             "'브라우저로 열기' 를 눌러 주세요. 문제 기록: ") + log_path())
+
+        def _show_err(self, text_: str):
+            self._timer.stop()
+            log("designlink: error", text_.replace("\n", " "))
+            self.msg.setText(text_)
+            self.lay.setCurrentWidget(self.err)
+
+    return DesignLinkPage(parent)
