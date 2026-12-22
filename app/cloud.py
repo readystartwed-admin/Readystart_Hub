@@ -131,8 +131,8 @@ class Supabase:
         self.access_token = self.refresh_token = self.user_id = None
 
     # REST ------------------------------------------------------------------
-    def rpc(self, fn: str, **args):
-        return self._req("POST", f"/rest/v1/rpc/{fn}", args, auth=bool(self.access_token))
+    def rpc(self, fn: str, _timeout: float = 12, **args):
+        return self._req("POST", f"/rest/v1/rpc/{fn}", args, auth=bool(self.access_token), timeout=_timeout)
 
     def select(self, table: str, query: str):
         return self._req("GET", f"/rest/v1/{table}?{query}")

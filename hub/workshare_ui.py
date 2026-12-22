@@ -75,7 +75,7 @@ class _Snap:
 
     def __init__(self, accounts, share):
         from app.auth import AuthError
-        self.accounts = _Answers(accounts, ("list", "grants", "app_requests"), AuthError)
+        self.accounts = _Answers(accounts, ("list", "grants", "app_requests", "online_ids"), AuthError)
         self.share = _Answers(share, ("targets", "last_upload", "usage"), ShareError)
 
 
@@ -209,6 +209,11 @@ class ShareMembersTab(MembersTab):
             except RuntimeError:            # 그 사이 창이 닫힘
                 pass
         threading.Thread(target=work, daemon=True).start()
+
+    def set_online(self, online):
+        if self._snap is not None:          # 받아 둔 내용으로 다시 채울 때(테마 바꾸기)도 최신 상태로
+            self._snap.accounts.online_ids = lambda: online
+        super().set_online(online)
 
     def _on_fetched(self, snap):
         self._busy = False

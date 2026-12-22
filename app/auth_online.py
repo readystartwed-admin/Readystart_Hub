@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 import time
 
 from PySide6.QtCore import QSettings
@@ -51,6 +52,9 @@ class OnlineAccounts:
         self.apps: set[str] | None = None    # 이 계정이 쓸 수 있는 앱 (None = 모두)
         self.requested: set[str] = set()     # 관리자에게 승인 요청해 둔 앱
         self.requests_ok = True              # 서버에 승인 요청 기능(app_requests)이 있는지
+        self._device = secrets.token_hex(8)  # 이번 실행을 구분하는 값 (같은 계정을 여러 PC 에서 쓸 때)
+        self._beat_lock = threading.Lock()
+        self._beating = False
 
     def _wrap(self, fn, *a, **k):
         try:
@@ -268,6 +272,43 @@ class OnlineAccounts:
         for r in rows or []:
             r["requested_at"] = _local(r.get("requested_at")) or ""
         return rows or []
+
+    # 실행 중 표시 (회원 관리의 '사용 중 / 로그아웃') ---------------------------------------
+    def beat(self):
+        """'Hub 실행 중' 신호 (1분마다 백그라운드 스레드에서). 실패하면 다음 번에 다시."""
+        with self._beat_lock:
+            if self.sb.access_token and self._beating:
+                try:
+                    self.sb.rpc("hub_beat", p_device=self._device, p_on=True)
+                except CloudError:
+                    pass
+
+    def start_beat(self):
+        self._beating = True
+
+    def stop_beat(self):
+        """Hub 를 닫거나 로그아웃할 때: 바로 로그아웃으로 보이게. 오래 기다리지 않는다 (실패해도 서버에서 곧 만료)."""
+        if not self._beating:
+            return
+        self._beating = False
+        got = self._beat_lock.acquire(timeout=2)     # 보내는 중인 신호가 종료 신호보다 늦게 도착하지 않게
+        try:
+            if self.sb.access_token:
+                self.sb.rpc("hub_beat", _timeout=3, p_device=self._device, p_on=False)
+        except CloudError:
+            pass
+        finally:
+            if got:
+                self._beat_lock.release()
+
+    def online_ids(self) -> set | None:
+        """지금 Hub 를 실행 중인 회원 id (관리자). 서버에 기능이 없으면 None."""
+        try:
+            return set(self.sb.rpc("admin_hub_online") or [])
+        except CloudError as e:
+            if e.status == 404 or "admin_hub_online" in str(e):
+                return None
+            raise AuthError(str(e)) from None
 
     def dismiss_request(self, actor, user_id, app: str):
         self._wrap(self.sb.rpc, "admin_dismiss_app_request", p_id=user_id, p_app=app)

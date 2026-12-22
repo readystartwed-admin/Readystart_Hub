@@ -158,6 +158,7 @@ class HubWindow(QMainWindow):
     access_fetched = Signal(object)   # 백그라운드에서 읽은 앱 권한 (승인 즉시 반영)
     avatar_synced = Signal()          # 계정에서 프로필 사진을 받아 옴
 
+    BEAT_MS = 60 * 1000               # 회원 관리의 '사용 중' 표시용 실행 중 신호 (서버는 150초 동안 유효)
     ACCESS_POLL_MS = 20 * 1000        # 관리자가 승인하면 로그아웃 없이 몇십 초 안에 반영
 
     def __init__(self, user, accounts, model: Model, auto_install: str | None = None):
@@ -293,6 +294,11 @@ class HubWindow(QMainWindow):
         if hasattr(accounts, "fetch_access"):
             self._access_timer = QTimer(self, interval=self.ACCESS_POLL_MS, timeout=self.refresh_access)
             self._access_timer.start()
+        if hasattr(accounts, "beat") and not getattr(accounts, "offline_user", None):
+            accounts.start_beat()
+            self._beat_timer = QTimer(self, interval=self.BEAT_MS, timeout=self._beat)
+            self._beat_timer.start()
+            self._beat()
         # 작업 내용을 계정에 저장 (v2.6.0): 설계사무소 페이지(office/sync.js) · 프로필 사진
         from . import usersync
         usersync.set_cloud(getattr(accounts, "sb", None))
@@ -777,6 +783,9 @@ class HubWindow(QMainWindow):
         if e.type() == QEvent.ActivationChange and self.isActiveWindow() and time.time() - self._access_last > 5:
             self.refresh_access()
 
+    def _beat(self):
+        threading.Thread(target=self.accounts.beat, daemon=True).start()
+
     def refresh_access(self):
         """서버에서 앱 권한 · 승인 요청을 다시 읽는다 (화면이 멈추지 않게 백그라운드에서)."""
         a = self.accounts
@@ -785,12 +794,13 @@ class HubWindow(QMainWindow):
         self._access_busy = True
         self._access_last = time.time()
         admin = self.members is not None
+        see_online = admin and self.page == "members"
 
         def work():
             try:
                 if admin:
                     req = a.app_requests()
-                    res = ("admin", len(req or []), a.pending_count())
+                    res = ("admin", len(req or []), a.pending_count(), a.online_ids() if see_online else None)
                 else:
                     res = ("member",) + a.fetch_access()
             except Exception:              # 인터넷 끊김 등: 다음 번에 다시
@@ -803,12 +813,14 @@ class HubWindow(QMainWindow):
         if not res:
             return
         if res[0] == "admin":
-            _, n_req, n_pending = res
+            _, n_req, n_pending, online = res
             changed = (n_req, n_pending) != getattr(self, "_admin_counts", None)
             self._admin_counts = (n_req, n_pending)
             self.rail.set_badge(self.members_btn, n_req + n_pending > 0)
             if changed and self.page == "members":
                 self.members.refresh()
+            elif online is not None and self.page == "members":
+                self.members.set_online(online)
             return
         _, apps, requested = res
         before = (self.accounts.apps, set(self.accounts.requested), self.accounts.requests_ok)
@@ -993,6 +1005,9 @@ class HubWindow(QMainWindow):
             j.cancel()
         self.settings.setValue("geometry", self.saveGeometry())
         super().closeEvent(e)
+        self.hide()                            # 종료 신호를 보내는 동안 창이 남아 있지 않게
+        if hasattr(self.accounts, "stop_beat"):
+            self.accounts.stop_beat()          # 회원 관리에 바로 '로그아웃' 으로 보이게
         if self._logging_out:
             from . import usersync
             usersync.set_cloud(None)
