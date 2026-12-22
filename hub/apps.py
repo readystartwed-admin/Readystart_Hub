@@ -10,6 +10,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                                QToolButton, QVBoxLayout, QWidget)
 
+from app import theme
 from app.products import APPS, HUB
 from app.ui import icons
 from app.ui.spectrum import AppTile, ThinBar
@@ -165,7 +166,7 @@ class DetailPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 0, 12, 12)
         lay.setSpacing(0)
-        self.head = Card("card", 0, False)
+        self.head = QFrame(objectName="detailhead")
         self.head.setFixedHeight(46)
         hh = QHBoxLayout(self.head)
         hh.setContentsMargins(14, 0, 14, 0)
@@ -204,14 +205,15 @@ class DetailPage(QWidget):
             return
         info = INFO.get(p.id)
         m = self.win.model
-        self.head.update()
+        bg = k["page"] if theme.dark_mode else k["card"]       # 다크: 메뉴 · 머리글과 한 판으로 / 라이트: 흰 화면
+        self.head.setStyleSheet(f"QFrame#detailhead{{background:{bg};border:none;}}")
         self.back.setIcon(icons.icon("chevron_l", k["ink"], 20))
         self.back.setStyleSheet(f"QToolButton{{border:none;border-radius:15px;background:transparent;}}"
                                 f"QToolButton:hover{{background:{k['hover']};}}")
         self.title.setText(p.name)
         self.title.setStyleSheet(f"color:{k['ink']};font-size:11pt;")
-        self.findChild(QWidget, "detailbody").setStyleSheet(f"QWidget#detailbody{{background:{k['card']};}}"
-                                                            f"QWidget#inner{{background:{k['card']};}}")
+        self.findChild(QWidget, "detailbody").setStyleSheet(f"QWidget#detailbody{{background:{bg};}}"
+                                                            f"QWidget#inner{{background:{bg};}}")
         v = self.v
         self._busy = None
         clear(v)

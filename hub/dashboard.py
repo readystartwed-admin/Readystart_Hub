@@ -252,7 +252,7 @@ class Section(Card):
         return v
 
     def paintEvent(self, e):
-        """다크: 상자 없이 위쪽 가는 강조선만 (검은 바탕에 바로 놓임). 라이트: 흰 카드 + 테두리 + 강조선."""
+        """다크: 상자 없이 위쪽 가는 강조선만 (화면 바탕에 바로 놓임). 라이트: 흰 카드 + 테두리 + 강조선."""
         if theme.dark_mode:
             p = QPainter(self)
             p.fillRect(QRectF(0, 0, self.width(), 1.5), QColor(ACCENT))
