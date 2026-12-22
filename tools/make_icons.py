@@ -1,7 +1,10 @@
 """사용자가 준 앱 아이콘 그림으로 assets/app.png·app.ico (Nexus), hub.png·hub.ico (Readystart Hub) 를 만든다.
 
 python tools/make_icons.py <Nexus_ico.png> <ReadystartHub_ico.png>
+python tools/make_icons.py --hub <readystart_Hub_Logo.png>     (Hub 아이콘만: hub.png · hub.ico · hub.icns)
 가장자리의 흰 테두리가 비치지 않게 둥근 사각형 모양으로 살짝 안쪽을 깎는다.
+--hub 는 배경이 이미 투명한 그림용: 그림의 투명 모양을 그대로 쓰고 가장자리만 살짝 깎는다.
+Hub 아이콘을 바꾼 뒤에는 설치 화면 그림도 다시 만든다: python tools/make_setup_bg.py
 """
 import os
 import sys
@@ -29,6 +32,18 @@ def clean(path, radius):
     return sq
 
 
+def clean_alpha(path):
+    """배경이 투명한 그림: 빈 가장자리를 잘라 정사각형 가운데에 놓는다 (모양 비율은 그대로)."""
+    im = Image.open(path).convert("RGBA")
+    im.putalpha(im.getchannel("A").filter(ImageFilter.MinFilter(5)))   # 그림자 · 흰 테두리가 비치지 않게 2px 안쪽으로
+    im = im.crop(im.getchannel("A").getbbox())
+    w, h = im.size
+    s = max(w, h)
+    sq = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    sq.paste(im, ((s - w) // 2, (s - h) // 2))
+    return sq
+
+
 def save(img, name):
     big = img.resize((512, 512), Image.LANCZOS)
     big.save(os.path.join(ROOT, "assets", f"{name}.png"))
@@ -38,7 +53,13 @@ def save(img, name):
 
 
 if __name__ == "__main__":
-    nexus, hub = sys.argv[1], sys.argv[2]
-    save(clean(nexus, 0.17), "app")
-    save(clean(hub, 0.215), "hub")
+    if sys.argv[1] == "--hub":
+        save(clean_alpha(sys.argv[2]), "hub")
+        import make_icns
+        sys.argv = sys.argv[:1]
+        make_icns.main()
+    else:
+        nexus, hub = sys.argv[1], sys.argv[2]
+        save(clean(nexus, 0.17), "app")
+        save(clean(hub, 0.215), "hub")
     print("ok")
