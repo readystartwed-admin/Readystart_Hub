@@ -463,40 +463,68 @@ def _eye_off(p, c):              # 숨김: 눈 + 빗금 (공용 icons.py 는 건
 icons._ICONS.setdefault("eye_off", _eye_off)
 
 
+# 손 그림 (사용자가 준 그림을 따라 그린 것, 그림 좌표 그대로). 첫 점 뒤로 곡선 (조절점 2개 + 끝점) 이 이어진다
+_HAND = {
+    "open": ((160, 218),
+             (157, 192, 142, 184, 133, 170), (124, 157, 117, 151, 109, 144), (96, 130, 112, 119, 124, 129),        # 엄지
+             (135, 138, 143, 150, 155, 157), (158, 140, 149, 100, 142, 66), (137, 47, 159, 44, 163, 62),           # 검지
+             (169, 84, 174, 104, 179, 121), (181, 100, 181, 74, 181, 50), (182, 32, 204, 32, 205, 50),             # 중지
+             (206, 74, 206, 98, 207, 121), (212, 100, 215, 78, 219, 58), (224, 41, 245, 46, 241, 65),              # 약지
+             (238, 88, 234, 110, 231, 130), (238, 116, 244, 102, 250, 88), (258, 73, 276, 81, 270, 99),            # 새끼
+             (262, 122, 254, 142, 252, 162), (250, 188, 238, 194, 236, 218)),
+    "closed": ((488, 206),
+               (484, 188, 463, 178, 456, 152), (449, 126, 452, 128, 474, 106), (474, 100, 474, 94, 474, 88),
+               (476, 71, 500, 71, 501, 86), (502, 66, 529, 65, 530, 85), (532, 69, 557, 69, 558, 92),
+               (562, 85, 582, 87, 582, 104), (582, 124, 584, 142, 580, 160), (576, 180, 568, 186, 568, 206)),
+    "pick": ((488, 206),
+             (484, 188, 463, 178, 456, 152), (449, 126, 452, 128, 474, 106), (474, 84, 474, 62, 474, 40),
+             (476, 22, 500, 22, 501, 40), (501, 56, 501, 70, 501, 90), (503, 74, 529, 74, 530, 92),
+             (532, 77, 557, 77, 558, 98), (562, 90, 582, 92, 582, 108), (582, 126, 584, 142, 580, 160),
+             (576, 180, 568, 186, 568, 206)),
+}
+_HAND_LINES = {"open": (), "closed": ((501, 86, 501, 107), (530, 85, 530, 108), (558, 92, 558, 113), (474, 106, 471, 145)),
+               "pick": ((501, 88, 501, 112), (530, 92, 530, 112), (558, 98, 558, 116), (474, 106, 471, 145))}
+_HAND_CUFF = {"open": (155, 219, 86, 25), "closed": (482, 207, 91, 24), "pick": (482, 207, 91, 24)}
+_HAND_HOT = {"open": (196, 165), "closed": (522, 140), "pick": (487, 28)}         # 누르는 자리 (손바닥 · 검지 끝)
+
+
 def hand_cursor(kind: str, dpr: float) -> QCursor:
-    """지구본 위의 손: "open" 펼친 손 · "closed" 쥔 손 · "pick" 검지로 가리키는 손.
+    """지구본 위의 손: "open" 다섯 손가락을 편 손 · "closed" 움켜쥔 손 · "pick" 검지로 가리키는 손.
     다크 모드는 흰색, 라이트 모드는 옅은 검정 (반대색 테두리로 별 위에서도 보이게)."""
     dark = C["bg1"] == DARK_C["bg1"]
     key = (kind, round(dpr, 2), dark)
     if key in _HANDS:
         return _HANDS[key]
-    pm = QPixmap(round(32 * dpr), round(32 * dpr))
+    size, k = 36, 0.155
+    first, *curves = _HAND[kind]
+    hand = QPainterPath(QPointF(*first))
+    for c in curves:
+        hand.cubicTo(*c)
+    hand.closeSubpath()
+    cuff = QPainterPath()
+    cuff.addRoundedRect(QRectF(*_HAND_CUFF[kind]), 6, 6)
+    box = hand.boundingRect().united(cuff.boundingRect())
+    ox, oy = size / 2 - box.center().x() * k, size / 2 - box.center().y() * k
+    pm = QPixmap(round(size * dpr), round(size * dpr))
     pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.transparent)
-    hand = QPainterPath()
-    # 손가락 4개: (왼쪽, 위, 기울기). 쥔 손은 짧게
-    for x, top, a in ((8.6, 7.2, -10), (12.6, 4.6, -3), (16.7, 4.9, 4), (20.6, 7.6, 11)):
-        f = QPainterPath()
-        if kind == "closed" or (kind == "pick" and x > 9):
-            top = 11.5 + (top - 4.6) * 0.35
-        elif kind == "pick":
-            top, a = 3.0, -4
-        f.addRoundedRect(QRectF(x, top, 4.0, 21 - top), 2.0, 2.0)
-        hand = hand.united(QTransform().translate(16, 22).rotate(a).translate(-16, -22).map(f))
-    palm = QPainterPath()
-    palm.addRoundedRect(QRectF(8.4, 14.5, 15.6, 13), 6, 6)
-    thumb = QPainterPath()
-    thumb.addRoundedRect(QRectF(-2.1, *((-8.5, 4.2, 13.5) if kind == "open" else (-5.0, 4.2, 10))), 2.1, 2.1)
-    hand = hand.united(palm).united(QTransform().translate(10.2, 22.5).rotate(-52).map(thumb))
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QPen(QColor(0, 0, 0, 170) if dark else QColor(255, 255, 255, 230), 2.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.translate(ox, oy)
+    p.scale(k, k)
+    fill, line, halo = ("#ffffff", "#22303c", QColor(255, 255, 255, 70)) if dark else ("#3b4048", "#ffffff", QColor(0, 0, 0, 60))
+    p.setPen(QPen(halo, 13.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))        # 바깥 옅은 테: 바탕과 같은 색 윤곽선이 묻히지 않게
     p.drawPath(hand)
-    p.setPen(QPen(QColor("#2a2d33" if dark else "#1f2329"), 0.9))
-    p.setBrush(QColor("#ffffff" if dark else "#3b4048"))
+    p.drawPath(cuff)
+    p.setPen(QPen(QColor(line), 7.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(QColor(fill))
     p.drawPath(hand)
+    for x1, y1, x2, y2 in _HAND_LINES[kind]:
+        p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+    p.drawPath(cuff)
     p.end()
-    _HANDS[key] = QCursor(pm, *((9, 4) if kind == "pick" else (16, 17)))      # 가리키는 손은 검지 끝이 누르는 자리
+    hx, hy = _HAND_HOT[kind]
+    _HANDS[key] = QCursor(pm, round(hx * k + ox), round(hy * k + oy))
     return _HANDS[key]
 
 
