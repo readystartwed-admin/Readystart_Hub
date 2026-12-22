@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 import subprocess
@@ -32,6 +33,7 @@ from .dashlang import T
 from . import brain_gl  # noqa: E402 (세컨드 브레인 그래픽카드 그리기)
 from PySide6.QtGui import QImage as _QImage, QStaticText, QTransform  # noqa: E402 (세컨드 브레인 그리기 최적화)
 
+HIDDEN_KEY = "dashboard/brain_hidden"      # 분류 필터에서 숨긴 분류 이름들
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
 
@@ -479,6 +481,14 @@ class Canvas(QWidget):
 _HANDS: dict = {}
 
 
+def _eye_off(p, c):              # 숨김: 눈 + 빗금 (공용 icons.py 는 건드리지 않고 여기서 등록)
+    icons._ICONS["eye"](p, c)
+    p.drawLine(QPointF(4, 20), QPointF(20, 4))
+
+
+icons._ICONS.setdefault("eye_off", _eye_off)
+
+
 def hand_cursor(closed: bool, dpr: float) -> QCursor:
     """지구본을 잡는 손 (펼친 손 / 쥔 손). 별 위에서도 잘 보이게 강조색으로 채운다."""
     from . import dashboard
@@ -546,6 +556,7 @@ class MapCanvas(Canvas):
         self._rot_btn = Qt.NoButton
         self._rot_moved = False
         self._cur_key = None      # 지금 마우스 모양
+        self._turn = None         # 분류로 날아가는 중: (처음 yaw, pitch, 끝 yaw, pitch)
         self._eat_menu = False    # 오른쪽 끌기 직후 메뉴 막기
         self._desc: list[list[int]] = []
         self._radius = 300.0
@@ -764,7 +775,8 @@ class MapCanvas(Canvas):
             self.yaw = (self.yaw + self.SPIN * self.speed * k) % (2 * math.pi)
             self.project()
         else:
-            self._pulse_update() if self._gl is None or not self.beat_on else self.update()   # 멈춰 있으면 깜빡이는 부분만 다시 그림 (판은 그대로)
+            if self.sel is not None or (self._gl is not None and self.beat_on):
+                self.update()              # 고른 것의 네온 · 박동 (배경 판은 그대로 두고 위에만 다시 그림)
         # 판 그리기가 오래 걸리는 PC 에서는 간격을 늘려 마우스 · 다른 화면이 버벅이지 않게
         if self._gl is not None:      # 그래픽카드: 네온 박동이 끊겨 보이지 않게 초당 약 30장
             want = int(min(100, max(33, self._layer_ms * 2.0)))
@@ -773,15 +785,6 @@ class MapCanvas(Canvas):
         if abs(want - self._timer.interval()) >= 10:
             self._timer.setInterval(want)
 
-    def _pulse_update(self):
-        d = self.data
-        if not d:
-            return
-        if self.sel is not None:
-            n = d.nodes[self.sel]
-            q = self.to_screen(n.x, n.y)
-            self.update(int(q.x()) - 16, int(q.y()) - 16, 32, 32)
-
     def showEvent(self, e):
         super().showEvent(e)
         self._timer.start()
@@ -789,6 +792,57 @@ class MapCanvas(Canvas):
     def hideEvent(self, e):
         super().hideEvent(e)
         self._timer.stop()
+
+    # 분류로 이동 (위쪽 칩) ---------------------------------------------------
+    def fly(self, x, y, s=None, animate=True):
+        self._turn = None
+        self._anim.setDuration(420)
+        super().fly(x, y, s, animate)
+
+    def goto(self, ci: int):
+        """분류 ci 가 정면에 오게 지구본을 돌리면서 그 구역이 화면을 채울 만큼 확대한다."""
+        c = self.data.cats[ci]
+        n = self.data.nodes[c.node]
+        yaw = math.atan2(-n.bx, n.bz)
+        pitch = max(-1.45, min(1.45, math.atan2(n.by, math.hypot(n.bx, n.bz))))
+        dy = (yaw - self.yaw + math.pi) % (2 * math.pi) - math.pi        # 가까운 쪽으로 돈다
+        v = self.view_rect()
+        f = self._fit_scale
+        s = max(f * 1.7, min(f * 5.0, min(v.width(), v.height()) / (2.5 * max(1.0, c.radius))))
+        self._user_moved = self._roam = True
+        self.sel = c.node
+        self.fly(0.0, 0.0, s)
+        self._turn = (self.yaw, self.pitch, self.yaw + dy, pitch)
+        self._anim.stop()
+        self._anim.setDuration(950)
+        self._anim.start()
+
+    def _anim_step(self, t):
+        if self._turn is not None:
+            a, b, c, d = self._turn
+            self.yaw, self.pitch = a + (c - a) * float(t), b + (d - b) * float(t)
+            self.project()
+        super()._anim_step(t)
+
+    def neon(self, p: QPainter, q: QPointF, col: str, b: float):
+        """고른 것 표시: 분류 색 네온이 b(0 ~ 1)에 따라 밝아졌다 어두워진다."""
+        rad = 20 + 14 * b
+        g = QRadialGradient(q, rad)
+        g.setColorAt(0, qc(col, int(110 + 145 * b)))
+        g.setColorAt(0.3, qc(col, int(50 + 130 * b)))
+        g.setColorAt(0.65, qc(col, int(12 + 50 * b)))
+        g.setColorAt(1, qc(col, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(g)
+        p.drawEllipse(q, rad, rad)
+        p.setBrush(QColor(col).lighter(int(100 + 14 * b)))
+        r = 4.2 + 1.6 * b
+        p.drawEllipse(q, r, r)
+
+    @staticmethod
+    def _glow() -> float:
+        """네온 밝기 0 ~ 1 (1.8초에 한 번 숨쉬듯)."""
+        return 0.5 - 0.5 * math.cos(time.perf_counter() * 2 * math.pi / 1.8)
 
     def in_globe(self, pos: QPointF) -> bool:
         """화면의 이 점이 지구본(구체) 안인지."""
@@ -1377,6 +1431,7 @@ class MapCanvas(Canvas):
         """매 장면 그리는 것: 고른 것의 선 · 분류 점 · 길잡이 · 이름 · 마우스 표시."""
         d = self.data
         hi = self._focus_set()
+        glow = self._glow()
         if hi or self.sel is not None or self.hover is not None:
             ids = set(hi)
             if self.hover is not None:
@@ -1392,7 +1447,7 @@ class MapCanvas(Canvas):
         if self.sel is not None and self.sel != 0:
             n = d.nodes[self.sel]
             col = tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"]
-            p.setPen(QPen(qc(col, 210), 1.3))
+            p.setPen(QPen(qc(col, int(90 + 150 * glow)), 1.3))
             sp = self.to_screen(n.x, n.y)
             for k in n.children[:300] + ([n.parent] if n.parent else []):
                 m = d.nodes[k]
@@ -1400,6 +1455,7 @@ class MapCanvas(Canvas):
         # 5) 분류 = 가장 밝은 별 (앞쪽일수록 크고 밝게)
         R = self._radius
         front = []
+        whole = self.scale <= self._fit_scale * 1.4          # 전체 보기: 뒷면 분류 이름도 흐리게 모두 보인다
         for ci, c in self._ordered():
             if not self.visible_cat(ci):
                 continue
@@ -1417,22 +1473,37 @@ class MapCanvas(Canvas):
             p.drawEllipse(q, rad, rad)
             p.setBrush(qc(C["root_ring"] if C["bg1"] == DARK_C["bg1"] else col, int(70 + 185 * t)))
             p.drawEllipse(q, 1.6 + 2.2 * t, 1.6 + 2.2 * t)
-            if n.depth > 0.12 * R:
-                front.append((-n.depth, ci, q))
-        # 6) 이름표: 앞면에 있는 분류만, 서로 겹치지 않게 (나머지는 위쪽 분류 칩에 늘 보인다)
+            back = n.depth <= 0.12 * R
+            if not back or whole or c.node == self.sel:
+                front.append((c.node != self.sel, back, -n.depth, ci, q))
+        # 6) 이름표: 표시한 분류는 모두. 겹치면 옆 · 위아래 빈자리로 옮긴다 (고른 것 · 앞면이 먼저 자리를 잡음)
         used = []
+        sel_ci = d.nodes[self.sel].cat if self.sel is not None else -1
         f = QFont(self.font())
         f.setPointSizeF(8)
         fm = QFontMetricsF(f)
-        for _z, ci, q in sorted(front):
+        for _s, back, _z, ci, q in sorted(front, key=lambda t: t[:4]):
             c = d.cats[ci]
             txt = fm.elidedText(c.name, Qt.ElideMiddle, 150)
             cnt = f"  {c.count:,}"
             w1, w2 = fm.horizontalAdvance(txt), fm.horizontalAdvance(cnt)
-            box = QRectF(q.x() + 9, q.y() - fm.height() / 2 - 2, w1 + w2 + 12, fm.height() + 4)
-            if any(box.intersects(u) for u in used):
-                continue
+            bw, bh = w1 + w2 + 12, fm.height() + 4
+            box = None
+            for k in (0, 1, -1, 2, -2, 3, -3, 4, -4):
+                for x in (q.x() + 9, q.x() - 9 - bw):
+                    b = QRectF(x, q.y() - bh / 2 + k * (bh + 2), bw, bh)
+                    if not any(b.intersects(u) for u in used):
+                        box = b
+                        break
+                if box is not None:
+                    break
+            if box is None:
+                box = QRectF(q.x() + 9, q.y() - bh / 2, bw, bh)
             used.append(box)
+            p.setOpacity(0.5 if back and ci != sel_ci else 1.0)
+            if abs(box.center().y() - q.y()) > bh:           # 멀리 옮긴 이름은 가는 선으로 잇는다
+                p.setPen(QPen(qc(star(c.color), 120), 1))
+                p.drawLine(q, QPointF(box.left() if box.left() > q.x() else box.right(), box.center().y()))
             p.setPen(Qt.NoPen)
             p.setBrush(qc(C["tagbg"], 215))
             p.drawRoundedRect(box, 6, 6)
@@ -1442,29 +1513,26 @@ class MapCanvas(Canvas):
             p.drawText(QPointF(box.left() + 6, y), txt)
             p.setPen(QColor(C["mut"]))
             p.drawText(QPointF(box.left() + 6 + w1, y), cnt)
+        p.setOpacity(1.0)
         for nid in list(hi)[:40]:
             n = d.nodes[nid]
             if not self.visible_cat(n.cat):
                 continue
             q = self.to_screen(n.x, n.y)
             col = tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"]
-            p.setPen(QPen(QColor(C["root_ring"]), 1.5))
-            p.setBrush(qc(col, 255))
-            p.drawEllipse(q, 4.5, 4.5)
+            if nid != self.sel:
+                p.setPen(QPen(QColor(C["root_ring"]), 1.5))
+                p.setBrush(qc(col, 255))
+                p.drawEllipse(q, 4.5, 4.5)
             self.label(p, QPointF(q.x() + 9, q.y()), n.name, bold=nid == self.sel, size=8, bg=True)
         if self.sel is not None:
             n = d.nodes[self.sel]
             q = self.to_screen(n.x, n.y)
-            rr = 10 + 2 * math.sin(self._pulse * 2)
-            p.setPen(QPen(qc(C["halo"], 220), 1.6))
-            p.setBrush(Qt.NoBrush)
-            p.drawEllipse(q, rr, rr)
+            self.neon(p, q, tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"], glow)
         if self.hover is not None and self.hover != self.sel:
             n = d.nodes[self.hover]
             q = self.to_screen(n.x, n.y)
-            p.setPen(QPen(qc(C["halo"], 200), 1.2))
-            p.setBrush(Qt.NoBrush)
-            p.drawEllipse(q, 7, 7)
+            self.neon(p, q, tone(d.cats[n.cat].color) if n.cat >= 0 else C["acc"], 0.15)
             if n.kind != "root":
                 self.label(p, QPointF(q.x() + 10, q.y()), n.name, size=8, bg=True)
 
@@ -1822,8 +1890,9 @@ def _btn(txt="", tip="", icon=None, checkable=False) -> QToolButton:
 
 
 class Legend(QFrame):
+    """분류 필터: 줄을 누르면 그 분류를 표시 / 숨기기."""
     toggled = Signal(int)              # 분류 번호
-    focus = Signal(int)                # 분류 노드 id
+    all = Signal(bool)                 # 모두 표시 / 모두 숨기기
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1848,6 +1917,18 @@ class Legend(QFrame):
         self.fold.clicked.connect(self._fold)
         head.addWidget(self.fold)
         self.v.addWidget(self.head_w)
+        al = QHBoxLayout()                       # 표시 n / n   [모두 표시] [모두 숨기기]
+        al.setContentsMargins(6, 0, 0, 2)
+        al.setSpacing(0)
+        self.count = QLabel()
+        self.count.setStyleSheet(f"color:{C['sub']}; font-size:8pt;")
+        al.addWidget(self.count)
+        al.addStretch(1)
+        for name, on in (("모두 표시", True), ("모두 숨기기", False)):
+            b = _btn(T(name))
+            b.clicked.connect(lambda _=False, on=on: self.all.emit(on))
+            al.addWidget(b)
+        self.v.addLayout(al)
         self.box = QWidget()
         self.box.setStyleSheet("background:transparent;")
         self.rows = QVBoxLayout(self.box)
@@ -1865,7 +1946,7 @@ class Legend(QFrame):
         self.sc = sc
         self.v.addWidget(sc)
         self.folded = False
-        self.setFixedWidth(196)
+        self.setFixedWidth(250)
 
     def _fold(self):
         self.folded = not self.folded
@@ -1877,14 +1958,18 @@ class Legend(QFrame):
             self.parent().place_overlays()
 
     def fill(self, d: fs.FolderData, hidden: set[int]):
+        n = len(d.cats)
+        self.count.setText(T("표시 {a} / {n}", a=n - len([h for h in hidden if h < n]), n=n))
         while self.rows.count():
             w = self.rows.takeAt(0).widget()
             if w:
+                w.hide()                         # 지워지기 전까지 새 줄과 겹쳐 보이지 않게
                 w.deleteLater()
+        fm = QFontMetricsF(self.font())
         for ci, c in sorted(enumerate(d.cats), key=lambda t: fs.nat_key(t[1].name)):
             b = QPushButton()
             b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip(T("누르면 잠시 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동\n늘 빼려면 '설정'(분류 설정)에서 끄세요"))
+            b.setToolTip(T("누르면 표시 / 숨기기"))
             on = ci not in hidden
             h = QHBoxLayout(b)
             h.setContentsMargins(6, 0, 6, 0)
@@ -1893,30 +1978,34 @@ class Legend(QFrame):
             dot.setFixedSize(8, 8)
             dot.setStyleSheet(f"background:{tone(c.color) if on else C['line2']}; border-radius:4px;")
             h.addWidget(dot)
-            nm = QLabel(c.name)
+            nm = QLabel(fm.elidedText(c.name, Qt.ElideRight, 138))
             nm.setStyleSheet(f"color:{C['ink'] if on else C['sub']}; font-size:8.5pt;")
-            nm.setMaximumWidth(110)
+            nm.setMinimumWidth(10)
+            nm.setToolTip(c.name)
             h.addWidget(nm, 1)
             ct = QLabel(f"{c.count:,}")
             ct.setStyleSheet(f"color:{C['sub']}; font-size:8pt;")
             h.addWidget(ct)
+            eye = QLabel()
+            eye.setFixedSize(16, 16)
+            eye.setPixmap(icons.pixmap("eye" if on else "eye_off", C["ink"] if on else C["sub"], 15))
+            h.addWidget(eye)
             b.setFixedHeight(25)
             b.setStyleSheet(f"QPushButton {{ background:transparent; border:none; border-radius:6px; }}"
                             f"QPushButton:hover {{ background:{C['hover']}; }}")
             b.clicked.connect(lambda _=False, ci=ci: self.toggled.emit(ci))
-            b.mouseDoubleClickEvent = lambda e, n=c.node: self.focus.emit(n)
             self.rows.addWidget(b)
         self.rows.addStretch(1)
-        self.sc.setFixedHeight(min(25 * len(d.cats) + 4, 300))
+        self.sc.setFixedHeight(min(25 * len(d.cats) + 4, 430))
         self.adjustSize()
 
 
 class ChipBar(QWidget):
-    """지구본 위 분류 칩: ● 이름 개수. 누르면 숨기기 / 보이기, 두 번 누르면 그 분류로 이동. 두 줄까지, 넘치면 '외 n개'."""
+    """지구본 위 분류 칩: ● 이름 개수. 누르면 지구본이 그 분류로 돌아가며 확대, 다시 누르면 전체 보기,
+    오른쪽 버튼은 숨기기. 표시한 분류를 모두 보이게 줄을 늘린다 (아주 많으면 끝에 '외 n개')."""
     toggled = Signal(int)
     focus = Signal(int)
-    more = Signal()
-    H, GAP, ROWS = 24, 6, 2
+    H, GAP, ROWS = 24, 6, 6
 
     def __init__(self, parent=None, left=False):
         super().__init__(parent)
@@ -1925,11 +2014,19 @@ class ChipBar(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.items, self.boxes = [], []          # (분류 번호, 이름, 개수, 색, 켜짐, 노드) / (QRectF, 번째 또는 -1)
         self.over = None
+        self.sel = None                          # 고른 분류 (노드 번호)
+        self._dbl = False
         self.setFixedHeight(0)
+
+    def select(self, node):
+        if node != self.sel:
+            self.sel = node
+            self.update()
 
     def fill(self, d, hidden):
         cs = sorted(enumerate(d.cats), key=lambda t: -t[1].count)
-        self.items = [(ci, c.name, f"{c.count:,}", star(c.color), ci not in hidden, c.node) for ci, c in cs]
+        self.items = [(ci, c.name, f"{c.count:,}", star(c.color), ci not in hidden, c.node) for ci, c in cs
+                      if self.left or ci not in hidden]      # 대시보드: 숨긴 분류는 빼고, 데이터베이스: 흐리게 남긴다
         self._layout()
 
     def _font(self):
@@ -1980,7 +2077,7 @@ class ChipBar(QWidget):
         if i != self.over:
             self.over = i
             self.setCursor(Qt.PointingHandCursor if b else Qt.ArrowCursor)
-            self.setToolTip("" if i is None or i < 0 else self.items[i][1] + "\n" + T("누르면 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동"))
+            self.setToolTip("" if i is None or i < 0 else self.items[i][1] + "\n" + T("누르면 그 분류로 이동 · 다시 누르면 전체 보기 · 오른쪽 버튼은 표시 / 숨기기"))
             self.update()
 
     def leaveEvent(self, e):
@@ -1989,14 +2086,24 @@ class ChipBar(QWidget):
 
     def mouseReleaseEvent(self, e):
         b = self._at(e.position())
-        if b is None or e.button() != Qt.LeftButton:
+        dbl, self._dbl = self._dbl, False
+        if b is None or dbl:                     # 두 번 누름의 두 번째는 무시 (갔다가 바로 돌아오지 않게)
             return
-        self.more.emit() if b[1] < 0 else self.toggled.emit(self.items[b[1]][0])
+        if b[1] < 0:
+            m = QMenu(self)
+            for it in self.items[len(self.items) - b[2]:]:
+                m.addAction(f"{it[1]}   {it[2]}", lambda n=it[5]: self.focus.emit(n))
+            m.exec(self.mapToGlobal(b[0].bottomLeft().toPoint()))
+        elif e.button() == Qt.LeftButton:
+            self.focus.emit(self.items[b[1]][5])
+        elif e.button() == Qt.RightButton:
+            self.toggled.emit(self.items[b[1]][0])
+
+    def contextMenuEvent(self, e):
+        e.accept()                               # 오른쪽 버튼은 숨기기 / 보이기로 쓴다
 
     def mouseDoubleClickEvent(self, e):
-        b = self._at(e.position())
-        if b is not None and b[1] >= 0:
-            self.focus.emit(self.items[b[1]][5])
+        self._dbl = e.button() == Qt.LeftButton
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -2013,7 +2120,11 @@ class ChipBar(QWidget):
                 p.setPen(QColor(C["mut"]))
                 p.drawText(r, Qt.AlignCenter, T("외 {n}개", n=m))
                 continue
-            _ci, name, cnt, col, on, _n = self.items[i]
+            _ci, name, cnt, col, on, node = self.items[i]
+            if node == self.sel:                 # 고른 분류: 제 색 테두리 + 옅은 바탕
+                p.setPen(QPen(QColor(tone(col)), 1.4))
+                p.setBrush(qc(tone(col), 45))
+                p.drawRoundedRect(r.adjusted(.7, .7, -.7, -.7), self.H / 2, self.H / 2)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(col if on else C["line2"]))
             p.drawEllipse(QPointF(r.left() + 13, r.center().y()), 3, 3)
@@ -2703,14 +2814,13 @@ class FolderGuide(QFrame):
             w.opened.connect(self.open_node)
         self.chips = ChipBar()
         self.chips.toggled.connect(self.toggle_cat)
-        self.chips.focus.connect(self.pick)
-        self.chips.more.connect(lambda: self.cat_btn.click())
+        self.chips.focus.connect(self.goto_cat)
         v.addWidget(self.chips)
         v.addWidget(self.stack, 1)
         # 겹쳐 놓는 판
         self.legend = Legend(self)
         self.legend.toggled.connect(self.toggle_cat)
-        self.legend.focus.connect(self.pick)
+        self.legend.all.connect(self.show_cats)
         self.legend.head_w.hide()            # 제목 · 설정 · 보기 단추는 위 도구 줄로 옮김
         self.legend.folded = True            # 분류는 지구본 위 칩으로 보인다. 이 목록은 '분류' 단추를 누르면 펼침
         cat = QFrame()
@@ -2719,7 +2829,7 @@ class FolderGuide(QFrame):
         ch = QHBoxLayout(cat)
         ch.setContentsMargins(3, 3, 3, 3)
         ch.setSpacing(2)
-        self.cat_btn = _btn(T("분류"), T("분류 목록 보기 / 숨기기"), checkable=True)
+        self.cat_btn = _btn(T("분류"), T("분류 표시 / 숨기기"), checkable=True)
         self.cat_btn.setChecked(not self.legend.folded)
         self.cat_btn.clicked.connect(self._toggle_legend)
         ch.addWidget(self.cat_btn)
@@ -2961,7 +3071,9 @@ class FolderGuide(QFrame):
     # 데이터 ---------------------------------------------------------------
     def set_data(self, d: fs.FolderData):
         self.data = d
-        self.hidden = {h for h in self.hidden if h < len(d.cats)}
+        off = set(self._hidden_names())                      # 번호는 다시 살펴볼 때 바뀔 수 있어 이름으로 기억한다
+        self.hidden = {i for i, c in enumerate(d.cats) if c.name in off}
+        self.chips.select(None)
         for w in (self.map, self.tree):
             w.hidden = self.hidden
             w.matches = set()
@@ -3034,6 +3146,25 @@ class FolderGuide(QFrame):
             self.tree.reveal(self.preview.node.id)
         self.place_overlays()
 
+    def goto_cat(self, nid):
+        """위쪽 분류 칩: 그 분류로 돌아가며 확대. 이미 고른 분류면 고른 것을 풀고 전체 보기로."""
+        if self.data is None:
+            return
+        ci = self.data.nodes[nid].cat
+        if self.map.sel == nid:
+            self.close_preview()
+            self.map.sel = self.tree.sel = None
+            self.chips.select(None)
+            self.map.fit()
+            return
+        if ci in self.hidden:
+            self.toggle_cat(ci)
+        if self.preview.isVisible():             # 미리보기를 열어 둔 채면 내용도 따라간다
+            self.pick(nid)
+        self.tree.sel = nid
+        self.map.goto(ci)
+        self.chips.select(nid)
+
     def pick(self, nid, record=True):
         if self.data is None or nid is None:
             return
@@ -3048,6 +3179,7 @@ class FolderGuide(QFrame):
         for w in (self.map, self.tree):
             w.sel = nid
             w.update()
+        self.chips.select(nid)
         if self.stack.currentIndex() == 1 and nid in self.tree.pos:
             self.tree.toggle(nid)
         self.preview.show_node(self.data, n)
@@ -3158,6 +3290,7 @@ class FolderGuide(QFrame):
         for w in (self.map, self.tree):
             w.sel = None
             w.update()
+        self.chips.select(None)
         self.place_overlays()
 
     def toggle_cat(self, ci):
@@ -3165,6 +3298,33 @@ class FolderGuide(QFrame):
             self.hidden.discard(ci)
         else:
             self.hidden.add(ci)
+        self._cats_changed()
+
+    def show_cats(self, on: bool):
+        """분류 필터의 모두 표시 / 모두 숨기기."""
+        if self.data is None:
+            return
+        self.hidden.clear()
+        if not on:
+            self.hidden.update(range(len(self.data.cats)))
+        self._cats_changed()
+
+    @staticmethod
+    def _hidden_names() -> list[str]:
+        v = QSettings("WorkManager", "NexusHub").value(HIDDEN_KEY, "")
+        try:
+            v = json.loads(v or "[]")
+        except ValueError:
+            v = []
+        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+    def _cats_changed(self):
+        now = {c.name for c in self.data.cats}
+        names = [x for x in self._hidden_names() if x not in now] + [self.data.cats[i].name for i in sorted(self.hidden)]
+        QSettings("WorkManager", "NexusHub").setValue(HIDDEN_KEY, json.dumps(names, ensure_ascii=False))
+        sel = self.map.sel
+        if sel is not None and self.data.nodes[sel].cat in self.hidden:      # 숨긴 분류를 보고 있었으면 고른 것을 푼다
+            self.close_preview()
         self.legend.fill(self.data, self.hidden)
         self.chips.fill(self.data, self.hidden)
         self.map.invalidate()
@@ -3172,6 +3332,7 @@ class FolderGuide(QFrame):
         if not self.search.text():
             self.list.show_all(self.hidden)
         self.place_overlays()
+        self.map.fit()                           # 표시한 분류가 모두 화면에 들어오게
 
     def _on_search(self, q):
         if self.data is None:
@@ -3321,7 +3482,7 @@ class FolderGuide(QFrame):
         if self.legend.isVisible():
             self.legend.adjustSize()
             lh = min(self.legend.sizeHint().height(), H - top - 70)
-            self.legend.setGeometry(10, top + 10, 196, lh)
+            self.legend.setGeometry(10, top + 10, 250, lh)
             self.legend.raise_()
         if self.results.isVisible():
             sg = self.search.geometry()

@@ -113,7 +113,8 @@ EN: dict[str, str] = {
     "캘린더": "Calendar", "{y}년 {m}월": "{m}/{y}", "이전 달": "Previous month", "다음 달": "Next month",
     "{d}일": "Day {d}", "이번 달 일정이 없습니다.": "No events this month.",
     "주간 일정": "Weekly", "일정 {n}건": "{n} event(s)", "하루 일정 수 (많을수록 진함)": "Events per day (darker = more)",
-    "누르면 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동": "Click to hide / show · double-click to go to the category",
+    "누르면 그 분류로 이동 · 다시 누르면 전체 보기 · 오른쪽 버튼은 표시 / 숨기기":
+        "Click to go to the category · click again for the whole globe · right-click to hide / show",
     "일": "Sun", "월": "Mon", "화": "Tue", "수": "Wed", "목": "Thu", "금": "Fri", "토": "Sat",
     # 최근 파일
     "최근 파일": "Recent files",
@@ -331,7 +332,8 @@ EN: dict[str, str] = {
     "보존 기간": "Retention", "품의 내용": "Request", "사유 · 기대 효과": "Reason · expected benefit",
     "소요 예산": "Budget", "첨부": "Attachments", "품명 · 내역": "Item · description", "단가": "Unit price", "금액": "Amount",
     # 세컨드 브레인 데이터베이스 (hub/braindb.py)
-    "메일": "Mail", "출처": "Source", "날짜": "Date", "태그": "Tags", "요약": "Summary", "파일 종류": "File type", "확장자": "Extension", "모든 글": "Any text", "묶음": "Group by", "처음 모습": "Reset view",
+    "메일": "Mail", "출처": "Source", "날짜": "Date", "태그": "Tags", "요약": "Summary", "파일 종류": "File type", "확장자": "Extension", "모든 글": "Any text", "표시 {a} / {n}": "{a} / {n} shown", "모두 표시": "Show all", "모두 숨기기": "Hide all",
+    "누르면 표시 / 숨기기": "Click to show / hide", "분류 표시 / 숨기기": "Show / hide categories", "묶음": "Group by", "처음 모습": "Reset view",
     "{n}개 · 끌어서 돌리기 · 휠로 확대": "{n} items · drag to rotate · wheel to zoom", "갤러리": "Gallery", "보드": "Board", "구체": "Globe",
     "묶음 {n}개 더 있음 — 필터로 줄여 보세요": "{n} more groups — narrow them with a filter",
     "묶지 않음": "No grouping", "달": "Month", "최근 7일": "Last 7 days", "최근 30일": "Last 30 days", "올해": "This year",

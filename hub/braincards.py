@@ -417,7 +417,6 @@ class GlobeView(QWidget):
         self.key, self.recs, self.nodes = None, {}, {}
         self.chips.toggled.connect(self.toggle)
         self.chips.focus.connect(self._focus)
-        self.chips.more.connect(self._more)
         self.map.picked.connect(lambda i: self.picked.emit(self.recs.get(i)))
         self.map.opened.connect(lambda i: self.opened.emit(self.recs.get(i)))
 
@@ -428,11 +427,16 @@ class GlobeView(QWidget):
         d, self.recs = globe_data(groups(), colors)
         self.nodes = {r.key: i for i, r in self.recs.items()}
         self.map.hidden = set()
+        self.chips.select(None)
         self.map.set_data(d)
         self.chips.fill(d, self.map.hidden)
 
     def select(self, key):
-        self.map.sel = self.nodes.get(key)
+        i = self.nodes.get(key)
+        if i is None and self.map.sel == self.chips.sel:       # 칩으로 고른 분류는 그대로 둔다
+            return
+        self.map.sel = i
+        self.chips.select(None)
         self.map.update()
 
     def toggle(self, ci):
@@ -441,25 +445,24 @@ class GlobeView(QWidget):
         self.map.invalidate()
 
     def _focus(self, node):
+        """칩: 그 분류로 돌아가며 확대, 이미 고른 분류면 전체 보기로."""
         m = self.map
-        n = m.data.nodes[node]
-        m._proj_nodes([n])
-        m._user_moved = True
-        m.fly(n.x, n.y, max(m.scale, m._fit_scale * 2.2))
-
-    def _more(self):
-        """칩이 두 줄을 넘칠 때: 나머지를 메뉴에서 켜고 끈다."""
-        from PySide6.QtGui import QCursor
-        from PySide6.QtWidgets import QMenu
-        m = QMenu(self)
-        for ci, name, cnt, _col, on, _n in self.chips.items:
-            a = m.addAction(f"{name}   {cnt}", lambda ci=ci: self.toggle(ci))
-            a.setCheckable(True)
-            a.setChecked(on)
-        m.exec(QCursor.pos())
+        if m.sel == node:
+            m.sel = None
+            self.chips.select(None)
+            m.fit()
+            return
+        ci = m.data.nodes[node].cat
+        if ci in m.hidden:
+            self.toggle(ci)
+        self.picked.emit(None)
+        m.goto(ci)
+        self.chips.select(node)
 
     def home(self):
         """처음 모습으로."""
+        self.map.sel = None
+        self.chips.select(None)
         self.map.yaw, self.map.pitch = 0.0, 0.5
         self.map.project()
         self.map.fit()
