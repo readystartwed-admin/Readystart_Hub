@@ -39,12 +39,12 @@ HIDDEN_KEY = "dashboard/brain_hidden"      # 분류 필터에서 숨긴 분류 �
 ROOTS_KEY = "dashboard/folder_roots"
 EXCLUDE_KEY = "dashboard/folder_exclude"     # 분류 설정에서 끈 분류
 
-# 대시보드 카드와 같은 회색 바탕 (다크: #1e1e1e 카드 / 라이트: 흰 카드) — 세컨드 브레인만 다른 색으로 떠 보이지 않게.
+# 대시보드와 같은 바탕 (다크: 화면 바탕 #1d1d1d = widgets.pal 의 stage / 라이트: 흰 카드) — 세컨드 브레인만 다른 색으로 떠 보이지 않게.
 # 분류 색은 다크에서 밝은 색, 라이트에서 진한 색 (글자 대비를 위해)
 DARK_C = {
-    "bg1": "#111111", "bg2": "#111111", "panel": "#262626", "panel2": "#2e2e2e", "line": "#333333",
+    "bg1": "#1d1d1d", "bg2": "#1d1d1d", "panel": "#262626", "panel2": "#2e2e2e", "line": "#333333",
     "line2": "#404040", "ink": "#f2f2f2", "mut": "#a8a8a8", "sub": "#767676", "acc": "#6f9cf0",
-    "hover": "#2e2e2e", "sel": "#343a46", "halo": "#ffffff", "shadow": "#000000", "tagbg": "#111111",
+    "hover": "#2e2e2e", "sel": "#343a46", "halo": "#ffffff", "shadow": "#000000", "tagbg": "#1d1d1d",
     "root_fill": "#bcd3ff", "root_ring": "#eef4ff", "root_star": "#1d3f7a", "on_acc": "#06101f", "grid": "#ffffff",
 }
 LIGHT_C = {

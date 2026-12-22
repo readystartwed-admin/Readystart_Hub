@@ -128,8 +128,9 @@ def pal() -> dict:
     """Hub 전용 색 (테마 토큰 + 화면 바탕 · 카드 · 그라데이션)."""
     k = dict(theme.tokens)
     if theme.dark_mode:
-        # 다크: Creative Cloud 다크와 같게 (머리글 · 메뉴 · 홈 바탕 #1d1d1d, 다른 화면 바탕 · 카드 #111111)
-        k.update(stage="#1d1d1d", page="#111111", card="#111111", card2="#1a191b", chip="#2c2c2c",
+        # 다크: Creative Cloud 다크와 같게 (바탕 #1d1d1d, 카드 #111111).
+        # 화면 바탕(page)은 라이트처럼 머리글 · 왼쪽 메뉴(stage)와 같은 색 → 한 판으로 이어져 보인다 (사용자 2026-12-22)
+        k.update(stage="#1d1d1d", card="#111111", card2="#1a191b", chip="#2c2c2c",
                  chip_on="#dbdbdb", chip_on_ink="#111111", line="#323232", line2="#4a4a4a", hover="#2a2a2a",
                  g1="#3f2f50", g2="#141314", hero_bg="#0b0b0b", link="#7aa2ff",
                  group=QColor(255, 255, 255, 14), item="#19181a", item_line=None,
@@ -140,7 +141,8 @@ def pal() -> dict:
                  line="#d9d9de", line2="#bdbdc4", hover="#dedee3",
                  chip_on_ink="#ffffff", g1="#fbeef0", g2="#eef1fb", hero_bg="#000000", link="#1d5bd8",
                  shadow=QColor(0, 0, 0, 28))
-        k.update(page=k["stage"], group=None, item=k["card"], item_line=k["line"])
+        k.update(group=None, item=k["card"], item_line=k["line"])
+    k["page"] = k["stage"]
     return k
 
 

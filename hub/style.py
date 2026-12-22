@@ -1,6 +1,8 @@
 """Readystart Hub 창 스타일시트 (Creative Cloud 데스크탑: 옅은 회색 바탕 + 흰 둥근 카드 + 알약 버튼)."""
 from __future__ import annotations
 
+from app import theme
+
 from .widgets import pal
 
 
@@ -41,9 +43,9 @@ def sheet() -> str:
     QPushButton[kind="white"] {{ background:white; color:#131313; border:none; border-radius:14px;
                                  padding:5px 16px; font-weight:bold; }}
     QPushButton[kind="white"]:hover {{ background:#e9e9e9; }}
-    QPushButton[kind="soft"] {{ background:{'#2a3555' if k['page'] == '#111111' else '#e1ebfd'}; color:{k['ink']};
+    QPushButton[kind="soft"] {{ background:{'#2a3555' if theme.dark_mode else '#e1ebfd'}; color:{k['ink']};
                                 border:none; border-radius:8px; padding:7px 14px; font-weight:normal; }}
-    QPushButton[kind="soft"]:hover {{ background:{'#334067' if k['page'] == '#111111' else '#d3e1fb'}; }}
+    QPushButton[kind="soft"]:hover {{ background:{'#334067' if theme.dark_mode else '#d3e1fb'}; }}
     QPushButton[kind="ghost"] {{ background:transparent; color:{k['ink']}; border:none; border-radius:8px;
                                  padding:6px 10px; font-weight:normal; text-align:left; }}
     QPushButton[kind="ghost"]:hover {{ background:{k['hover']}; }}
