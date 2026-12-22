@@ -2092,7 +2092,7 @@ class ChipBar(QWidget):
             self.update()
 
     def fill(self, d, hidden):
-        cs = sorted(enumerate(d.cats), key=lambda t: -t[1].count)
+        cs = sorted(enumerate(d.cats), key=lambda t: fs.nat_key(t[1].name))      # 숫자 → ABC → 가나다 ('분류' 목록과 같은 순서)
         self.items = [(ci, c.name, f"{c.count:,}", star(c.color), ci not in hidden, c.node) for ci, c in cs
                       if self.left or ci not in hidden]      # 대시보드: 숨긴 분류는 빼고, 데이터베이스: 흐리게 남긴다
         self._layout()
