@@ -161,8 +161,6 @@ EN: dict[str, str] = {
     "오른쪽 버튼: 폴더에서 보기 · 상태 정리": "Right-click: show in folder · set status",
     # 세컨드 브레인
     "세컨드 브레인": "Second Brain", "업무 폴더를 살펴보는 중…": "Scanning work folders…",
-    "축소 (구체 위에서 휠 아래)": "Zoom out (wheel down over the globe)", "구체 전체 보기": "Show the whole globe",
-    "확대 (구체 위에서 휠 위 · 두 번 누르기)": "Zoom in (wheel up over the globe, or double-click)",
     "분류 줄 접기": "Hide the category row", "분류 줄 펴기": "Show the category row",
     "분류 {c} · 폴더 {d} · 파일 {f}": "{c} categories · {d} folders · {f} files", " (+{n} 생략)": " (+{n} skipped)", " (한도를 넘은 폴더 · 파일은 생략)": " (folders · files over the limit skipped)",
     "업무 폴더를 살펴보는 중…  파일 {n}개": "Scanning work folders…  {n} files",

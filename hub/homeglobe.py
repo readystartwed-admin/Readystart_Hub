@@ -13,13 +13,12 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QRectF, QSettings, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QWidget
+from PySide6.QtWidgets import QWidget
 
 from app import theme
 
 from . import folderscan as fs
-from .foldermap import C, FolderGuide, MapCanvas, _btn, qc, set_palette, store
-from .dashlang import T
+from .foldermap import C, FolderGuide, MapCanvas, qc, set_palette, store
 
 
 def _sample() -> fs.FolderData:
@@ -115,7 +114,7 @@ class HomeGlobe(MapCanvas):
             super().zoom(min(s, self._fit_scale * self.ZOOM_IN) / self.scale, at)
 
     def step(self, f):
-        """단추: 보이는 곳 가운데를 중심으로 부드럽게."""
+        """두 번 누르기: 보이는 곳 가운데를 중심으로 부드럽게."""
         x, y, s = self._to if self._anim.state() == QVariantAnimation.Running else (self.cx, self.cy, self.scale)
         s = min(s * f, self._fit_scale * self.ZOOM_IN)
         if s <= self._fit_scale * 1.01:
@@ -188,21 +187,6 @@ class GlobeHero(QWidget):
         globe.lower()
         globe.show()
         self.setMinimumHeight(200)
-        self.bar = QWidget(self)                 # 오른쪽 아래 확대 단추
-        h = QHBoxLayout(self.bar)
-        h.setContentsMargins(3, 3, 3, 3)
-        h.setSpacing(2)
-        self.bar.setObjectName("zoombar")
-        self.bar.setAttribute(Qt.WA_StyledBackground, True)
-        self.bar.setStyleSheet(f"QWidget#zoombar {{ background:{C['panel']}; border:1px solid {C['line']}; border-radius:10px; }}")
-        for txt, tip, fn in (("−", T("축소 (구체 위에서 휠 아래)"), lambda: globe.step(1 / 1.6)),
-                             ("+", T("확대 (구체 위에서 휠 위 · 두 번 누르기)"), lambda: globe.step(1.6)),
-                             (T("맞춤"), T("구체 전체 보기"), globe.fit)):
-            b = _btn(txt, tip)
-            b.setStyleSheet(b.styleSheet() + f"QToolButton {{ color:{C['ink']}; }}"
-                            + ("QToolButton { font-size:11pt; padding:0 8px; }" if len(txt) == 1 else ""))
-            b.clicked.connect(lambda _=False, fn=fn: fn())
-            h.addWidget(b)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -219,8 +203,6 @@ class GlobeHero(QWidget):
         x = max((W - side) // 2, min(left, W - side - self.radius))
         self.globe.setGeometry(r, r, W - 2 * r, side)
         self.globe.place(x + side / 2 - r, left)
-        self.bar.adjustSize()
-        self.bar.move(W - self.bar.width() - 20, H - self.bar.height() - 18)
 
     def paintEvent(self, e):
         p = QPainter(self)
