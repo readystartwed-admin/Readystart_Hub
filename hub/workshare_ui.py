@@ -1,4 +1,8 @@
-"""회원 관리 + 'Nexus 최종본 공유' 칸 (Hub 전용, 공용 app/ui/members.py 는 고치지 않고 하위 클래스로 칸을 더한다).
+"""회원 관리 + Nexus 최종본 공유 안내 (Hub 전용, 공용 app/ui/members.py 는 고치지 않고 하위 클래스로 더한다).
+
+2.9.28 (Nexus 0.29.6, 사용자 결정 12-19): Nexus 최종본은 Nexus 를 쓰는 모든 회원과 내 다른 PC 에 자동으로 보인다
+(supabase/final_shares.sql). 그래서 회원마다 체크하던 'Nexus 최종본 공유' 칸은 숨기고, 안내 · 저장 공간 사용량만 보인다.
+아래는 예전(2.9.22 까지) 설명.
 
 누구에게 내 작업을 보여 줄지는 Hub 에서만 정한다 (Nexus 0.28.6 부터 Nexus 회원 관리 화면은 없음).
 - 체크 = 서버 work_shares 표에 (나 → 그 회원, 앱 'nexus') 한 줄 (supabase/work_shares.sql 의 set_work_share).
@@ -226,12 +230,9 @@ class ShareMembersTab(MembersTab):
 
     def _fill_share(self):
         note = ""
-        try:
-            self._targets = self.share.targets()
-        except ShareError as ex:
-            self._targets, note = None, T("작업 공유를 쓸 수 없습니다: {e}", e=ex)
+        self._targets = set()
         t = self._targets
-        self.table.setColumnHidden(self.share_col, t is None)
+        self.table.setColumnHidden(self.share_col, True)   # 2.9.28: 모든 Nexus 회원에게 자동 공유라 고를 칸이 필요 없음
         self._filling = True
         for r in range(self.table.rowCount()):
             first = self.table.item(r, 0)
@@ -245,34 +246,24 @@ class ShareMembersTab(MembersTab):
         if note:
             self.share_info.setText(note)
             return
-        n = len(self._targets or ())
-        try:
-            last = self.share.last_upload()
-        except ShareError:
-            last = None
         try:
             used = self.share.usage()
         except ShareError:
             used = None
-        up = (T("마지막으로 올린 내용: {t} ({z})", t=_local(last.get("updated_at")), z=_human(last.get("size")))
-              if last else T("아직 올린 내용 없음"))
         if used is None:
             space = ""
         else:
             pct = used * 100 // STORAGE_LIMIT
             warn = used >= STORAGE_LIMIT * WARN_RATIO
             color = "#e8590c" if warn else theme.t("mut")
-            space = (f"  ·  <span style='color:{color};{'font-weight:600;' if warn else ''}'>"
+            space = (f"<span style='color:{color};{'font-weight:600;' if warn else ''}'>"
                      + T("공유 저장 공간 {u} / 1GB ({p}%)", u=_human(used), p=pct)
                      + ("  " + T("한도에 가깝습니다. Nexus 에서 필요 없는 최종본을 해제하거나 큰 첨부 파일을 줄여 주세요.")
                         if warn else "") + "</span>")
-        head = (T("Nexus 최종본을 {n}명에게 공유하고 있습니다.", n=n) if n
-                else T("아직 Nexus 최종본을 공유한 회원이 없습니다."))
         self.share_info.setText(
-            f"{head}  ·  {up}{space}<br>"
-            + T("'Nexus 최종본 공유' 칸을 체크한 회원은 내가 Nexus 에서 '최종본으로 지정' 한 BOM · DFMEA · 치수 성적서 · "
-                "E-CIMS 만 읽기 전용으로 봅니다 (작업 중인 문서 · 업체 · 규격 · 단가는 보이지 않음). 내용은 내 PC 의 "
-                "Nexus 가 켜져 있을 때 자동으로 올라갑니다."))
+            T("Nexus 에서 '최종본으로 지정' 한 문서는 Nexus 를 쓰는 모든 회원과 내 다른 PC 의 '최종본 문서' 에 "
+              "자동으로 보입니다 (읽기 전용, 따로 고르지 않아도 됨). 작업 중인 문서 · 업체 · 규격 · 단가는 보이지 않습니다.")
+            + (f"<br>{space}" if space else ""))
 
     def _share_item(self, u, targets: set):
         it = QTableWidgetItem()
