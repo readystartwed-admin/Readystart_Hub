@@ -112,6 +112,8 @@ EN: dict[str, str] = {
     "분류 목록 보기 / 숨기기": "Show / hide category list",
     "캘린더": "Calendar", "{y}년 {m}월": "{m}/{y}", "이전 달": "Previous month", "다음 달": "Next month",
     "{d}일": "Day {d}", "이번 달 일정이 없습니다.": "No events this month.",
+    "주간 일정": "Weekly", "일정 {n}건": "{n} event(s)", "하루 일정 수 (많을수록 진함)": "Events per day (darker = more)",
+    "누르면 숨기기 / 보이기 · 두 번 누르면 그 분류로 이동": "Click to hide / show · double-click to go to the category",
     "일": "Sun", "월": "Mon", "화": "Tue", "수": "Wed", "목": "Thu", "금": "Fri", "토": "Sat",
     # 최근 파일
     "최근 파일": "Recent files",

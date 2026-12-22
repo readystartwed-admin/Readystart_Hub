@@ -24,7 +24,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
@@ -212,7 +212,8 @@ class Section(Card):
     def refresh(self):
         self.ic.setPixmap(icons.pixmap(self.icon_name, ACCENT, 16))
         lv = self.level()
-        self.layout().setContentsMargins(16, (15, 12, 10)[lv], 16, (14, 11, 9)[lv])
+        side = 2 if theme.dark_mode else 16
+        self.layout().setContentsMargins(side, (15, 12, 10)[lv], side, (14, 11, 9)[lv])
         self.layout().setSpacing((10, 8, 6)[lv])
         clear(self.tools)
         clear(self.body)
@@ -251,6 +252,11 @@ class Section(Card):
         return v
 
     def paintEvent(self, e):
+        """다크: 상자 없이 위쪽 가는 강조선만 (검은 바탕에 바로 놓임). 라이트: 흰 카드 + 테두리 + 강조선."""
+        if theme.dark_mode:
+            p = QPainter(self)
+            p.fillRect(QRectF(0, 0, self.width(), 1.5), QColor(ACCENT))
+            return
         super().paintEvent(e)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -551,6 +557,7 @@ class MonthView(QWidget):
         self.gcal = gcal
         today = dt.date.today()
         self.y, self.m = today.year, today.month
+        self.sel = today                                # 아래에 일정을 보여 줄 날
         self.v = QVBoxLayout(self)
         self.v.setContentsMargins(0, 0, 0, 0)
         self.v.setSpacing(6)
@@ -575,15 +582,6 @@ class MonthView(QWidget):
             b.clicked.connect(lambda _=False, d=d: self.shift(d))
             head.addWidget(b)
         self.v.addLayout(head)
-        g = QGridLayout()
-        g.setHorizontalSpacing(2)
-        g.setVerticalSpacing((2, 1, 0)[self.level])
-        row_h = (22, 18, 16)[self.level]
-        for i, w in enumerate(WEEK):
-            l = QLabel(T(w))
-            l.setAlignment(Qt.AlignCenter)
-            l.setStyleSheet(f"color:{k['neg'] if i == 0 else k['sub']}; font-size:7.5pt;")
-            g.addWidget(l, 0, i)
         today = dt.date.today()
         events = dict(SCHEDULE)                        # 날짜 → 일정 글 (할 일 마감 포함)
         self._due = {}                                 # 날짜 → 마감 할 일 글 (날짜 창에 보임)
@@ -601,31 +599,43 @@ class MonthView(QWidget):
                 c = e.color or ACCENT
                 if c not in cs:
                     cs.append(c)
-        cal = calendar.Calendar(firstweekday=6)
-        for r, week in enumerate(cal.monthdatescalendar(self.y, self.m)):
-            for c, day in enumerate(week):
-                key = day.isoformat()
-                l = _DayLabel(str(day.day))
-                l.setAlignment(Qt.AlignCenter)
-                l.setFixedHeight(row_h)
-                l.setCursor(Qt.PointingHandCursor)
-                l.clicked.connect(lambda d=day, w=l: self.open_day(d, w))
-                other = day.month != self.m
-                col = k["sub"] if other else (k["neg"] if c == 0 else k["ink"])
-                css = f"font-size:8.5pt; color:{col};"
-                if day == today:
-                    css = f"font-size:8.5pt; color:white; background:{ACCENT}; border-radius:{row_h // 2}px; font-weight:bold;"
-                elif key in events and not other:
-                    l.marks = marks.get(key, [ACCENT])[:4]      # 밑줄은 paintEvent 가 캘린더 색으로 (여럿이면 나눠서)
-                if key in events:
-                    l.setToolTip(events[key])
-                l.setStyleSheet(css)
-                g.addWidget(l, r + 1, c)
-        self.v.addLayout(g)
-        # 날짜를 누르면 그날 일정 창 (구글 캘린더의 일정 팝업처럼) 할 일의 '오늘 · 마감 기한' 에 이미 나오므로 여기선 밑줄 + 마우스 올리면 내용만 (한 화면에 들어가게)
-        # 그 창의 '＋' 로 그날 일정 추가 (EventDialog)
+        weeks = calendar.Calendar(firstweekday=6).monthdatescalendar(self.y, self.m)
+        self.grid = HeatGrid(weeks, self.m, events, marks, self.sel, (22, 19, 17)[self.level])
+        self.grid.clicked.connect(self._pick_day)
+        self.v.addWidget(self.grid)
+        self._agenda(events, k)
+        # 날짜를 누르면 그날 일정 창 (구글 캘린더의 일정 팝업처럼). 그 창의 '＋' 로 그날 일정 추가 (EventDialog)
 
-    def open_day(self, day: dt.date, anchor: QWidget):
+    def _agenda(self, events, k):
+        """고른 날(처음에는 오늘)의 일정: 'n월 n일 (요일) 일정 n건' + 앞의 한두 개."""
+        day = self.sel
+        lines = [x for x in events.get(day.isoformat(), "").split("\n") if x]
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        a = QLabel(f"{_md(day)} ({T(WEEK[(day.weekday() + 1) % 7])})")
+        a.setStyleSheet(f"color:{k['ink']}; font-size:8.5pt; font-weight:bold;")
+        row.addWidget(a)
+        b = QLabel(T("일정 {n}건", n=len(lines)))
+        b.setStyleSheet(f"color:{k['sub']}; font-size:8pt;")
+        row.addWidget(b)
+        row.addStretch(1)
+        row.addWidget(HeatLegend())
+        self.v.addLayout(row)
+        show = (2, 1, 0)[self.level]
+        for i, line in enumerate(lines[:show]):
+            more = len(lines) - show if i == show - 1 else 0
+            lb = ElideLabel(line + (f"   +{more}" if more > 0 else ""))
+            lb.setToolTip("\n".join(lines))
+            lb.setStyleSheet(f"color:{k['mut']}; font-size:8.5pt;")
+            self.v.addWidget(lb)
+
+    def _pick_day(self, day, rect):
+        self.sel = day
+        at = QRect(self.grid.mapToGlobal(rect.topLeft()), rect.size())
+        self.build()
+        self.open_day(day, at)
+
+    def open_day(self, day: dt.date, anchor):
         key = day.isoformat()
         evs = [e for e in (self.gcal.shown() if self.gcal is not None else []) if key in e.days]
         pop = DayPopup(self, day, evs, self._due.get(key, []), SCHEDULE.get(key, ""), self.gcal)
@@ -722,29 +732,135 @@ class _CalCheck(QWidget):
             p.end()
 
 
-class _DayLabel(QLabel):
-    clicked = Signal()
-    marks: list = []                                   # 밑줄 색 (일정이 있는 캘린더 색들)
+def _heat(n: int) -> QColor:
+    """일정 수 → 칸 색 (0 = 빈 칸, 4건 이상 = 가장 진함)."""
+    k = pal()
+    base, top = QColor(k["chip"] if theme.dark_mode else k["card2"]), QColor(ACCENT)
+    t = (0.0, 0.34, 0.55, 0.78, 1.0)[min(n, 4)]
+    return QColor.fromRgbF(*(a + (b - a) * t for a, b in ((base.redF(), top.redF()), (base.greenF(), top.greenF()),
+                                                           (base.blueF(), top.blueF()))))
+
+
+class HeatLegend(QWidget):
+    """일정 0 □■■■■ 4+"""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(84, 14)
+        self.setToolTip(T("하루 일정 수 (많을수록 진함)"))
 
     def paintEvent(self, e):
-        super().paintEvent(e)
-        if not self.marks:
-            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        f = p.font()
+        f.setPointSizeF(7)
+        p.setFont(f)
+        p.setPen(QColor(pal()["sub"]))
+        p.drawText(QRectF(0, 0, 10, 14), Qt.AlignCenter, "0")
+        p.drawText(QRectF(68, 0, 16, 14), Qt.AlignCenter, "4+")
         p.setPen(Qt.NoPen)
-        n, gap = len(self.marks), 2
-        x0, w = 1.0, self.width() - 2.0
-        seg = (w - gap * (n - 1)) / n
-        for i, c in enumerate(self.marks):
-            p.setBrush(QColor(c))
-            p.drawRoundedRect(QRectF(x0 + i * (seg + gap), self.height() - 2, seg, 2), 1, 1)
-        p.end()
+        for i in range(5):
+            p.setBrush(_heat(i))
+            p.drawRoundedRect(QRectF(13 + i * 11, 3, 8, 8), 2, 2)
+
+
+class HeatGrid(QWidget):
+    """한 달 히트맵 + 주간 일정 막대. 칸 하나가 하루 (일정이 많을수록 진함, 아래 줄은 캘린더 색).
+    날짜마다 글자칸(위젯)을 만들지 않고 한 번에 그린다 → 할 일 · 일정이 바뀔 때 화면이 덜 멈춘다."""
+    clicked = Signal(object, QRect)
+    HEAD, BAR = 16, 58
+
+    def __init__(self, weeks, month, events, marks, sel, row_h):
+        super().__init__()
+        self.weeks, self.month, self.events, self.marks, self.sel, self.row_h = weeks, month, events, marks, sel, row_h
+        self.count = {d: len([x for x in t.split("\n") if x]) for d, t in events.items()}
+        self.total = [sum(self.count.get(d.isoformat(), 0) for d in w if d.month == month) for w in weeks]
+        self.over = None
+        self.setMouseTracking(True)
+        self.setFixedHeight(self.HEAD + row_h * len(weeks))
+
+    def _cell(self, r, c) -> QRectF:
+        cw = (self.width() - self.BAR - 10) / 7
+        return QRectF(c * cw + 1, self.HEAD + r * self.row_h + 1, cw - 2, self.row_h - 2)
+
+    def _at(self, pos):
+        r = int((pos.y() - self.HEAD) // self.row_h)
+        c = int(pos.x() // ((self.width() - self.BAR - 10) / 7))
+        return (r, c) if pos.y() >= self.HEAD and 0 <= r < len(self.weeks) and 0 <= c < 7 else None
+
+    def mouseMoveEvent(self, e):
+        at = self._at(e.position())
+        if at != self.over:
+            self.over = at
+            self.setCursor(Qt.PointingHandCursor if at else Qt.ArrowCursor)
+            self.setToolTip(self.events.get(self.weeks[at[0]][at[1]].isoformat(), "") if at else "")
+            self.update()
+
+    def leaveEvent(self, e):
+        self.over = None
+        self.update()
 
     def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.clicked.emit()
-        super().mouseReleaseEvent(e)
+        at = self._at(e.position())
+        if at and e.button() == Qt.LeftButton:
+            day, rc = self.weeks[at[0]][at[1]], self._cell(*at).toRect()
+            QTimer.singleShot(0, self, lambda: self.clicked.emit(day, rc))
+
+    def paintEvent(self, e):
+        k = pal()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        f = QFont(self.font())
+        f.setPointSizeF(7.5)
+        p.setFont(f)
+        for c, w in enumerate(WEEK):
+            p.setPen(QColor(k["neg"] if c == 0 else k["sub"]))
+            r0 = self._cell(0, c)
+            p.drawText(QRectF(r0.left(), 0, r0.width(), self.HEAD - 2), Qt.AlignCenter, T(w))
+        bx = self.width() - self.BAR
+        p.setPen(QColor(k["sub"]))
+        p.drawText(QRectF(bx, 0, self.BAR, self.HEAD - 2), Qt.AlignLeft | Qt.AlignVCenter, T("주간 일정"))
+        today = dt.date.today()
+        top = max(self.total + [1])
+        f.setPointSizeF(8.2)
+        bold = QFont(f)
+        bold.setBold(True)
+        for r, week in enumerate(self.weeks):
+            for c, day in enumerate(week):
+                rc = self._cell(r, c)
+                key, other = day.isoformat(), day.month != self.month
+                n = 0 if other else self.count.get(key, 0)
+                p.setPen(Qt.NoPen)
+                if not other:
+                    p.setBrush(_heat(n))
+                    p.drawRoundedRect(rc, 4, 4)
+                if day == today or day == self.sel or (r, c) == self.over:
+                    p.setBrush(Qt.NoBrush)
+                    p.setPen(QPen(QColor(k["ink"] if day == today else (ACCENT if day == self.sel else k["line2"])), 1.5))
+                    p.drawRoundedRect(rc.adjusted(.5, .5, -.5, -.5), 4, 4)
+                ink = QColor(k["sub"]) if other else QColor("white") if n >= (1 if theme.dark_mode else 2) else \
+                    QColor(k["neg"] if c == 0 else k["ink"])
+                p.setPen(ink)
+                p.setFont(bold if day == today else f)
+                p.drawText(rc.adjusted(0, -1, 0, -1), Qt.AlignCenter, str(day.day))
+                cs = [] if other else self.marks.get(key, [])[:4]      # 캘린더마다 제 색 줄
+                if cs:
+                    seg = (rc.width() - 8) / len(cs)
+                    p.setPen(Qt.NoPen)
+                    for i, col in enumerate(cs):
+                        p.setBrush(QColor("white") if QColor(col) == QColor(ACCENT) else QColor(col))
+                        p.drawRoundedRect(QRectF(rc.left() + 4 + i * seg, rc.bottom() - 3, seg - 1, 2), 1, 1)
+            y = self.HEAD + r * self.row_h + self.row_h / 2
+            p.setPen(Qt.NoPen)
+            p.setBrush(_heat(0))
+            w = self.BAR - 18
+            p.drawRoundedRect(QRectF(bx, y - 2, w, 4), 2, 2)
+            if self.total[r]:
+                p.setBrush(QColor(ACCENT))
+                p.drawRoundedRect(QRectF(bx, y - 2, max(4.0, w * self.total[r] / top), 4), 2, 2)
+            p.setFont(f)
+            p.setPen(QColor(k["ink"] if self.total[r] else k["sub"]))
+            p.drawText(QRectF(bx + w, y - 8, 18, 16), Qt.AlignRight | Qt.AlignVCenter, str(self.total[r]))
 
 
 def _plain(v: str) -> str:
@@ -885,14 +1001,14 @@ class DayPopup(QFrame):
             h.addWidget(d, 0, Qt.AlignTop)
         return h
 
-    def show_at(self, anchor: QWidget):
+    def show_at(self, at: QRect):
+        """at: 누른 날짜 칸의 화면 좌표."""
         self.adjustSize()
-        p = anchor.mapToGlobal(anchor.rect().bottomLeft())
-        scr = (anchor.screen() or QGuiApplication.primaryScreen()).availableGeometry()
-        x = min(max(p.x() - self.width() // 2 + anchor.width() // 2, scr.left() + 8), scr.right() - self.width() - 8)
-        y = p.y() + 4
+        scr = (QGuiApplication.screenAt(at.center()) or QGuiApplication.primaryScreen()).availableGeometry()
+        x = min(max(at.center().x() - self.width() // 2, scr.left() + 8), scr.right() - self.width() - 8)
+        y = at.bottom() + 5
         if y + self.height() > scr.bottom() - 8:
-            y = max(scr.top() + 8, anchor.mapToGlobal(anchor.rect().topLeft()).y() - self.height() - 4)
+            y = max(scr.top() + 8, at.top() - self.height() - 4)
         self.move(x, y)
         self.show()
 
@@ -2494,6 +2610,8 @@ class BrainSection(Section):
 
     def refresh(self):
         """폴더는 한 번만 살펴보고(결과를 같이 씀), 라이트 · 다크 모드가 바뀌면 맵 화면만 새로 만든다."""
+        side = 2 if theme.dark_mode else 16
+        self.layout().setContentsMargins(side, 12, side, 4)
         self.ic.setPixmap(icons.pixmap(self.icon_name, ACCENT, 16))
         if self.guide.dark != theme.dark_mode:
             old = self.guide
@@ -2607,7 +2725,7 @@ class MailSection(Section):
     def __init__(self, page):
         super().__init__(page, "mail", T("이메일"))
         self.box = Mailbox()
-        self.box.updated.connect(self.refresh)
+        self.box.updated.connect(self._updated)
         self.box.body_ready.connect(self._body_ready)
         self.preview = None
         self._timer = QTimer(self, interval=5 * 60 * 1000, timeout=self.box.fetch)
@@ -2740,6 +2858,15 @@ class MailSection(Section):
             lst.addWidget(row)
         if lst is not None:
             lst.addStretch(1)
+
+    def _updated(self):
+        """5분마다 다시 받아도 메일이 그대로면 줄을 다시 만들지 않는다 (받은 시각 글만 30분마다)."""
+        b = self.box
+        sig = (repr(b.mails), b.unread, b.error, b.connected(), b.address, b.primary_only,
+               b.busy and not b.mails, int(time.time() // 1800))
+        if sig != getattr(self, "_sig", None):
+            self._sig = sig
+            self.refresh()
 
     def _set_hidden(self, on):
         self.page.settings.setValue("mail/hidden", "1" if on else "0")
@@ -2882,31 +3009,51 @@ class SkillSection(Section):
         rows = [(name, desc, None) for name, desc, _b in forms.FORMS] + \
                [(os.path.splitext(os.path.basename(p))[0], T("내 양식 · ") + os.path.splitext(p)[1][1:].upper(), p)
                 for p in own]
-        lst = self.list_area(2, 42)
-        for name, desc, path in rows:
-            b = _row_button(42)
+        lst = self.list_area(2, 52)
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 4, 0)
+        grid.setSpacing(8)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        lst.addLayout(grid)
+        for i, (name, desc, path) in enumerate(rows):
+            b = QPushButton()
+            b.setObjectName("act")
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFixedHeight(66)
+            b.setMinimumWidth(10)
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            b.setStyleSheet(f"QPushButton#act {{ background:{k['card2']}; border:1px solid {k['line']}; border-radius:10px;"
+                            " min-height:62px; max-height:62px; padding:0; }"
+                            f"QPushButton#act:hover {{ border-color:{ACCENT}; }}")
             b.setToolTip(T("{name} 양식으로 새 문서 만들기", name=T(name)) + "\n" + T(desc))
-            h = QHBoxLayout(b)
-            h.setContentsMargins(8, 3, 6, 3)
-            h.setSpacing(10)
-            ic = QLabel()
-            ic.setPixmap(icons.pixmap("doc_add", ACCENT if path is None else k["brand"], 18))
-            ic.setFixedSize(18, 18)
-            h.addWidget(ic)
-            col = QVBoxLayout()
-            col.setSpacing(0)
-            nm = QLabel(T(name))
-            nm.setStyleSheet("font-size:9pt; font-weight:bold;")
-            col.addWidget(nm)
-            ds = QLabel(_short(T(desc), 26))
-            ds.setStyleSheet(f"font-size:7.8pt; color:{k['sub']};")
-            col.addWidget(ds)
-            h.addLayout(col, 1)
+            v = QVBoxLayout(b)
+            v.setContentsMargins(10, 7, 8, 7)
+            v.setSpacing(2)
+            nm = ElideLabel(T(name))
+            f = nm.font()
+            f.setPointSizeF(9)
+            f.setBold(True)
+            nm.setFont(f)
+            nm.setStyleSheet(f"color:{k['ink']};")
+            v.addWidget(nm)
+            h = QHBoxLayout()
+            h.setSpacing(6)
             go = QLabel()
-            go.setPixmap(icons.pixmap("plus", k["mut"], 14))
+            go.setFixedSize(22, 22)
+            go.setAlignment(Qt.AlignCenter)
+            go.setPixmap(icons.pixmap("plus", k["chip_on_ink"], 12))
+            go.setStyleSheet(f"background:{k['chip_on']}; border-radius:11px;")
             h.addWidget(go)
+            ds = ElideLabel(T(desc))
+            f = ds.font()
+            f.setPointSizeF(7.8)
+            ds.setFont(f)
+            ds.setStyleSheet(f"color:{k['sub']};")
+            h.addWidget(ds, 1)
+            v.addLayout(h)
             b.clicked.connect(lambda _=False, n=name, p=path: self.use(n, p))
-            lst.addWidget(b)
+            grid.addWidget(b, i // 2, i % 2)
         lst.addStretch(1)
 
     def _open_folder(self):
@@ -3382,6 +3529,11 @@ class DashboardPage(QWidget):
         store().load(force=True)          # 분류 이름 중 '내 업무 폴더 · 낱개 파일' 도 새 언어로
 
     def _gcal_updated(self):
+        gc = self.gcal                         # 15분마다 다시 받아도 내용이 그대로면 화면을 다시 만들지 않는다
+        sig = (repr(gc.shown()), gc.error, gc.connected(), gc.google_expired(), repr(gc.google_calendars()), dt.date.today())
+        if sig == getattr(self, "_gsig", None):
+            return
+        self._gsig = sig
         self.refresh_section("calendar")
         self.refresh_section("todo")
 
