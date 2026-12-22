@@ -29,6 +29,18 @@ COLS = BASE_COLS + [p.name for p in APPS] + TAIL_COLS
 C_ROLE, C_STATUS = BASE_COLS.index("권한"), BASE_COLS.index("상태")
 
 
+def status_text(u: User, online: set | None, me_id=None) -> tuple[str, str]:
+    """상태 칸의 (글자, 색 이름). 승인된 회원은 지금 Hub 를 실행 중이면 '사용 중', 아니면 '로그아웃'.
+
+    online 이 None 이면 실행 여부를 알 수 없으므로 예전처럼 계정 상태만 보여 준다.
+    """
+    if u.status == "active" and online is not None:
+        if u.id in online or u.id == me_id:      # 이 화면을 보고 있는 나는 항상 사용 중
+            return ("Online" if is_en() else "사용 중"), "ok"
+        return ("Signed out" if is_en() else "로그아웃"), "sub"
+    return T(STATUS_LABEL.get(u.status, u.status)), {"pending": "acc", "active": "ok", "suspended": "neg"}.get(u.status, "ink")
+
+
 def short_date(ts: str | None) -> str:
     """'2026-12-09 02:00' → '26.12.09' (시간은 뺌)."""
     if not ts or len(ts) < 10 or ts[4] != "-":
@@ -160,6 +172,7 @@ class MembersTab(QWidget):
         self.table.itemDoubleClicked.connect(lambda it: it.column() not in self._app_cols() and self.act("edit"))
         self.table.itemChanged.connect(self._on_item_changed)
         self._filling = False
+        self._online: set | None = None      # 지금 Hub 를 실행 중인 회원 (None = 알 수 없음)
         lay.addWidget(self.table, 1)
         note = QLabel((T("※ 계정은 온라인 회원 서버에 저장되며 Readystart Hub 와 모든 앱이 함께 씁니다. ")
                        if getattr(accounts, "online", False) else T("※ 계정은 이 PC 의 데이터 파일에 저장됩니다. ")) +
@@ -203,14 +216,17 @@ class MembersTab(QWidget):
         for q in reqs or []:
             self._reqs.setdefault(q["user_id"], set()).add(q["app"])
         self._users = {u.id: u for u in users}
+        try:
+            self._online = self.accounts.online_ids() if hasattr(self.accounts, "online_ids") else None
+        except AuthError:
+            pass                                 # 잠깐 끊김: 직전에 알던 상태를 그대로
         self._filling = True
         self.table.setRowCount(len(users))
         for c in self._app_cols():
             self.table.setColumnHidden(c, grants is None)   # 앱 권한 기능이 없으면 숨김
-        status_col = {"pending": theme.t("acc"), "active": theme.t("ok"), "suspended": theme.t("neg")}
         for r, u in enumerate(users):
             vals = [u.name, u.birth, u.dept, u.phone, u.username + ("  " + T("(나)") if u.id == self.me.id else ""),
-                    T(ROLE_LABEL.get(u.role, u.role)), T(STATUS_LABEL.get(u.status, u.status))] + [""] * len(APPS) + \
+                    T(ROLE_LABEL.get(u.role, u.role)), ""] + [""] * len(APPS) + \
                    [short_date(u.created_at), short_date(u.last_login), u.note]
             for c, v in enumerate(vals):
                 if c in self._app_cols():
@@ -219,8 +235,8 @@ class MembersTab(QWidget):
                 it = QTableWidgetItem(v)
                 it.setData(Qt.UserRole, u.id)
                 if c == C_STATUS:
-                    it.setForeground(QColor(status_col.get(u.status, theme.t("ink"))))
                     f = it.font(); f.setBold(True); it.setFont(f)
+                    self._show_status(it, u)
                 if c == C_ROLE and u.role == "admin":
                     it.setForeground(QColor(theme.t("brand")))
                 self.table.setItem(r, c, it)
@@ -235,6 +251,25 @@ class MembersTab(QWidget):
                                e=sum(u.status == 'suspended' for u in users)))
         self.pending_changed.emit(n_p + n_r)
         self.update_buttons()
+
+    # 사용 중 / 로그아웃 ------------------------------------------------------
+    def _show_status(self, it, u):
+        text, col = status_text(u, self._online, self.me.id)
+        it.setText(text)
+        it.setForeground(QColor(theme.t(col)))
+
+    def set_online(self, online: set | None):
+        """상태 칸만 바꾼다 (선택 · 스크롤은 그대로). 창이 20초마다 백그라운드에서 읽어 넘겨준다."""
+        if online == self._online:
+            return
+        self._online = online
+        self._filling = True
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, C_STATUS)
+            u = self._users.get(it.data(Qt.UserRole)) if it else None
+            if u:
+                self._show_status(it, u)
+        self._filling = False
 
     # 앱 사용 승인 요청 -------------------------------------------------------
     def _fill_requests(self, reqs):
