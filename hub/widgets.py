@@ -7,7 +7,7 @@ from __future__ import annotations
 
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QMovie, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QMovie, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -574,10 +574,25 @@ class SoonCard(QFrame):
         v.addStretch(1)
 
 
+class _Chip(QPushButton):
+    """선택되면 굵은 글씨가 되는 칩. Qt 는 보통 굵기로만 폭을 재서 굵은 글자 양 끝이 잘리므로 굵은 폭만큼 자리를 잡는다.
+    선택과 상관없이 같은 폭이라 칩을 눌러도 옆 칩이 움직이지 않는다."""
+
+    def sizeHint(self) -> QSize:
+        s = super().sizeHint()
+        f = QFont(self.font())
+        f.setBold(True)
+        extra = QFontMetrics(f).horizontalAdvance(self.text()) - self.fontMetrics().horizontalAdvance(self.text())
+        return QSize(s.width() + max(0, extra) + 2, s.height())
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+
 def chip(text_: str, checked=False, icon: str | None = None) -> QPushButton:
     """분류 칩 (내 앱 / 모든 앱 / 업무 …)."""
     k = pal()
-    b = QPushButton(text_)
+    b = _Chip(text_)
     b.setCheckable(True)
     b.setChecked(checked)
     b.setCursor(Qt.PointingHandCursor)
