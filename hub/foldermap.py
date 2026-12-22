@@ -490,7 +490,7 @@ _HAND_HOT = {"open": (196, 165), "closed": (522, 140), "pick": (487, 28)}       
 
 def hand_cursor(kind: str, dpr: float) -> QCursor:
     """지구본 위의 손: "open" 다섯 손가락을 편 손 · "closed" 움켜쥔 손 · "pick" 검지로 가리키는 손.
-    다크 모드는 흰색, 라이트 모드는 옅은 검정 (반대색 테두리로 별 위에서도 보이게)."""
+    다크 모드는 흰색, 라이트 모드는 검정 (반대색 테두리로 별 위에서도 보이게)."""
     dark = C["bg1"] == DARK_C["bg1"]
     key = (kind, round(dpr, 2), dark)
     if key in _HANDS:
@@ -512,7 +512,7 @@ def hand_cursor(kind: str, dpr: float) -> QCursor:
     p.setRenderHint(QPainter.Antialiasing)
     p.translate(ox, oy)
     p.scale(k, k)
-    fill, line, halo = ("#ffffff", "#22303c", QColor(255, 255, 255, 70)) if dark else ("#3b4048", "#ffffff", QColor(0, 0, 0, 60))
+    fill, line, halo = ("#ffffff", "#22303c", QColor(255, 255, 255, 70)) if dark else ("#17191c", "#ffffff", QColor(0, 0, 0, 80))
     p.setPen(QPen(halo, 13.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))        # 바깥 옅은 테: 바탕과 같은 색 윤곽선이 묻히지 않게
     p.drawPath(hand)
     p.drawPath(cuff)
