@@ -2607,11 +2607,24 @@ class BrainSection(Section):
         super().__init__(page, "brain", T("세컨드 브레인"), stretch=True)
         self.guide = self._make_guide()
         self.sub.setText(T("업무 폴더를 살펴보는 중…"))
+        self.open_btn = QPushButton(T("열기"))          # 데이터베이스 화면 (hub/braindb.py)
+        self.open_btn.setObjectName("dbopen")
+        self.open_btn.setCursor(Qt.PointingHandCursor)
+        self.open_btn.setLayoutDirection(Qt.RightToLeft)
+        self.open_btn.setToolTip(T("파일 · 일정 · 메일 · 할 일을 데이터베이스로 보기"))
+        self.open_btn.clicked.connect(page.open_db)
+        self.tools.addWidget(self.open_btn)
 
     def refresh(self):
         """폴더는 한 번만 살펴보고(결과를 같이 씀), 라이트 · 다크 모드가 바뀌면 맵 화면만 새로 만든다."""
         side = 2 if theme.dark_mode else 16
         self.layout().setContentsMargins(side, 12, side, 4)
+        k = pal()
+        self.open_btn.setIcon(icons.icon("arrow_ne", k["ink"], 12))
+        self.open_btn.setIconSize(QSize(12, 12))
+        self.open_btn.setStyleSheet(f"QPushButton#dbopen {{ background:{k['card2']}; color:{k['ink']}; border:1px solid {k['line']};"
+                                    " border-radius:13px; padding:0 12px; min-height:24px; max-height:24px; font-size:8.8pt;"
+                                    f" font-weight:bold; }} QPushButton#dbopen:hover {{ border-color:{ACCENT}; }}")
         self.ic.setPixmap(icons.pixmap(self.icon_name, ACCENT, 16))
         if self.guide.dark != theme.dark_mode:
             old = self.guide
@@ -3383,6 +3396,7 @@ class DashboardPage(QWidget):
 
     def _build(self):
         """머리줄 + 3단 구역을 만든다 (언어를 바꾸면 통째로 다시 만든다)."""
+        self._drop_db()
         for w in (self.head, self.body_w):
             if w is not None:
                 self.outer.removeWidget(w)
@@ -3439,6 +3453,36 @@ class DashboardPage(QWidget):
         # 대시보드는 스크롤하지 않는다: 모든 구역이 창 높이에 맞춰 줄어든다 (캘린더 줄 · 라이브러리 막대도 낮아진다).
         # 내용이 많은 구역(할 일 · 최근 파일 · 메일 …)은 커지지 않고 제 구역 안에서만 스크롤된다.
         self.outer.addWidget(self.body_w, 1)
+
+    # 세컨드 브레인 데이터베이스 ------------------------------------------------
+    db = None
+
+    def open_db(self):
+        """세컨드 브레인 '열기': 대시보드 자리에 데이터베이스 화면을 띄운다 (그동안 지구본은 쉰다)."""
+        self._show_db(None)
+
+    def _show_db(self, state):
+        from .braindb import BrainDB
+        self._drop_db()
+        self.db = BrainDB(self, state)
+        self.db.closed.connect(self.close_db)
+        self.head.hide()
+        self.body_w.hide()
+        self.outer.addWidget(self.db, 1)
+        self.db.setFocus()
+
+    def _drop_db(self):
+        if self.db is not None:
+            self.outer.removeWidget(self.db)
+            self.db.hide()
+            self.db.deleteLater()
+            self.db = None
+
+    def close_db(self):
+        self._drop_db()
+        self.head.show()
+        self.body_w.show()
+        self._refit()
 
     # 창 높이에 맞추기 ---------------------------------------------------------
     def resizeEvent(self, e):
@@ -3571,6 +3615,8 @@ class DashboardPage(QWidget):
                             f" font-weight:bold; }}")
         for s in self.sections.values():
             s.refresh()
+        if self.db is not None:                # 라이트 · 다크가 바뀌면 데이터베이스 화면도 보던 그대로 새로 그린다
+            self._show_db(self.db.state())
         self._refit()
         try:                                   # 새 창으로 띄운 대시보드도 같이 (라이트 · 다크 모드 등)
             if self.window_ref is not None and self.window_ref.isVisible():
