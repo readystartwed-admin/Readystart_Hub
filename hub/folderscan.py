@@ -154,6 +154,7 @@ class FolderData:
     scanned_at: float = 0.0
     partial: bool = False     # 한도에 닿아 나머지 폴더는 열어 보지도 않음 (skipped 는 '최소' 개수)
     scan_secs: float = 0.0    # 살펴보는 데 걸린 시간
+    links: list = field(default_factory=list)     # 이름이 같은 파일로 이어진 분류들 [(분류, 분류, 개수)]
 
     @property
     def root(self) -> Node:
@@ -308,8 +309,10 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
                 state["body"] += 1
             except OSError:
                 pass
-        if progress and state["files"] % 200 == 0:
-            progress(state["files"])
+        if state["files"] % 200 == 0:
+            time.sleep(0.002)                    # 뒤에서 읽는 동안에도 화면이 먼저 움직이게 잠깐씩 양보
+            if progress and state["files"] % 1000 == 0:
+                progress(state["files"])
 
     def full() -> bool:
         return state["files"] >= MAX_FILES or state["dirs"] >= MAX_DIRS
@@ -387,13 +390,6 @@ def scan(roots: list[str], progress=None, exclude: set[str] | frozenset = frozen
 GOLDEN = math.pi * (3 - math.sqrt(5))
 
 
-def _sunflower(n: int, radius: float, cx: float, cy: float, start=0.0):
-    for i in range(n):
-        r = radius * math.sqrt((i + 0.5) / max(n, 1))
-        a = i * GOLDEN + start
-        yield cx + r * math.cos(a), cy + r * math.sin(a)
-
-
 def _descendants(data: FolderData, nid: int) -> list[int]:
     out, stack = [], list(reversed(data.nodes[nid].children))
     while stack:
@@ -403,86 +399,115 @@ def _descendants(data: FolderData, nid: int) -> list[int]:
     return out
 
 
-def _cluster(data: FolderData, cat_id: int) -> float:
-    """분류 하나를 (0,0) 중심으로 배치하고 반지름을 돌려준다.
-    바로 아래 폴더는 작은 원(하위 무리)으로 둘레에, 분류 바로 아래 파일은 가운데에 해바라기 모양으로 놓는다."""
-    nodes = data.nodes
-    cat = nodes[cat_id]
-    loose = [i for i in cat.children if nodes[i].kind == "file"]
-    subs = [i for i in cat.children if nodes[i].kind != "file"]
-    core = 10 + 3.4 * math.sqrt(len(loose)) if loose else 8
-    groups = []
-    for s in subs:
-        items = _descendants(data, s)
-        groups.append((s, items, 7 + 3.4 * math.sqrt(len(items) + 1)))
-    cat.x = cat.y = 0.0
-    for i, (x, y) in zip(loose, _sunflower(len(loose), core, 0, 0, 0.3)):
-        nodes[i].x, nodes[i].y = x, y
-    if not groups:
-        return core + 6
-    biggest = max(g[2] for g in groups)
-    ring = max(core + biggest + 6, sum(2 * g[2] + 5 for g in groups) / (2 * math.pi))
-    total = sum(2 * g[2] + 5 for g in groups)
-    a = -math.pi / 2
-    for s, items, r in groups:
-        span = (2 * r + 5) / total * 2 * math.pi
-        a += span / 2
-        cx, cy = ring * math.cos(a), ring * math.sin(a)
-        nodes[s].x, nodes[s].y = cx, cy
-        for i, (x, y) in zip(items, _sunflower(len(items), r - 3, cx, cy, a)):
-            nodes[i].x, nodes[i].y = x, y
-        a += span / 2
-    return ring + biggest + 4
+def _basis(c):
+    """단위 벡터 c 에 수직인 두 방향."""
+    x, y, z = c
+    if abs(y) < 0.9:
+        l = math.hypot(x, z)
+        u = (z / l, 0.0, -x / l)
+    else:
+        l = math.hypot(y, z)
+        u = (0.0, -z / l, y / l)
+    return u, (y * u[2] - z * u[1], z * u[0] - x * u[2], x * u[1] - y * u[0])
+
+
+def _off(c, basis, ang, az):
+    """구 위의 점 c 에서 방향 az 로 각도 ang 만큼 떨어진 점 (단위 벡터)."""
+    u, v = basis
+    ca, sa = math.cos(ang), math.sin(ang)
+    p, q = sa * math.cos(az), sa * math.sin(az)
+    return (c[0] * ca + u[0] * p + v[0] * q, c[1] * ca + u[1] * p + v[1] * q, c[2] * ca + u[2] * p + v[2] * q)
+
+
+def _centers(caps: list[float]) -> list[tuple]:
+    """분류 중심을 구 위에 고르게 놓는다. 넓은 분류끼리는 더 멀리 밀어낸다. 늘 같은 모양."""
+    n = len(caps)
+    pts = []
+    for i in range(n):
+        y = 1 - 2 * (i + 0.5) / n
+        rr = math.sqrt(max(0.0, 1 - y * y))
+        a = i * GOLDEN
+        pts.append((rr * math.cos(a), y, rr * math.sin(a)))
+    if n < 2 or n > 80:
+        return pts
+    for _ in range(60):
+        new = []
+        for i, (x, y, z) in enumerate(pts):
+            fx = fy = fz = 0.0
+            for j, (a, b, c) in enumerate(pts):
+                if i == j:
+                    continue
+                dx, dy, dz = x - a, y - b, z - c
+                d = math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6
+                over = (caps[i] + caps[j]) * 1.05 - d
+                if over > 0:
+                    k = over * 0.25 / d
+                    fx, fy, fz = fx + dx * k, fy + dy * k, fz + dz * k
+            x, y, z = x + fx, y + fy, z + fz
+            l = math.sqrt(x * x + y * y + z * z) or 1.0
+            new.append((x / l, y / l, z / l))
+        pts = new
+    return pts
 
 
 def layout_map(data: FolderData):
-    """분류 무리를 가운데 길잡이 둘레에 원으로 늘어놓는다 (큰 무리일수록 넓은 자리)."""
+    """모든 폴더 · 파일을 하나의 지구본(구) 겉면에 별처럼 놓는다.
+    분류마다 파일 수에 맞는 넓이의 구역을 갖고, 폴더는 구역 안에 고르게, 파일은 제 폴더 둘레에 흩어진다."""
     if not data.cats:
         return
-    radii = [_cluster(data, c.node) for c in data.cats]
-    for c, r in zip(data.cats, radii):
-        c.radius = r
-    gap = 26
-    total = sum(2 * r + gap for r in radii)
-    ring = max(total / (2 * math.pi), max(radii) + 70, 140)
-    if len(radii) == 1:
-        ring = radii[0] + 80
-    a = -math.pi / 2
+    nodes = data.nodes
     rng = random.Random(7)                      # 늘 같은 모양이 나오게 고정
-    for c, r in zip(data.cats, radii):
-        span = (2 * r + gap) / total * 2 * math.pi
-        a += span / 2
-        ox, oy = ring * math.cos(a), ring * math.sin(a)
-        ids = [c.node] + _descendants(data, c.node)
-        # 3D: 분류 무리는 가운데 길잡이를 둘러싼 '수평 고리'(회전목마처럼) 위에 놓고, 높이를 조금씩 달리한다.
-        #     세로축으로 돌리면 무리들이 길잡이 둘레를 도는 모양이 된다.
-        OX, OY, OZ = ring * math.cos(a), ring * 0.22 * math.sin(3 * a + 0.5), ring * math.sin(a)
-        tx, tz = -math.sin(a), math.cos(a)          # 고리의 접선 방향
-        # 하위 무리(분류 바로 아래 폴더 · 낱개 파일)마다 공 모양 — 무리 가운데에서 멀수록 얇게
-        groups: dict[int, list[int]] = {}
+    groups = [_descendants(data, c.node) for c in data.cats]
+    w = [math.sqrt(len(g) + 4) for g in groups]           # 큰 분류가 판을 다 차지하지 않게 제곱근으로
+    R = min(1500.0, max(260.0, 8.5 * math.sqrt(len(nodes))))
+    caps = [math.acos(max(-1.0, 1 - 2 * 0.86 * x / sum(w))) for x in w]     # 구역 반지름(각도), 모두 더하면 구의 86%
+    for c, ids, cap, cen in zip(data.cats, groups, caps, _centers(caps)):
+        c.radius = R * math.sin(min(cap, math.pi / 2))
+        hub = nodes[c.node]
+        hub.bx, hub.by, hub.bz = (R * v for v in cen)
+        at = {c.node: (cen, _basis(cen))}
+        dirs = [i for i in ids if nodes[i].kind != "file"]
+        for k, i in enumerate(dirs):
+            q = math.sqrt((k + 0.7) / (len(dirs) + 0.7))
+            u = _off(cen, at[c.node][1], cap * 0.94 * q, k * GOLDEN + rng.uniform(-0.25, 0.25))
+            at[i] = (u, _basis(u))
+            n = nodes[i]
+            n.bx, n.by, n.bz = (R * v for v in u)
+        near = cap * min(0.55, 1.5 / math.sqrt(len(dirs) + 1))   # 파일이 제 폴더에서 흩어지는 정도
         for i in ids:
-            g, n = i, data.nodes[i]
-            while n.parent is not None and data.nodes[n.parent].kind != "cat" and n.kind != "cat":
-                g, n = n.parent, data.nodes[n.parent]
-            if data.nodes[g].kind == "file":       # 분류 바로 아래 낱개 파일은 분류 가운데 무리
-                g = c.node
-            groups.setdefault(g, []).append(i)
-        for g, members in groups.items():
-            gx, gy = data.nodes[g].x, data.nodes[g].y       # 아직 무리 안 좌표 (분류 가운데 = 0,0)
-            gr = max([math.hypot(data.nodes[m].x - gx, data.nodes[m].y - gy) for m in members] + [1.0]) + 2
-            gz = 0.0 if g == c.node else rng.uniform(-0.3, 0.3) * r
-            for m in members:
-                n = data.nodes[m]
-                h = math.sqrt(max(gr * gr - (n.x - gx) ** 2 - (n.y - gy) ** 2, 0.0))
-                dz = gz if m == g or n.kind == "cat" else gz + h * rng.uniform(-1, 1)
-                # 무리 안 x → 고리의 접선 방향, 두께 → 고리 반지름 방향, 무리 안 y → 높이
-                n.bx = OX + n.x * tx + dz * math.cos(a)
-                n.bz = OZ + n.x * tz + dz * math.sin(a)
-                n.by = OY + n.y
-        for i in ids:                               # 2D 위치 (회전 전 처음 모습)
-            data.nodes[i].x += ox
-            data.nodes[i].y += oy
-        a += span / 2
+            n = nodes[i]
+            if n.kind != "file":
+                continue
+            u0, bs = at[n.parent]
+            ang = cap * math.sqrt(rng.random()) if n.parent == c.node else min(cap, abs(rng.gauss(0, near)))
+            u = _off(u0, bs, ang, rng.uniform(0, 2 * math.pi))
+            rr = R * (1 + rng.gauss(0, 0.012))               # 겉면에 살짝 두께
+            n.bx, n.by, n.bz = (rr * v for v in u)
+    for n in nodes:
+        n.x, n.y = n.bx, n.by
+    data.links = _links(data)
+
+
+COMMON = {"readme", "index", "license", "untitled", "새 문서", "제목 없음", "image", "thumbs", "desktop", "document",
+          "agents", "claude", "길잡이", "안내", "memo", "메모", "test", "data"}
+
+
+def _links(data: FolderData, limit=18) -> list[tuple[int, int, int]]:
+    """이름이 같은 파일이 함께 들어 있는 분류끼리 잇는다 (도면 ↔ 그 PDF · 견적처럼 이어진 일). [(분류, 분류, 개수)]"""
+    where: dict[str, set[int]] = {}
+    for n in data.nodes:
+        if n.kind == "file" and n.cat >= 0:
+            stem = os.path.splitext(n.name)[0].strip().lower()
+            if len(stem) >= 4 and stem not in COMMON and not stem.isdigit():
+                where.setdefault(stem, set()).add(n.cat)
+    cnt: dict[tuple[int, int], int] = {}
+    for cs in where.values():
+        if 2 <= len(cs) <= 4:                    # 어디에나 있는 이름은 관계로 보지 않는다
+            cs = sorted(cs)
+            for i, a in enumerate(cs):
+                for b in cs[i + 1:]:
+                    cnt[(a, b)] = cnt.get((a, b), 0) + 1
+    return [(a, b, k) for (a, b), k in sorted(cnt.items(), key=lambda t: (-t[1], t[0]))[:limit]]
 
 
 # 계층 배치 --------------------------------------------------------------------

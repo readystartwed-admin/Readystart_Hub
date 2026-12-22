@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import math
 import os
+import random
+import time
 from array import array
 
 from PySide6.QtCore import Qt
@@ -90,7 +92,8 @@ varying float v_kind;
 varying float v_px;
 varying float v_k;       // 크기 배율 (가까울수록 큼)
 varying float v_fade;    // 밝기 배율 (멀수록 흐림)
-varying float v_neon;    // 네온 빛 세기 (점마다 박자가 조금씩 달라 반짝이듯 숨쉼)
+varying float v_neon;
+varying float v_star;    // 네온 빛 세기 (점마다 박자가 조금씩 달라 반짝이듯 숨쉼)
 void main() {
     float x1 = a_pos.x * u_rot.x + a_pos.z * u_rot.y;
     float z1 = -a_pos.x * u_rot.y + a_pos.z * u_rot.x;
@@ -102,7 +105,7 @@ void main() {
     // 깊이감: 앞쪽(가까운) 점은 조금 크고 또렷하게, 뒤쪽은 작고 흐리게
     float t = clamp(z2 / u_R * 0.5 + 0.5, 0.0, 1.0);
     v_k = mix(0.8, 1.2, t);
-    v_fade = mix(0.65, 1.0, t);
+    v_fade = mix(0.16, 1.0, t * t);        // 지구본 뒷면은 어둡게
     float ph = fract(sin(dot(a_pos.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
     // 지도 전체가 함께 심장 박동처럼 '쿵(크게) - 쿵(작게)' 빠르게 밝아졌다가 천천히 가라앉는다 (0 ~ 1)
     // + 점마다 살짝 다른 반짝임. (점마다 박자만 다르면 빽빽한 곳에서 서로 상쇄돼 거의 안 보였다)
@@ -111,8 +114,9 @@ void main() {
     float d2 = bt - 0.32;
     float beat = bt < 0.0 ? 0.35 : max(exp(-d1 * d1 / (d1 < 0.0 ? 0.0018 : 0.012)),
                                        0.6 * exp(-d2 * d2 / (d2 < 0.0 ? 0.0018 : 0.02)));
+    v_star = 0.45 + 0.55 * pow(fract(ph * 7.13), 3.0);      // 별마다 밝기가 다르게: 몇 개만 또렷이
     v_neon = clamp(beat + 0.06 * sin(u_time * 2.3 + ph), 0.0, 1.0);
-    float r = (a_kind < 0.5 ? u_dot * 1.7 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 0.95)) * v_k;
+    float r = (a_kind < 0.5 ? u_dot * 1.7 : (a_kind < 1.5 ? u_dot * 0.5 : u_dot * 2.6)) * v_k;
     v_px = (2.0 * r + 2.0) * u_dpr;
     gl_PointSize = v_px;
     v_col = a_col;
@@ -130,6 +134,7 @@ varying float v_px;
 varying float v_k;
 varying float v_fade;
 varying float v_neon;
+varying float v_star;
 void main() {
     if (u_lines > 0.5) {
         float la = v_col.a * v_fade * (0.65 + 0.35 * v_neon);   // 선도 함께 뜀
@@ -150,10 +155,12 @@ void main() {
         a = c + g * (1.0 - c);
     } else if (v_kind < 1.5) {                // 검색에서 빠진 파일
         a = clamp(u * 0.5 - d + 0.5, 0.0, 1.0) * v_col.a;
-    } else {                                  // 폴더: 모서리가 살짝 둥근 네모
-        vec2 q = max(abs(pc) - vec2(u * 0.95 - 1.2 * u_dpr), 0.0);
-        a = clamp(1.2 * u_dpr - length(q) + 0.5, 0.0, 1.0) * v_col.a * (0.8 + 0.2 * b);
+    } else {                                  // 폴더: 더 밝은 별 (흰 심 + 넓은 빛)
+        float c = clamp(u * 0.8 - d + 0.5, 0.0, 1.0);
+        float g = (1.0 - smoothstep(0.0, u * 2.6, d));
+        a = clamp(c + g * g * 0.55 * (0.7 + 0.5 * b), 0.0, 1.0) * v_col.a;
     }
+    if (v_kind < 0.5) a *= v_star;
     a *= v_fade;
     if (a < 0.004) discard;
     float sh = v_kind < 1.5 && v_kind > 0.5 ? 1.0 : (0.75 + 0.25 * b);
@@ -183,10 +190,27 @@ if QOpenGLWidget is not None:
             self.prog = None
             self.vao = None
             self.pbuf = self.lbuf = None
-            self.n_points = self.n_lines = 0
+            self.n_points = self.n_lines = self.n_file = 0
             self.key = None
             self.failed = False
-            self.gl_ms = 0.0
+            self.gpu_ms = 0.0            # 점 · 선 그리기에 실제로 걸린 시간 (가끔 재 봄)
+            self.lod = 1.0               # 그릴 비율: 그래픽카드가 느리면 줄인다 (점 순서를 섞어 두어 고르게 솎임)
+            self._frame = 0
+
+        LODS = (1.0, 0.6, 0.35, 0.2)
+        SLOW_MS, FAST_MS = 9.0, 2.5
+
+        def _tune(self, ms: float):
+            """느리면 한 단계 덜 그리고, 넉넉하면 다시 늘린다."""
+            self.gpu_ms = ms if not self.gpu_ms else self.gpu_ms * 0.5 + ms * 0.5
+            i = self.LODS.index(self.lod)
+            if self.gpu_ms > self.SLOW_MS and i < len(self.LODS) - 1:
+                self.lod = self.LODS[i + 1]
+            elif self.gpu_ms < self.FAST_MS and i > 0:
+                self.lod = self.LODS[i - 1]
+            else:
+                return
+            self.gpu_ms = 0.0
 
         # 준비 ------------------------------------------------------------
         def initializeGL(self):
@@ -216,8 +240,8 @@ if QOpenGLWidget is not None:
                 self.canvas.gl_failed()
 
         # 데이터 → 그래픽카드 -----------------------------------------------------
-        def upload(self, points: array, lines: array):
-            """points / lines: [x, y, z, r, g, b, a, kind] * N (float32)."""
+        def upload(self, points: array, lines: array, n_files: int):
+            """points / lines: [x, y, z, r, g, b, a, kind] * N (float32). 앞의 n_files 개는 솎아도 되는 파일 점."""
             for buf, data in ((self.pbuf, points), (self.lbuf, lines)):
                 buf.bind()
                 raw = data.tobytes()
@@ -225,6 +249,7 @@ if QOpenGLWidget is not None:
                 buf.release()
             self.n_points = len(points) // 8
             self.n_lines = len(lines) // 8
+            self.n_file = n_files
 
         def _attribs(self, buf):
             p = self.prog
@@ -282,16 +307,29 @@ if QOpenGLWidget is not None:
                 pr.setUniformValue1f("u_R", max(1.0, u["R"]))
                 pr.setUniformValue1f("u_time", u.get("time", 0.0))
                 pr.setUniformValue1f("u_beat", u.get("beat", -1.0))
+                self._frame += 1
+                probe = self._frame % 20 == 5              # 20장에 한 번만 끝날 때까지 기다려 재 본다
+                full = u.get("full", False)
+                lod = 1.0 if full else self.lod
+                if probe:
+                    f.glFinish()
+                    t0 = time.perf_counter()
                 if self.n_lines:
                     pr.setUniformValue1f("u_lines", 1.0)
                     self._attribs(self.lbuf)
-                    f.glDrawArrays(GL_LINES, 0, self.n_lines)
+                    f.glDrawArrays(GL_LINES, 0, int(self.n_lines * lod) // 2 * 2)
                     self.lbuf.release()
                 if self.n_points:
                     pr.setUniformValue1f("u_lines", 0.0)
                     self._attribs(self.pbuf)
-                    f.glDrawArrays(GL_POINTS, 0, self.n_points)
+                    f.glDrawArrays(GL_POINTS, 0, self.n_file if lod == 1.0 else int(self.n_file * lod))
+                    if self.n_points > self.n_file:       # 폴더(네모)는 솎지 않고 늘 다 그림
+                        f.glDrawArrays(GL_POINTS, self.n_file, self.n_points - self.n_file)
                     self.pbuf.release()
+                if probe:
+                    f.glFinish()
+                    if not full:
+                        self._tune((time.perf_counter() - t0) * 1000)
                 pr.disableAttributeArray(0)
                 pr.disableAttributeArray(1)
                 pr.disableAttributeArray(2)
@@ -303,36 +341,38 @@ if QOpenGLWidget is not None:
 
 
 def build_buffers(d, groups, cats_visible, colors, dim_on: bool):
-    """분류별 (선 쌍, 파일, 폴더, 흐린 파일, 흐린 폴더) id 목록 → 그래픽카드에 올릴 float 배열 두 개."""
+    """분류별 (선 쌍, 파일, 폴더, 흐린 파일, 흐린 폴더) id 목록 → 그래픽카드에 올릴 float 배열 두 개 + 파일 점 수."""
     nodes = d.nodes
     pts = array("f")
     lns = array("f")
-    la = (22 if dim_on else 40)
-    # 흐린 것 먼저, 밝은 것 나중 (위에 보이게)
-    order = ((3, FILE_DIM, 40), (4, DIR_DIM, 60), (1, FILE, 255), (2, DIR, 255))
+    la = (14 if dim_on else 26)
+    rnd = random.Random(7)               # 늘 같은 순서로 섞는다 (솎을 때 앞에서부터 일부만 그리면 고르게 빠짐)
+    seg = []
     for ci, g in enumerate(groups):
-        if not cats_visible[ci]:
-            continue
-        r, gg, b, _ = _rgba(colors[ci], 255)
-        a = la / 255.0
-        pairs = g[0]
-        ext = lns.extend
-        for i in pairs:
-            n = nodes[i]
-            ext((n.bx, n.by, n.bz, r, gg, b, a, -1.0))
+        if cats_visible[ci]:
+            col = _rgba(colors[ci], 255)[:3]
+            pairs = g[0]
+            seg += [(pairs[k], pairs[k + 1], col) for k in range(0, len(pairs), 2)]
+    rnd.shuffle(seg)
+    a = la / 255.0
+    ext = lns.extend
+    for i, j, (r, gg, b) in seg:
+        n, m = nodes[i], nodes[j]
+        ext((n.bx, n.by, n.bz, r, gg, b, a, -1.0, m.bx, m.by, m.bz, r, gg, b, a, -1.0))
+    # 흐린 것 먼저, 밝은 것 나중 (위에 보이게). 파일이 먼저, 폴더가 맨 위
+    order = ((3, FILE_DIM, 40), (1, FILE, 255), (4, DIR_DIM, 60), (2, DIR, 255))
+    n_files = 0
+    ext = pts.extend
     for slot, kind, alpha in order:
-        for ci, g in enumerate(groups):
-            if not cats_visible[ci]:
-                continue
-            ids = g[slot]
-            if not ids:
-                continue
-            r, gg, b, a = _rgba(colors[ci], alpha)
-            ext = pts.extend
-            for i in ids:
-                n = nodes[i]
-                ext((n.bx, n.by, n.bz, r, gg, b, a, kind))
-    return pts, lns
+        ids = [(i, ci) for ci, g in enumerate(groups) if cats_visible[ci] for i in g[slot]]
+        if kind in (FILE, FILE_DIM):
+            rnd.shuffle(ids)
+            n_files += len(ids)
+        cols = {ci: _rgba(colors[ci], alpha) for ci in {c for _i, c in ids}}
+        for i, ci in ids:
+            n = nodes[i]
+            ext((n.bx, n.by, n.bz, *cols[ci], kind))
+    return pts, lns, n_files
 
 
 def rot_uniform(yaw: float, pitch: float):
