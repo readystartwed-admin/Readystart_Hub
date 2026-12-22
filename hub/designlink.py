@@ -35,15 +35,39 @@ APP_LOOK_JS = """(function () {
   // 실사 랩이 window.top.postMessage({rsOpenExternal: 'https://…'}, '*') 를 보내면 여기 모아 두고,
   // Hub 가 주기적으로 가져가 기본 브라우저로 연다 (_poll_open).
   window.__rsOpen = [];
+  // Hub 의 라이트 · 다크와 언어: 실사 랩은 claude.ai 안의 겹친 iframe 에서 돌아가므로 아래 프레임 전부에
+  // {rsHub: {theme, lang}} 를 보낸다. 실사 랩이 {rsHubReady: true} 를 보내면 지금 값을 다시 보낸다.
+  function cast(w, m, depth) {
+    if (depth > 4) return;
+    for (var i = 0; i < w.length; i++) {
+      try { w[i].postMessage(m, '*'); cast(w[i], m, depth + 1); } catch (err) {}
+    }
+  }
+  window.__rsHubSend = function () {
+    if (window.__rsHub) cast(window, {rsHub: window.__rsHub}, 0);
+  };
   window.addEventListener('message', function (e) {
     try {
-      var d = e.data, u = d && d.rsOpenExternal;
+      var d = e.data;
+      if (!d || !/\\.claudeusercontent\\.com$/.test(new URL(e.origin).hostname)) return;
+      if (d.rsHubReady) window.__rsHubSend();
+      var u = d.rsOpenExternal;
       if (typeof u !== 'string' || !/^https:\\/\\//.test(u)) return;
-      if (!/\\.claudeusercontent\\.com$/.test(new URL(e.origin).hostname)) return;
       window.__rsOpen.push(u);
     } catch (err) {}
   });
+  window.__rsHubSend();
 })();"""
+
+# Hub 의 지금 테마 · 언어를 실사 랩에 알린다 (%s = {"theme": "light"|"dark", "lang": "ko"|"en"})
+HUB_SYNC_JS = "(function(){window.__rsHub=%s;if(window.__rsHubSend)window.__rsHubSend();})()"
+
+
+def hub_state() -> dict:
+    """Hub 의 지금 모양(라이트 · 다크)과 언어."""
+    from app import theme
+    from . import dashlang
+    return {"theme": "dark" if theme.dark_mode else "light", "lang": dashlang.lang()}
 
 # 위에서 모아 둔 주소를 꺼내 온다 (꺼내면 비움)
 TAKE_OPEN_JS = "(function(){var q=window.__rsOpen||[];window.__rsOpen=[];return JSON.stringify(q);})()"
@@ -133,6 +157,8 @@ def make_page(parent=None):
             self._timer = QTimer(self, singleShot=True, interval=30000, timeout=self._timeout)
             # 실사 랩의 새 창 링크(Gmail 등)를 기본 브라우저로 여는 확인 (화면이 보일 때만, APP_LOOK_JS 참고)
             self._open_timer = QTimer(self, interval=600, timeout=self._poll_open)
+            self._hub_sent = None       # 실사 랩에 마지막으로 알린 테마 · 언어
+            self._hub_left = 0          # 몇 번 더 알릴지 (실사 랩이 늦게 뜨는 경우)
 
         def showEvent(self, e):
             super().showEvent(e)
@@ -142,10 +168,26 @@ def make_page(parent=None):
             super().hideEvent(e)
             self._open_timer.stop()
 
+        def _sync_hub(self):
+            """Hub 의 테마 · 언어가 바뀌었으면(또는 방금 열렸으면) 실사 랩에 알린다. 바뀐 뒤 6초쯤 되풀이해 보낸다."""
+            try:
+                now = hub_state()
+            except Exception:
+                log_exc("designlink: hub state")
+                return
+            if now != self._hub_sent:
+                self._hub_sent = now
+                self._hub_left = 10
+                log("designlink: hub state", now["theme"], now["lang"])
+            if self._hub_left > 0:
+                self._hub_left -= 1
+                self.web.runJavaScript(HUB_SYNC_JS % json.dumps(now), lambda r: None)
+
         def _poll_open(self):
             if self.web is None or not self.ready:
                 return
             try:
+                self._sync_hub()
                 self.web.runJavaScript(TAKE_OPEN_JS, self._got_open)
             except Exception:
                 log_exc("designlink: poll open")
@@ -228,6 +270,7 @@ def make_page(parent=None):
                 return
             try:
                 self.web.runJavaScript(APP_LOOK_JS, lambda r: None)
+                self._hub_sent = None                   # 새로 열린 화면에는 테마 · 언어를 다시 알린다
             except Exception:
                 log_exc("designlink: app look")
 
