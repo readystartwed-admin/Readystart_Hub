@@ -2,6 +2,7 @@
 
 python tools/make_icons.py <Nexus_ico.png> <ReadystartHub_ico.png>
 python tools/make_icons.py --hub <readystart_Hub_Logo.png>     (Hub 아이콘만: hub.png · hub.ico · hub.icns)
+python tools/make_icons.py --app <이름> <그림.png>     (앱 카드 로고만: assets/<이름>.png, 이름 = app(Nexus) · vectorflow · vectormesh · testdesk · autoexplode)
 가장자리의 흰 테두리가 비치지 않게 둥근 사각형 모양으로 살짝 안쪽을 깎는다.
 --hub 는 배경이 이미 투명한 그림용: 그림의 투명 모양을 그대로 쓰고 가장자리만 살짝 깎는다.
 Hub 아이콘을 바꾼 뒤에는 설치 화면 그림도 다시 만든다: python tools/make_setup_bg.py
@@ -58,6 +59,12 @@ if __name__ == "__main__":
         import make_icns
         sys.argv = sys.argv[:1]
         make_icns.main()
+    elif sys.argv[1] == "--app":     # 투명 배경에 꽉 찬 그림: 모양은 그대로, 크기만 맞춘다
+        im = Image.open(sys.argv[3]).convert("RGBA")
+        if sys.argv[2] == "app":
+            save(im, "app")          # Nexus 는 app.ico 도 함께
+        else:
+            im.resize((512, 512), Image.LANCZOS).save(os.path.join(ROOT, "assets", f"{sys.argv[2]}.png"))
     else:
         nexus, hub = sys.argv[1], sys.argv[2]
         save(clean(nexus, 0.17), "app")

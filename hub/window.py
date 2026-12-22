@@ -93,7 +93,7 @@ class Model:
 
 PAGES = ["home", "apps", "dashboard", "updates", "settings", "members", "detail"]
 # 왼쪽 메뉴 이름이 다른 곳의 같은 한국어 낱말과 영어가 다를 때 (업데이트 단추 = Update, 메뉴 = Updates)
-RAIL_EN = {"업데이트": "Updates", "회원": "Members", "디자인\n링크": "Design\nLink"}
+RAIL_EN = {"업데이트": "Updates", "회원": "Members", "디자인랩": "Design\nLab"}
 
 
 def rail_t(ko: str) -> str:
@@ -216,12 +216,12 @@ class HubWindow(QMainWindow):
         self._rail_ko += [(self.office_btn, "레디\n스타트"), (self.dash_btn, "대시보드")]
         self.rail.lay.removeWidget(self.dash_btn)
         self.rail.lay.insertWidget(2, self.dash_btn)
-        # 디자인링크: 대시보드 바로 아래. 같은 방식으로 맨 나중에 추가하고 보이는 자리만 옮긴다.
+        # 디자인랩: 대시보드 바로 아래. 같은 방식으로 맨 나중에 추가하고 보이는 자리만 옮긴다.
         # 누르면 기구설계 실사 랩(웹 앱)을 Hub 창 안에서 연다 (레디스타트와 같은 WebView2).
         # WebView2 를 못 쓰면(Mac 등) 예전처럼 기본 브라우저로 연다.
-        self.design_btn = self.rail.add("drawing", rail_t("디자인\n링크"))
-        self.design_btn.setToolTip("DesignLink")
-        self._rail_ko.append((self.design_btn, "디자인\n링크"))
+        self.design_btn = self.rail.add("drawing", rail_t("디자인랩"))
+        self.design_btn.setToolTip("DesignLab")
+        self._rail_ko.append((self.design_btn, "디자인랩"))
         self.rail.lay.removeWidget(self.design_btn)
         self.rail.lay.insertWidget(3, self.design_btn)
         from .office import log_exc, make_page
