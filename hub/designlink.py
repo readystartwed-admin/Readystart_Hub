@@ -7,7 +7,9 @@
 """
 from __future__ import annotations
 
+import json
 import webbrowser
+from urllib.parse import urlsplit
 
 from .dashlang import T
 from .office import embed_ok, log, log_exc, log_path
@@ -29,7 +31,22 @@ APP_LOOK_JS = """(function () {
   }
   fix();
   new MutationObserver(fix).observe(document.body, {childList: true});
+  // 새 창 링크: Hub 안의 웹 화면(Qt WebView)은 새 창 요청(target=_blank, window.open)을 모두 막는다.
+  // 실사 랩이 window.top.postMessage({rsOpenExternal: 'https://…'}, '*') 를 보내면 여기 모아 두고,
+  // Hub 가 주기적으로 가져가 기본 브라우저로 연다 (_poll_open).
+  window.__rsOpen = [];
+  window.addEventListener('message', function (e) {
+    try {
+      var d = e.data, u = d && d.rsOpenExternal;
+      if (typeof u !== 'string' || !/^https:\\/\\//.test(u)) return;
+      if (!/\\.claudeusercontent\\.com$/.test(new URL(e.origin).hostname)) return;
+      window.__rsOpen.push(u);
+    } catch (err) {}
+  });
 })();"""
+
+# 위에서 모아 둔 주소를 꺼내 온다 (꺼내면 비움)
+TAKE_OPEN_JS = "(function(){var q=window.__rsOpen||[];window.__rsOpen=[];return JSON.stringify(q);})()"
 
 
 def open_external(*_) -> str:
@@ -114,6 +131,35 @@ def make_page(parent=None):
             self.lay.setCurrentWidget(self.box)
             self.web = None
             self._timer = QTimer(self, singleShot=True, interval=30000, timeout=self._timeout)
+            # 실사 랩의 새 창 링크(Gmail 등)를 기본 브라우저로 여는 확인 (화면이 보일 때만, APP_LOOK_JS 참고)
+            self._open_timer = QTimer(self, interval=600, timeout=self._poll_open)
+
+        def showEvent(self, e):
+            super().showEvent(e)
+            self._open_timer.start()
+
+        def hideEvent(self, e):
+            super().hideEvent(e)
+            self._open_timer.stop()
+
+        def _poll_open(self):
+            if self.web is None or not self.ready:
+                return
+            try:
+                self.web.runJavaScript(TAKE_OPEN_JS, self._got_open)
+            except Exception:
+                log_exc("designlink: poll open")
+                self._open_timer.stop()
+
+        def _got_open(self, r):
+            try:
+                urls = json.loads(r) if isinstance(r, str) and r else []
+            except ValueError:
+                return
+            for u in urls[:5]:
+                if isinstance(u, str) and urlsplit(u).scheme == "https":
+                    log("designlink: open link in browser", urlsplit(u).netloc)
+                    webbrowser.open(u)
 
         def _make_web(self):
             if self.web is not None:
