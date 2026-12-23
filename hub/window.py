@@ -172,6 +172,7 @@ class HubWindow(QMainWindow):
         self.resize(1320, 840)
         self.setMinimumSize(1060, 680)
         self._logging_out = False
+        self._shown = False                    # 창을 한 번이라도 보였는지 (showEvent)
         self.page = "home"
         self.prev = "apps"
 
@@ -423,7 +424,10 @@ class HubWindow(QMainWindow):
         self._office_access()               # 승인이 바뀌면(관리자가 체크 · 해제) 바로 보이거나 숨음
         k = pal()
         self.setStyleSheet(style.sheet())
-        if not getattr(self, "_hold_title", False):   # 라이트 · 다크 전환 중에는 set_dark 가 마지막에 함께 바꾼다
+        # 라이트 · 다크 전환 중에는 set_dark 가 마지막에 함께 바꾼다.
+        # 창을 처음 보이기 전에는 하지 않는다 (showEvent 에서): winId() 가 네이티브 창을 미리 만들면, 그 뒤에 홈의 지구본(OpenGL)이
+        # 들어올 때 Qt 가 홈 화면의 네이티브 창을 다시 만들면서 홈을 숨긴 채로 두어 켤 때마다 홈이 비어 보였다 (2.9.31)
+        if self._shown and not getattr(self, "_hold_title", False):
             from .formeditor import color_title_bar      # Windows 제목 표시줄도 Hub 머리글 색 (다크 = 검정)
             color_title_bar(self)
         self.search_act.setIcon(icons.icon("search", k["mut"], 18))
@@ -452,6 +456,22 @@ class HubWindow(QMainWindow):
             self.detail.refresh()
         self._fill_updates()
         self._fill_settings()
+
+    def showEvent(self, e):
+        if not self._shown:
+            self._shown = True
+            from .formeditor import color_title_bar
+            color_title_bar(self)
+        self._show_page()
+        super().showEvent(e)
+
+    def _show_page(self):
+        """지금 화면이 숨겨진 채로 남아 있으면 보이게 한다 (이미 지금 화면이면 setCurrentWidget 은 아무것도 하지 않는다)."""
+        cur = self.stack.currentWidget()
+        if cur is not None and cur.isHidden():
+            from .office import log
+            log("window: current page was hidden", self.page)
+            cur.show()
 
     def _rail_clicked(self, i):
         if self.office_btn is not None and i == self.rail.items.index(self.office_btn):
@@ -488,6 +508,7 @@ class HubWindow(QMainWindow):
             self.members.refresh()               # 새 가입 신청 · 앱 승인 요청을 바로 보이게
         self.page = name
         self.stack.setCurrentWidget(self.pages[name])
+        self._show_page()
         if name == "office":
             self.rail.select(self.rail.items.index(self.office_btn))
         elif name == "dashboard":

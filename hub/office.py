@@ -690,6 +690,8 @@ def smoke_hub(out_png: str) -> int:
             log("screenshot failed", e)
 
     def click():
+        res["home"] = w.home.isVisible()            # 켜자마자 홈이 보여야 함 (2.9.31 에서 빈 화면이던 문제)
+        log("home visible at start:", res["home"])
         log("click office_btn; checkable", w.office_btn.isCheckable())
         w.office_btn.click()
         QTimer.singleShot(1500, after_click)
@@ -719,7 +721,7 @@ def smoke_hub(out_png: str) -> int:
             log("js:", r, "| ready:", w.office.ready, "| showing web:", w.office.lay.currentWidget() is w.office.box,
                 "| msg:", w.office.msg.text().replace("\n", " "))
             parts = str(r).split(",")
-            res["code"] = 0 if (w.page == "office" and w.office.ready and len(parts) == 6
+            res["code"] = 0 if (res.get("home") and w.page == "office" and w.office.ready and len(parts) == 6
                                 and parts[1] == "function") else 1
             finish()
         w.office.web.runJavaScript(js, got)
